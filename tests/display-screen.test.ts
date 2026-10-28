@@ -17,6 +17,7 @@ import { COMMANDS } from '../src/shared/commands';
 import { validateSettingsPatch } from '../src/shared/protocol';
 import { DEFAULT_SETTINGS } from '../src/backend/tournament/defaults';
 import {
+  CLOCK_STYLES,
   DISPLAY_SCREENS,
   displayMessageFor,
   displayScreenFor,
@@ -27,7 +28,15 @@ import {
 
 describe('the display screen value', () => {
   it('lists every screen, in the order a switcher shows them', () => {
-    expect(DISPLAY_SCREENS).toEqual(['scores', 'pause', 'logo', 'clock', 'standings', 'results']);
+    expect(DISPLAY_SCREENS).toEqual([
+      'scores',
+      'pause',
+      'logo',
+      'clock',
+      'standings',
+      'results',
+      'rotation',
+    ]);
   });
 
   it('recognises its own values and nothing else', () => {
@@ -198,5 +207,17 @@ describe('the break on a field screen', () => {
     expect(screenAtBreak('scores', 'CANCELLED')).toBe('scores');
     expect(screenAtBreak('scores', 'FINISHED')).toBe('scores');
     expect(screenAtBreak('scores', null)).toBe('scores');
+  });
+});
+
+describe('the clock style', () => {
+  it('accepts the three styles in a settings patch and defaults to the hall clock', () => {
+    for (const style of CLOCK_STYLES) {
+      const result = validateSettingsPatch({ clockStyle: style }, DEFAULT_SETTINGS);
+      expect(result.ok, style).toBe(true);
+      if (result.ok) expect(result.value.clockStyle).toBe(style);
+    }
+    expect(validateSettingsPatch({ clockStyle: 'sundial' }, DEFAULT_SETTINGS).ok).toBe(false);
+    expect(DEFAULT_SETTINGS.clockStyle).toBe('classic');
   });
 });

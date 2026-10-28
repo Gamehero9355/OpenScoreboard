@@ -3,14 +3,16 @@
  * (construction). The server never trusts a browser message: every field is
  * checked before it reaches the tournament engine.
  */
-import type { ClientMessage, FieldId, Settings, MatchState } from './types';
+import type { ClientMessage, FieldId, Settings } from './types';
 import {
+  CLOCK_STYLES,
   DISPLAY_SCREENS,
   MAX_BREAK_DURATION_SEC,
   MAX_FIELDS,
   MIN_BREAK_DURATION_SEC,
   MIN_FIELDS,
   PROTOCOL_VERSION,
+  isClockStyle,
   isDisplayScreen,
   isFieldId,
 } from './types';
@@ -68,22 +70,6 @@ export function asHexColor(value: unknown): string | null {
   const str = asString(value, 32);
   if (!str) return null;
   return /^#[0-9a-fA-F]{3,8}$/.test(str) ? str : null;
-}
-
-export function asMatchState(value: unknown): MatchState | null {
-  const str = asString(value, 24);
-  if (!str) return null;
-  const allowed: MatchState[] = [
-    'WAITING',
-    'READY',
-    'ASSIGNED',
-    'RUNNING',
-    'PAUSED',
-    'HALFTIME',
-    'FINISHED',
-    'CANCELLED',
-  ];
-  return (allowed as string[]).includes(str) ? (str as MatchState) : null;
 }
 
 /* ------------------------------------------------------------------ */
@@ -287,6 +273,11 @@ export function validateSettingsPatch(patch: SettingsPatch, current: Settings): 
         out.displayMessage = v;
         break;
       }
+      case 'clockStyle': {
+        if (!isClockStyle(raw)) return invalid(`clockStyle must be one of ${CLOCK_STYLES.join(', ')}`);
+        out.clockStyle = raw;
+        break;
+      }
       case 'defaultMatchDurationSec': {
         const v = asNumber(raw, 10, 24 * 60 * 60);
         if (v === null) return invalid('defaultMatchDurationSec must be 10..86400');
@@ -356,7 +347,6 @@ export function validateSettingsPatch(patch: SettingsPatch, current: Settings): 
       }
       case 'autoLoadNext':
       case 'autoAssignNext':
-      case 'requireOperatorPin':
       case 'autoBackupEnabled': {
         const v = asBool(raw);
         if (v === null) return invalid(`${key} must be a boolean`);
@@ -365,14 +355,12 @@ export function validateSettingsPatch(patch: SettingsPatch, current: Settings): 
       }
       case 'operatorPin': {
         if (raw === null || raw === '') {
-          out.requireOperatorPin = false;
           (out as Record<string, unknown>).operatorPin = null;
           break;
         }
         const v = asString(raw, 12);
         if (!v || !/^[0-9]{4,8}$/.test(v)) return invalid('operatorPin must be 4-8 digits');
         (out as Record<string, unknown>).operatorPin = v;
-        out.requireOperatorPin = true;
         break;
       }
       case 'port': {

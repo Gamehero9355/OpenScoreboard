@@ -13,7 +13,7 @@ import type {
   TournamentState,
 } from '../../shared/types';
 import { sentenceMessage, type EventSentence, type EventText } from '../../shared/eventMessages';
-import { isOnField } from '../../shared/matchUtils';
+import { isOnField, ordinal } from '../../shared/matchUtils';
 import { EngineError } from '../util/errors';
 
 /* ------------------------------------------------------------------ */
@@ -126,38 +126,6 @@ export function assertAdmin(ctx: Ctx): void {
   if (ctx.role !== 'admin') {
     throw new EngineError('FORBIDDEN', 'This action requires the host/admin interface.');
   }
-}
-
-/**
- * Operators may only act on their own field. When the payload carries a field
- * id it must match their scope; when it does not, the match must live on their
- * field.
- */
-export function assertFieldScope(ctx: Ctx, fieldId: FieldId | undefined | null, match?: Match | null): void {
-  if (ctx.role === 'admin') return;
-  if (ctx.role !== 'operator') {
-    throw new EngineError('FORBIDDEN', 'Read-only sessions cannot change anything.');
-  }
-  const target = fieldId ?? match?.fieldId ?? null;
-  if (ctx.fieldScope === null) {
-    throw new EngineError('UNAUTHORIZED', 'This session is not linked to a playing field.');
-  }
-  if (target === null) {
-    throw new EngineError(
-      'FORBIDDEN',
-      `Assign the match to ${fieldName(ctx.fieldScope)} before controlling it.`,
-    );
-  }
-  if (target !== ctx.fieldScope) {
-    throw new EngineError(
-      'FORBIDDEN',
-      `This control link belongs to ${fieldName(ctx.fieldScope)} and cannot change another field.`,
-    );
-  }
-}
-
-function fieldName(fieldId: FieldId): string {
-  return `Field ${fieldId}`;
 }
 
 /* ------------------------------------------------------------------ */
@@ -288,13 +256,6 @@ export function resetTimer(timer: TimerState, now: number): void {
   // A reset match is a fresh match: it has no break behind it yet.
   timer.breakEndsAt = null;
   void now;
-}
-
-export function formatClock(ms: number): string {
-  const total = Math.max(0, Math.round(ms / 1000));
-  const minutes = Math.floor(total / 60);
-  const seconds = total % 60;
-  return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
 }
 
 /* ------------------------------------------------------------------ */
@@ -431,10 +392,4 @@ export function slotSourceLabel(state: TournamentState, match: Match, slot: 'A' 
   }
   if (source.kind === 'participant') return 'a participant';
   return 'nobody';
-}
-
-export function ordinal(value: number): string {
-  const suffixes = ['th', 'st', 'nd', 'rd'];
-  const mod = value % 100;
-  return `${value}${suffixes[(mod - 20) % 10] ?? suffixes[mod] ?? 'th'}`;
 }

@@ -379,7 +379,8 @@ export interface HalftimeScore {
   b: number;
 }
 
-export interface ShootoutAttempt {  /** Alternating throwing order, team A always throws first. */
+export interface ShootoutAttempt {
+  /** Alternating throwing order, team A always throws first. */
   side: 'A' | 'B';
   /** Index of the throwing player within the team (0 or 1). */
   shooter: number;
@@ -876,14 +877,36 @@ export type WinCondition = 'manual' | 'points' | 'timer' | 'either';
  * shows the clock, or either one the standings. The combined display
  * (`/display`) follows the hall-wide `displayScreen` value.
  */
-export type DisplayScreen = 'scores' | 'pause' | 'logo' | 'clock' | 'standings' | 'results';
+export type DisplayScreen = 'scores' | 'pause' | 'logo' | 'clock' | 'standings' | 'results' | 'rotation';
 
 /** Every display screen, in the order a switcher lists them. */
-export const DISPLAY_SCREENS: DisplayScreen[] = ['scores', 'pause', 'logo', 'clock', 'standings', 'results'];
+export const DISPLAY_SCREENS: DisplayScreen[] = [
+  'scores',
+  'pause',
+  'logo',
+  'clock',
+  'standings',
+  'results',
+  'rotation',
+];
 
 /** True for a well-formed display screen. */
 export function isDisplayScreen(value: unknown): value is DisplayScreen {
   return typeof value === 'string' && (DISPLAY_SCREENS as string[]).includes(value);
+}
+
+/**
+ * The look of the clock screen: the hall clock with the games under it, a bare
+ * digital readout, or an analog wall clock.
+ */
+export type ClockStyle = 'classic' | 'digital' | 'analog';
+
+/** The clock styles a switcher offers, in the order the dropdown lists them. */
+export const CLOCK_STYLES: ClockStyle[] = ['classic', 'digital', 'analog'];
+
+/** True for a well-formed clock style. */
+export function isClockStyle(value: unknown): value is ClockStyle {
+  return typeof value === 'string' && (CLOCK_STYLES as string[]).includes(value);
 }
 
 /**
@@ -982,6 +1005,11 @@ export interface Settings {
    * Null (or empty) leaves the headline to speak for itself.
    */
   displayMessage: string | null;
+  /**
+   * The look of the clock screen. Absent in backups written before the setting
+   * existed; the hall clock is what an older snapshot keeps showing.
+   */
+  clockStyle?: ClockStyle;
   /* Scoring */
   defaultMatchDurationSec: number;
   /**
@@ -1001,8 +1029,7 @@ export interface Settings {
   fieldNames: string[];
   autoLoadNext: boolean;
   autoAssignNext: boolean;
-  /* Security */
-  requireOperatorPin: boolean;
+  /* Security: the operator PIN itself lives in access.json, never in the state. */
   operatorPinSet: boolean;
   /* Network */
   port: number;
@@ -1052,9 +1079,7 @@ export type AppEventType =
   | 'SETUP_SAVED'
   | 'SETUP_UPDATED'
   | 'SETUP_REMOVED'
-  | 'SETTINGS_UPDATED'
   | 'TOURNAMENT_LOADED'
-  | 'DRAW_REGISTERED'
   | 'STANDINGS_UPDATED'
   | 'TIE_DETECTED'
   | 'DECISION_MATCH_CREATED'
@@ -1227,7 +1252,6 @@ export type ServerMessage =
       code?: string;
     }
   | { t: 'ack'; requestId: string; ok: boolean; error?: string; code?: string }
-  | { t: 'presence'; fields: Record<FieldId, { controlledBy: string | null; controlledSince: number | null }> }
   | { t: 'pong'; serverTime: number };
 
 export interface ClientHelloMessage {

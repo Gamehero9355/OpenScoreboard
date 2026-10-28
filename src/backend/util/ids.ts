@@ -41,11 +41,3 @@ export function shuffle<T>(items: readonly T[], random: () => number): T[] {
   }
   return out;
 }
-
-export function clamp(value: number, min: number, max: number): number {
-  return Math.min(max, Math.max(min, value));
-}
-
-export function nowMs(): number {
-  return Date.now();
-}

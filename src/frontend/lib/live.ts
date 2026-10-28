@@ -391,10 +391,6 @@ export class LiveClient {
         else if (message.level === 'warn') this.pushToast('warn', line);
         break;
       }
-      case 'presence': {
-        this.applyPresence(message.fields);
-        break;
-      }
       case 'pong': {
         this.snapshot.serverTime = message.serverTime;
         break;
@@ -418,21 +414,6 @@ export class LiveClient {
       serverTime: delta.updatedAt,
       ...(delta.network ? { network: delta.network } : {}),
     };
-    this.emit();
-  }
-
-  private applyPresence(fields: Record<string, { controlledBy: string | null; controlledSince: number | null }>): void {
-    const state = this.snapshot.state;
-    if (!state) return;
-    const nextFields = { ...state.fields };
-    let changed = false;
-    for (const [id, presence] of Object.entries(fields)) {
-      const field = nextFields[id];
-      if (!presence || !field) continue;
-      nextFields[id] = { ...field, controlledBy: presence.controlledBy, controlledSince: presence.controlledSince };
-      changed = true;
-    }
-    if (changed) this.snapshot = { ...this.snapshot, state: { ...state, fields: nextFields } };
     this.emit();
   }
 

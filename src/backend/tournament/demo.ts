@@ -5,9 +5,8 @@
  * produced every time, which also makes it useful in tests.
  */
 import type { TournamentState } from '../../shared/types';
-import { generateBracketForTournament, createTournament } from './engine';
+import { createTournament } from './engine';
 import { assignMatchToField, autoAssign, getNextAvailableMatch } from './matchops';
-import { addParticipant } from './engine';
 import type { Ctx, Mutation } from './state';
 
 export const DEMO_NAMES = [
@@ -218,5 +217,3 @@ export function buildRadball10Demo(
   autoAssign(state, ctx, mut);
   mut.urgency = 'immediate';
 }
-
-export { addParticipant, generateBracketForTournament };

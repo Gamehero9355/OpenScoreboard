@@ -9,7 +9,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Match, RadballMatchMeta, ShootoutState, TournamentState } from '../src/shared/types';
 import type { ParticipantInput } from '../src/shared/commands';
-import { createQuickTournament, createTestStore, adminCtx, run, idOf, type TestStore } from './helpers';
+import { createQuickTournament, createTestStore, adminCtx, playMatch, run, idOf, type TestStore } from './helpers';
 import { createTournament } from '../src/backend/tournament/engine';
 import {
   createDecisionMatch,
@@ -917,6 +917,29 @@ describe('competition fixtures', () => {
     // And the game that has been played at the bottom, not between them.
     expect(shown[shown.length - 1]).toBe(played.id);
     expect(shown.indexOf(played.id)).toBeGreaterThan(1);
+  });
+
+  /**
+   * The display's schedule screen draws every format, not only Radball. A
+   * knockout's matches carry no Radball meta, so competitionFixtures drops
+   * them whole and the grouped list fell back to nothing -- for them the
+   * grouping has to come from the host's queue order instead.
+   */
+  it('groups a knockout bracket too, though its matches carry no Radball meta', async () => {
+    const store = await makeStore('rb-results-knockout');
+    createQuickTournament(store.store, { participants: 8 });
+    const assigned = Object.values(store.store.state.matches).filter((m) => m.state === 'ASSIGNED');
+    expect(assigned.length).toBeGreaterThan(0);
+    const playedId = assigned[0]!.id;
+    playMatch(store.store, playedId, '1', 3, 1);
+
+    const shown = gamesForResults(store.store.state);
+    // The game still sitting on a field leads, the played one closes the list.
+    expect(shown[0]?.id).toBe(assigned[1]?.id);
+    expect(shown.filter((m) => m.state === 'FINISHED').map((m) => m.id)).toEqual([playedId]);
+    expect(shown[shown.length - 1]?.id).toBe(playedId);
+    // And nothing was dropped: the whole bracket is in the list.
+    expect(shown).toHaveLength(Object.values(store.store.state.matches).length);
   });
 
   it('calls the next fixture behind the one on a field', async () => {

@@ -18,23 +18,17 @@ import {
   notify,
   participantName,
   pushEvent,
-  resetTimer,
   startBreak,
   startTimer,
   stopTimer,
   touchMatch,
 } from './state';
 
-/**
- * All playing-field ids in canonical numeric order. The tournament can be
- * configured with 1..MAX_FIELDS fields, so nothing here may assume two.
- */
+/** All playing-field ids in canonical numeric order. The tournament can be
+ *  configured with 1..MAX_FIELDS fields, so nothing here may assume two. */
 export function fieldIds(state: TournamentState): FieldId[] {
   return Object.keys(state.fields).sort(compareFieldIds);
 }
-
-/** @deprecated Use fieldIds(state) — kept for existing imports. */
-export const FIELD_IDS: FieldId[] = ['1', '2'];
 
 /* ------------------------------------------------------------------ */
 /* Selectors                                                          */
@@ -69,24 +63,6 @@ export function getNextAvailableMatch(state: TournamentState, fieldId?: FieldId)
   const own = ready.find((m) => homeFieldOf(state, m) === fieldId);
   if (own) return own;
   return ready.find((m) => homeFieldOf(state, m) === null) ?? null;
-}
-
-export function getUpcomingMatches(state: TournamentState, limit = 50): Match[] {
-  const open = Object.values(state.matches).filter(
-    (m) => m.state !== 'FINISHED' && m.state !== 'CANCELLED',
-  );
-  open.sort((a, b) => queueRank(state, a.id) - queueRank(state, b.id) || a.round - b.round || a.position - b.position);
-  return open.slice(0, limit);
-}
-
-export function getBracketMatches(state: TournamentState): Match[] {
-  return Object.values(state.matches).sort(
-    (a, b) => a.round - b.round || a.position - b.position || a.id.localeCompare(b.id),
-  );
-}
-
-export function freeFields(state: TournamentState): FieldId[] {
-  return fieldIds(state).filter((id) => !state.fields[id]?.matchId);
 }
 
 /* ------------------------------------------------------------------ */
@@ -761,16 +737,6 @@ export function reorderQueue(state: TournamentState, matchIds: string[], mut: Mu
   mut.matchOrder = [...state.matchOrder];
   pushEvent(mut, 'MATCH_REORDERED', { key: 'event.queueReordered' });
   mut.urgency = 'immediate';
-}
-
-export function resetTimerForMatch(state: TournamentState, matchId: string, mut: Mutation): void {
-  const match = state.matches[matchId];
-  if (!match) throw new EngineError('MATCH_NOT_FOUND', 'That match no longer exists.');
-  resetTimer(match.timer, Date.now());
-  touchMatch(mut, match.id);
-  pushEvent(mut, 'TIMER_UPDATED', { key: 'event.timerReset', params: { round: match.roundName } }, {
-    matchId: match.id,
-  });
 }
 
 function requirePlayable(state: TournamentState, matchId: string): Match {

@@ -60,8 +60,8 @@ Worth remembering, because these were real and are now covered by tests:
 
 ## What is still not covered
 
-oxlint is not type-aware. `noUncheckedIndexedAccess` is the single highest-value
-compiler flag still missing from both `tsconfig.json` files; the code indexes
-records (`state.matches[id]`, `settings.fieldNames[0]`) constantly, so turning it
-on will surface a real batch of latent `undefined` bugs. Budget the fallout
-before enabling it.
+oxlint is not type-aware. `noUncheckedIndexedAccess` is enabled in
+`tsconfig.server.json` (backend + shared), but not in `tsconfig.json`
+(frontend + tests) — the frontend indexes records (`state.matches[id]`,
+`settings.fieldNames[0]`) just as often, so turning it on there will surface a
+real batch of latent `undefined` bugs. Budget the fallout before enabling it.

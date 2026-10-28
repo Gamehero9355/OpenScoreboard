@@ -30,8 +30,7 @@ const NETWORK_POLL_MS = 5_000;
 const RATE_CAPACITY = 120;
 const RATE_REFILL_PER_SEC = 30;
 const DEDUPE_WINDOW = 256;
-/**
- * Operator PIN throttling.
+/** Operator PIN throttling.
  *
  * The PIN is checked during `hello`, which is the one message type that arrives
  * before the command rate limiter exists, so it needs its own budget. Without
@@ -40,15 +39,27 @@ const DEDUPE_WINDOW = 256;
  * rather than per socket means reconnecting does not hand the attacker a fresh
  * allowance either.
  */
-const PIN_MAX_FAILURES = 5;
-const PIN_LOCK_BASE_MS = 30_000;
-const PIN_LOCK_MAX_MS = 15 * 60_000;
+export const PIN_MAX_FAILURES = 5;
+export const PIN_LOCK_BASE_MS = 30_000;
+export const PIN_LOCK_MAX_MS = 15 * 60_000;
 /** Keep the failure table from growing without bound on a busy network. */
 const PIN_TRACKED_CLIENTS = 512;
+
+/**
+ * How long the Nth lockout lasts: the base wait doubled per completed lockout,
+ * capped at `PIN_LOCK_MAX_MS`. Exported so the escalation curve is testable
+ * without driving five wrong PINs through a live socket per step.
+ */
+export function pinLockoutMs(lockouts: number): number {
+  const step = Math.min(Math.max(0, lockouts - 1), 6);
+  return Math.min(PIN_LOCK_MAX_MS, PIN_LOCK_BASE_MS * 2 ** step);
+}
 
 interface PinFailures {
   failures: number;
   lockedUntil: number;
+  /** Completed lockouts. Survives the `failures` reset, so the backoff grows. */
+  lockouts: number;
 }
 
 interface ClientSession {
@@ -517,13 +528,15 @@ export class WsHub {
   /** Count one wrong PIN and return the attempts left before lockout. */
   private recordPinFailure(remote: string): number {
     this.prunePinFailures();
-    const entry = this.pinFailures.get(remote) ?? { failures: 0, lockedUntil: 0 };
+    const entry = this.pinFailures.get(remote) ?? { failures: 0, lockedUntil: 0, lockouts: 0 };
     entry.failures += 1;
     if (entry.failures >= PIN_MAX_FAILURES) {
       // Back off exponentially per lockout, so repeated guessing gets slower.
-      const over = entry.failures - PIN_MAX_FAILURES;
-      const wait = Math.min(PIN_LOCK_MAX_MS, PIN_LOCK_BASE_MS * 2 ** Math.min(over, 6));
-      entry.lockedUntil = Date.now() + wait;
+      // `lockouts` is what makes the exponent move: `failures` is reset below,
+      // so deriving the exponent from it would always yield the first step and
+      // a flat 30 s no matter how often the lockout repeated.
+      entry.lockouts += 1;
+      entry.lockedUntil = Date.now() + pinLockoutMs(entry.lockouts);
       entry.failures = 0;
     }
     this.pinFailures.set(remote, entry);
@@ -665,15 +678,6 @@ export class WsHub {
 
   get messageCount(): number {
     return this.messages;
-  }
-
-  /** Everyone currently holding a field lock. */
-  fieldHolders(): Record<string, string | null> {
-    const holders: Record<string, string | null> = {};
-    for (const [id, field] of Object.entries(this.options.store.state.fields)) {
-      holders[id] = field.controlledBy;
-    }
-    return holders;
   }
 
   shutdown(): void {

@@ -10,7 +10,7 @@ import { createServer, type Server } from 'node:http';
 import { existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { PROTOCOL_VERSION } from '../shared/types';
-import type { NetworkInfo, PublicState, Settings, TournamentState } from '../shared/types';
+import type { NetworkInfo, PublicState, TournamentState } from '../shared/types';
 import { AccessControl, type SessionScope } from './auth/access';
 import { buildNetworkInfo } from './net/interfaces';
 import { allLinks, publicLinks, type LinkContext } from './net/links';
@@ -83,9 +83,11 @@ const MAX_BACKUPS = 20;
 export async function startServer(options: StartOptions = {}): Promise<RunningServer> {
   // Registered before anything is constructed so a failure during start-up is
   // captured too. The callback flushes the store, because the crash that
-  // triggered it may have been a persistence failure.
+  // triggered it may have been a persistence failure. `close()` undoes both
+  // this and the signal handlers below: tests open and close many servers in
+  // one process, and process-level listeners would otherwise pile up.
   let fatalFlush: (() => Promise<void>) | null = null;
-  installProcessLogCapture(() => {
+  const stopProcessCapture = installProcessLogCapture(() => {
     void fatalFlush?.().catch(() => undefined);
   });
   const log = createLogger('server');
@@ -108,6 +110,10 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
   const store = await TournamentStore.open(dataDir);
   const access = new AccessControl(dataDir);
   await access.load();
+  // Direct settings writes before anything subscribes: no delta listener exists
+  // yet, so `apply()` has nothing to broadcast to and would only clone the state
+  // for nothing. Everything after the first client connects must go through
+  // `store.apply`.
   store.state.settings.port = options.port ?? store.state.settings.port ?? 3000;
   store.state.settings.operatorPinSet = access.pinSet;
   if (options.host) store.state.settings.advertisedHost = options.host;
@@ -145,9 +151,6 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
   const deps: DispatchDeps = {
     store,
     access,
-    onSettingsChanged: (settings: Settings) => {
-      store.state.settings.port = settings.port;
-    },
     createBackupFile,
     startDemo: (state: TournamentState, ctx: Ctx, mut: Mutation) => {
       buildDemo(options.demoKind ?? 'knockout')(state, ctx, mut);
@@ -253,6 +256,12 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
     clearInterval(timerScheduler);
     mdns?.stop();
     hub.shutdown();
+    // Undo the process-level side effects of startServer, so a second server in
+    // the same process (what the tests do all the time) starts clean.
+    stopProcessCapture();
+    process.off('SIGINT', onSigint);
+    process.off('SIGTERM', onSigterm);
+    process.off('beforeExit', onBeforeExit);
     await store.flush();
     await store.adapter.close();
     await new Promise<void>((done) => httpServer.close(() => done()));
@@ -262,11 +271,14 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
     log.info(`${signal} received -- saving and shutting down`);
     void close().then(() => process.exit(0));
   };
-  process.once('SIGINT', () => shutdown('SIGINT'));
-  process.once('SIGTERM', () => shutdown('SIGTERM'));
-  process.once('beforeExit', () => {
+  const onSigint = (): void => shutdown('SIGINT');
+  const onSigterm = (): void => shutdown('SIGTERM');
+  const onBeforeExit = (): void => {
     void store.flush();
-  });
+  };
+  process.once('SIGINT', onSigint);
+  process.once('SIGTERM', onSigterm);
+  process.once('beforeExit', onBeforeExit);
 
   async function createBackupFile(kind: 'manual' | 'auto' | 'pre-restore'): Promise<string> {
     const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
@@ -407,10 +419,19 @@ function scheduleBackups(
   writeBackup: (kind: 'manual' | 'auto' | 'pre-restore') => Promise<string>,
 ): () => void {
   let timer: NodeJS.Timeout | null = null;
-  const schedule = () => {
+  /** The interval the running timer was armed with, so a changed setting is noticed. */
+  let scheduledMinutes = 0;
+  const intervalMinutes = (): number => Math.max(1, store.state.settings.autoBackupIntervalMin || 15);
+  const schedule = (): void => {
     if (timer) clearInterval(timer);
-    const minutes = Math.max(1, store.state.settings.autoBackupIntervalMin || 15);
+    scheduledMinutes = intervalMinutes();
     timer = setInterval(() => {
+      // A host who changes the interval in Settings must not wait for a restart:
+      // the tick that notices a different value re-arms itself with the new one.
+      if (intervalMinutes() !== scheduledMinutes) {
+        schedule();
+        return;
+      }
       if (!store.state.settings.autoBackupEnabled) return;
       if (!store.state.tournament) return;
       // Go through the same helper the manual button uses, which also rotates
@@ -419,7 +440,7 @@ function scheduleBackups(
       void writeBackup('auto').catch((error: unknown) => {
         log.info(`automatic backup failed: ${error instanceof Error ? error.message : String(error)}`);
       });
-    }, minutes * 60_000);
+    }, scheduledMinutes * 60_000);
     if (typeof timer.unref === 'function') timer.unref();
   };
   schedule();

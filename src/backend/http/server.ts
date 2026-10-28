@@ -28,7 +28,7 @@ export interface HttpOptions {
   store: TournamentStore;
   access: AccessControl;
   hub: WsHub;
-clientDir: string;
+  clientDir: string;
   dataDir: string;
   /** The host's folder of team crests, and whether it is there. */
   logoFolder: LogoFolder;

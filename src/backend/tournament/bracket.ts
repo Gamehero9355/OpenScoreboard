@@ -512,8 +512,3 @@ export function generateManualSchedule(
     };
   });
 }
-
-/** True when a slot can never be filled -- used to auto-advance byes. */
-export function isByeSource(source: SlotSource): boolean {
-  return source.kind === 'bye';
-}

@@ -278,6 +278,9 @@ const en = {
   'setup.csvTemplate': 'CSV template',
   'setup.load': 'Load',
   'setup.saved': 'Saved setups',
+  'setup.savedHint': 'Saved setup “{name}”. Load it any time to run this event again.',
+  'setup.savedUpdated': 'Saved setup “{name}” updated.',
+  'setup.savedUpdatedHint': 'Saved setup “{name}” updated. Load it any time to run this event again.',
   'setup.builtIn': 'Try it out',
   'setup.hostOnlyLede': 'Creating a tournament requires the host interface.',
   'setup.backToStart': 'Back to start',
@@ -1017,6 +1020,10 @@ const en = {
   'team.alreadyOn': 'Already on this field',
   'team.csvTemplate': 'CSV template',
   'team.imported': 'Added {n} squads.',
+  'team.filedUnder': '{name} filed under {age}.',
+  'team.saved': '{name} saved.',
+  'team.movedTo': '{name} moved to {age}.',
+  'team.removed': '{name} removed from the library.',
 
   /* --- settings --- */
   'settings.title': 'Settings',
@@ -1440,6 +1447,11 @@ const en = {
   'display.screen.clock': 'Clock',
   'display.screen.standings': 'Standings',
   'display.screen.results': 'Schedule',
+  'display.screen.rotation': 'Standings & Schedule',
+  'display.clockStyleLabel': 'Clock style',
+  'display.clockStyle.classic': 'Hall clock with games',
+  'display.clockStyle.digital': 'Digital clock',
+  'display.clockStyle.analog': 'Wall clock',
 
   /* --- field operator screen --- */
   'op.controlledByOther': 'This field is controlled by another device.',
@@ -1741,6 +1753,11 @@ const de: Record<MessageKey, string> = {
   'setup.csvTemplate': 'CSV-Vorlage',
   'setup.load': 'Laden',
   'setup.saved': 'Gespeicherte Vorlagen',
+  'setup.savedHint':
+    'Gespeicherte Vorlage „{name}“. Jederzeit laden, um diesen Wettbewerb erneut zu veranstalten.',
+  'setup.savedUpdated': 'Gespeicherte Vorlage „{name}“ aktualisiert.',
+  'setup.savedUpdatedHint':
+    'Gespeicherte Vorlage „{name}“ aktualisiert. Jederzeit laden, um diesen Wettbewerb erneut zu veranstalten.',
   'setup.builtIn': 'Ausprobieren',
   'setup.hostOnlyLede': 'Ein Turnier anzulegen ist nur in der Turnierleitung möglich.',
   'setup.backToStart': 'Zurück zum Start',
@@ -2503,6 +2520,10 @@ const de: Record<MessageKey, string> = {
   'team.alreadyOn': 'Bereits auf diesem Platz',
   'team.csvTemplate': 'CSV-Vorlage',
   'team.imported': '{n} Mannschaften hinzugefügt.',
+  'team.filedUnder': '{name} wurde unter {age} eingeordnet.',
+  'team.saved': '{name} gespeichert.',
+  'team.movedTo': '{name} wurde in {age} eingeordnet.',
+  'team.removed': '{name} wurde aus der Bibliothek entfernt.',
 
   /* --- settings --- */
   'settings.title': 'Einstellungen',
@@ -2928,6 +2949,11 @@ const de: Record<MessageKey, string> = {
   'display.screen.clock': 'Uhr',
   'display.screen.standings': 'Tabellen',
   'display.screen.results': 'Spielplan',
+  'display.screen.rotation': 'Tabellen & Spielplan',
+  'display.clockStyleLabel': 'Uhrenstil',
+  'display.clockStyle.classic': 'Hallenuhr mit Spielen',
+  'display.clockStyle.digital': 'Digitaluhr',
+  'display.clockStyle.analog': 'Wanduhr',
 
   /* --- field operator screen --- */
   'op.controlledByOther': 'Dieser Platz wird von einem anderen Gerät bedient.',

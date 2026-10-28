@@ -12,17 +12,17 @@
  * nothing but the clock screen ticks locally — the projector must keep working
  * when the WLAN drops, which is the whole promise of the app.
  */
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { FieldId, Match, TournamentState } from '../../shared/types';
 import { fieldDisplayName, logoOf, matchAtBreak, nameOf } from '../../shared/matchUtils';
 import { computeResults, type TournamentResults } from '../../shared/stats';
 import { useBreakRemaining, useNow } from '../lib/hooks';
 import { intlTag } from '../lib/i18n';
 import { asTranslate, useI18n } from '../lib/useI18n';
-import { competitionFixtures, competitionProgress, groupNameLabel, roundNameLabel } from '../lib/radball';
+import { competitionFixtures, competitionProgress, gamesForResults, groupNameLabel, roundNameLabel } from '../lib/radball';
 import { cx, formatClock, formatTime } from '../lib/util';
 import { Empty, MatchStateBadge } from './primitives';
-import { MatchClock } from './scoreboard';
+import { MatchClock, DigitalReadout } from './scoreboard';
 import { TeamCrest, CrestWithName } from './TeamCrest';
 import { RadballStandings } from './RadballStandings';
 import { playingGameFor, type PlayingGame, type SideStanding } from '../lib/displayStandings';
@@ -56,6 +56,8 @@ export function DisplayScreenView({
       return <StandingsScreen state={state} />;
     case 'results':
       return <ResultsScreen state={state} />;
+    case 'rotation':
+      return <RotationScreen state={state} />;
     default:
       return null;
   }
@@ -185,15 +187,24 @@ function LogoScreen({ state, message }: { state: TournamentState; message?: stri
 }
 
 /**
- * The hall clock, with the match clocks under it.
+ * The clock screen, in the style the host picked.
  *
- * The wall clock answers "when do we restart"; the match clocks answer "how
- * long is left". Both belong on one screen, so this is both rather than a
- * bigger version of the time already printed in the display's footer.
+ * The hall clock (the original) shows the wall time with the match clocks
+ * under it. The digital and the wall clock are the same wall time in two
+ * other dresses: a bare giant readout, or an analog face -- no games on
+ * those two, they are clock screens, not schedule screens.
  */
 function ClockScreen({ state }: { state: TournamentState }) {
-  const { locale, t } = useI18n();
   const now = useNow(1000);
+  const style = state.settings.clockStyle ?? 'classic';
+  if (style === 'digital') return <DigitalClock now={now} />;
+  if (style === 'analog') return <AnalogClock now={now} />;
+  return <HallClock state={state} now={now} />;
+}
+
+/** The original clock screen: wall time, date, and the match clocks under it. */
+function HallClock({ state, now }: { state: TournamentState; now: number }) {
+  const { locale, t } = useI18n();
   const running = useMemo(
     () =>
       Object.values(state.fields)
@@ -231,6 +242,93 @@ function ClockScreen({ state }: { state: TournamentState }) {
           ))}
         </ul>
       ) : null}
+    </div>
+  );
+}
+
+/**
+ * The digital clock: the score boards' own seven-segment counter, showing the
+ * wall time. Amber digits like the points counter, seconds included, with the
+ * date beneath.
+ */
+function DigitalClock({ now }: { now: number }) {
+  const { locale, t } = useI18n();
+  const date = new Intl.DateTimeFormat(intlTag(locale, 'date'), {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+  }).format(now);
+  const time = new Date(now);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const value = `${pad(time.getHours())}:${pad(time.getMinutes())}:${pad(time.getSeconds())}`;
+  return (
+    <div className="dsp dsp--digital">
+      <DigitalReadout
+        className="dsp__digital-readout"
+        value={value}
+        label={`${t('display.screen.clock')}: ${value}`}
+      />
+      <span className="dsp__clock-date">{date}</span>
+    </div>
+  );
+}
+
+/** The analog wall clock: a face with hour marks and three hands. */
+function AnalogClock({ now }: { now: number }) {
+  const { locale } = useI18n();
+  const date = new Intl.DateTimeFormat(intlTag(locale, 'date'), {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+  }).format(now);
+  const time = new Date(now);
+  const second = time.getSeconds();
+  const minute = time.getMinutes() + second / 60;
+  const hour = (time.getHours() % 12) + minute / 60;
+  // A hand's endpoint from the face's centre: angles run clockwise from
+  // twelve, the way a clock is read.
+  const hand = (angleDeg: number, length: number) => {
+    const rad = (angleDeg * Math.PI) / 180;
+    return { x: 100 + Math.sin(rad) * length, y: 100 - Math.cos(rad) * length };
+  };
+  const hourEnd = hand(hour * 30, 46);
+  const minuteEnd = hand(minute * 6, 70);
+  const secondEnd = hand(second * 6, 80);
+  return (
+    <div className="dsp dsp--analog">
+      <svg
+        className="dsp__analog"
+        viewBox="0 0 200 200"
+        role="presentation"
+        aria-hidden="true"
+        focusable="false"
+      >
+        <circle cx="100" cy="100" r="95" className="dsp__analog-face" />
+        {Array.from({ length: 12 }, (_, i) => {
+          const start = hand(i * 30, 81);
+          const end = hand(i * 30, 90);
+          return (
+            <line key={i} x1={start.x} y1={start.y} x2={end.x} y2={end.y} className="dsp__analog-tick" />
+          );
+        })}
+        <line x1="100" y1="100" x2={hourEnd.x} y2={hourEnd.y} className="dsp__analog-hand dsp__analog-hand--hour" />
+        <line
+          x1="100"
+          y1="100"
+          x2={minuteEnd.x}
+          y2={minuteEnd.y}
+          className="dsp__analog-hand dsp__analog-hand--minute"
+        />
+        <line
+          x1="100"
+          y1="100"
+          x2={secondEnd.x}
+          y2={secondEnd.y}
+          className="dsp__analog-hand dsp__analog-hand--second"
+        />
+        <circle cx="100" cy="100" r="4.5" className="dsp__analog-pin" />
+      </svg>
+      <span className="dsp__clock-date">{date}</span>
     </div>
   );
 }
@@ -316,16 +414,26 @@ function GenericStandingsTable({ state, rows }: { state: TournamentState; rows: 
 /**
  * The running order: every fixture and what happened to it.
  *
- * A Radball competition already has a server-defined playing order
- * (`competitionFixtures`), so the list uses it. Every other format falls back
- * to the queue order the engine drew, which is the same order the host's Queue
- * panel calls matches from.
+ * The list reads the way the hall follows an event: the games on a field right
+ * now first, then the ones still waiting to be played in playing order, and
+ * the games that have been played -- newest first -- at the bottom
+ * (`gamesForResults`). A flat playing order interleaved finished games into
+ * the middle of the list, so the wall skipped back and forth through the
+ * schedule as it scrolled.
+ *
+ * The `#` column keeps the playing order's numbering (`fixtureList`), so a
+ * game shows the same number here as on the results page and in the audit
+ * log -- the list is grouped, the numbering is not renumbered.
  */
 function ResultsScreen({ state }: { state: TournamentState }) {
   const { t } = useI18n();
   const say = asTranslate(t);
   const progress = useMemo(() => competitionProgress(state), [state]);
-  const fixtures = useMemo(() => fixtureList(state), [state]);
+  const fixtures = useMemo(() => gamesForResults(state), [state]);
+  const numbers = useMemo(
+    () => new Map(fixtureList(state).map((match, index) => [match.id, index + 1])),
+    [state],
+  );
   return (
     <div className="dsp dsp--results">
       <div className="dsp__results-head">
@@ -349,10 +457,18 @@ function ResultsScreen({ state }: { state: TournamentState }) {
           </thead>
           <tbody>
             {fixtures.map((match, index) => {
-              const started = match.scoreA > 0 || match.scoreB > 0;
+              // What the score column shows: a finished game its result, a
+              // running one its current score -- even at 0 : 0, because
+              // "RUNNING" tells the hall nothing the column is for. Paused and
+              // halftime keep their pill: it says why the game is not moving.
+              const started =
+                match.scoreA > 0 ||
+                match.scoreB > 0 ||
+                match.state === 'FINISHED' ||
+                match.state === 'RUNNING';
               return (
                 <tr key={match.id}>
-                  <td className="num faint tnum">{index + 1}</td>
+                  <td className="num faint tnum">{numbers.get(match.id) ?? index + 1}</td>
                   <td className="dim nowrap">{roundNameLabel(match.roundName, say)}</td>
                   <td>
                     <span className="dsp-fixture">
@@ -391,4 +507,39 @@ function fixtureList(state: TournamentState): Match[] {
   return state.matchOrder
     .map((id) => state.matches[id])
     .filter((match): match is Match => Boolean(match) && match.state !== 'CANCELLED');
+}
+
+/**
+ * How long each half of the rotation stays up. Long enough to actually read a
+ * table of ten rows from across a hall, short enough that the schedule comes
+ * back while people are still looking at the wall.
+ */
+const ROTATION_PERIOD_MS = 15_000;
+
+/**
+ * Standings and schedule on one wall, taking turns.
+ *
+ * Between games the projector has two things worth saying -- where every team
+ * stands, and what is still to be played -- and neither is more important than
+ * the other. This screen shows both by alternating between them on a fixed
+ * beat, so the host parks the wall here and stops switching. The screens
+ * themselves are the ordinary ones, so the wall shows exactly what those two
+ * tiles show, nothing new to maintain.
+ */
+function RotationScreen({ state }: { state: TournamentState }) {
+  const [phase, setPhase] = useState<'standings' | 'results'>('standings');
+
+  useEffect(() => {
+    const id = window.setInterval(
+      () => setPhase((current) => (current === 'standings' ? 'results' : 'standings')),
+      ROTATION_PERIOD_MS,
+    );
+    return () => window.clearInterval(id);
+  }, []);
+
+  return phase === 'standings' ? (
+    <StandingsScreen state={state} />
+  ) : (
+    <ResultsScreen state={state} />
+  );
 }

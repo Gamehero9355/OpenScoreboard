@@ -200,6 +200,24 @@ describe('operator pin', () => {
 
     await Promise.all([withoutPin.close(), wrongPin.close(), rightPin.close(), pinSession.close()]);
   }, 20000);
+
+  /**
+   * The lockout is only a defence if repeating it gets slower. An earlier
+   * version derived the backoff exponent from the attempt counter it had just
+   * reset, so every lockout lasted the same 30 s and the four-digit space could
+   * simply be walked through one lockout at a time. The curve is a pure
+   * function for exactly that reason: asserting on it needs no live socket and
+   * no real waiting.
+   */
+  it('backs the lockout off exponentially per completed lockout', async () => {
+    const { PIN_LOCK_BASE_MS, PIN_LOCK_MAX_MS, pinLockoutMs } = await import('../src/backend/network/hub');
+    expect(pinLockoutMs(0)).toBe(PIN_LOCK_BASE_MS);
+    expect(pinLockoutMs(1)).toBe(PIN_LOCK_BASE_MS);
+    expect(pinLockoutMs(2)).toBe(PIN_LOCK_BASE_MS * 2);
+    expect(pinLockoutMs(3)).toBe(PIN_LOCK_BASE_MS * 4);
+    // Capped, so a determined attacker cannot grow it without bound either.
+    expect(pinLockoutMs(100)).toBe(PIN_LOCK_MAX_MS);
+  });
 });
 
 describe('token rotation', () => {

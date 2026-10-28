@@ -202,14 +202,6 @@ export async function downloadFromHost(path: string, fallbackName: string): Prom
   return name;
 }
 
-export function hashPicker(): { token: string | null; clean: string } {
-  const raw = window.location.hash.startsWith('#') ? window.location.hash.slice(1) : window.location.hash;
-  const params = new URLSearchParams(raw);
-  const token = params.get('t');
-  const clean = `${window.location.pathname}${window.location.search}`;
-  return { token, clean };
-}
-
 /** Cheap stable id for list keys built from screen state. */
 export function keyOf(...parts: (string | number | null | undefined)[]): string {
   return parts.filter((part) => part !== null && part !== undefined).join(':');

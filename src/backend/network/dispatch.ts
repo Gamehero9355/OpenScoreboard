@@ -12,7 +12,7 @@ import {
   type ParticipantInput,
 } from '../../shared/commands';
 import { validateSettingsPatch, type ValidationResult } from '../../shared/protocol';
-import type { DisplayScreen, FieldId, Match, Settings, TournamentState } from '../../shared/types';
+import type { DisplayScreen, FieldId, Match, TournamentState } from '../../shared/types';
 import type { AccessControl, SessionScope } from '../auth/access';
 import type { TournamentStore } from '../store/store';
 import { EngineError, errorCode } from '../util/errors';
@@ -81,7 +81,6 @@ import {
 export interface DispatchDeps {
   store: TournamentStore;
   access: AccessControl;
-  onSettingsChanged?: (settings: Settings) => void;
   createBackupFile?: (kind: 'manual' | 'auto' | 'pre-restore') => Promise<string>;
   startDemo?: (state: TournamentState, ctx: Ctx, mut: Mutation) => void;
   /** Push a full fresh snapshot (including fresh join links) to every client. */
@@ -650,7 +649,6 @@ export async function dispatchCommand(
         });
         deps.access.rotateOperatorTokens(Object.keys(store.state.fields));
         deps.invalidateOperatorSessions?.();
-        deps.onSettingsChanged?.(store.state.settings);
         deps.resyncAll?.();
         break;
       }
@@ -801,7 +799,6 @@ export async function dispatchCommand(
         if (pin !== undefined) {
           await deps.access.setPin(pin);
           patch.operatorPinSet = pin !== null && pin !== '';
-          patch.requireOperatorPin = pin !== null && pin !== '';
         }
         delete patch.operatorPin;
         execute((s, _c, m) => {
@@ -826,7 +823,6 @@ export async function dispatchCommand(
           }
           m.settings = true;
           m.urgency = 'immediate';
-          deps.onSettingsChanged?.(s.settings);
         });
         break;
       }
@@ -892,7 +888,6 @@ export async function dispatchCommand(
         deps.resyncAll?.();
         break;
       }
-      case 'system.demoProgress':
       case 'device.identify':
       case 'client.ping': {
         return { ok: true, mutated: false };

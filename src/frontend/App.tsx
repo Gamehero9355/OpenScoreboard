@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { FieldId, Role } from '../shared/types';
 import { installConnectivityHandlers, live } from './lib/live';
 import { resolveAccess, rememberScope } from './lib/token';
-import { useLive, useDocumentTitle } from './lib/hooks';
+import { useLive, useDocumentTitle, useSelectionPill } from './lib/hooks';
 import { useI18n } from './lib/useI18n';
 import { tr, type MessageKey } from './lib/i18n';
 import { useRoute, navigate, Link } from './lib/router';
@@ -30,7 +30,7 @@ const CONTROL_ROLES: Role[] = ['admin'];
 export function App() {
   const route = useRoute();
   const snapshot = useLive();
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const statusLabel = useTournamentStatusLabel();
   const [started, setStarted] = useState(false);
   const settings = snapshot.state?.settings;
@@ -117,6 +117,12 @@ export function App() {
    * delta and rebuild the tree with it.
    */
   const tenTeam = isTenTeamFormat(snapshot.state);
+
+  /* --- the sliding selection pill on the nav ------------------------------- */
+  /* One element carries the whole selected look and eases to whichever item
+     holds aria-current, so switching destination reads as a single movement
+     rather than a background snapping off one item and onto the next. */
+  const { containerRef: navRef, pill, settled } = useSelectionPill([route.path, tenTeam, locale]);
 
   const page = useMemo(() => {
     const [first, second] = route.segments;
@@ -219,7 +225,12 @@ export function App() {
           </span>
         </Link>
 
-        <nav className="nav" aria-label={t('a11y.mainNav')}>
+        <nav className="nav" aria-label={t('a11y.mainNav')} ref={navRef}>
+          <span
+            aria-hidden="true"
+            className={cx('nav__indicator', settled && 'nav__indicator--settled')}
+            style={pill ? { transform: `translateX(${pill.x}px)`, width: pill.w } : undefined}
+          />
           <NavItem to="/" label={t('nav.home')} icon={<IconHome size={14} />} current={route.path} />
           <NavItem to="/host" label={t('nav.host')} icon={<IconList size={14} />} current={route.path} />
           {snapshot.state?.tournament?.format === 'radball' ? (

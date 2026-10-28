@@ -382,27 +382,36 @@ function GamesTable({ state, games }: { state: TournamentState; games: Match[] }
                   {roundNameLabel(match.roundName, asTranslate(t))}
                 </td>
                 <td>
-                  <span className="rb-games__fixture">
-                    {fixtureSide(state, match, match.participantAId)}
-                    <span className="rb-games__vs">vs</span>
-                    {fixtureSide(state, match, match.participantBId)}
+                  {/* One flex line rather than four inline siblings: the fixture
+                      grows, the score sits in a slot of fixed width (reserved
+                      even when empty), and the badge follows after a gap --
+                      that is what keeps the badges of Ready, Paused and
+                      Halftime in one vertical column instead of drifting with
+                      the score, and keeps a wide score like "3 : 0 (0 : 0)"
+                      from running into the badge beside it. */}
+                  <span className="rb-games__line">
+                    <span className="rb-games__fixture">
+                      {fixtureSide(state, match, match.participantAId)}
+                      <span className="rb-games__vs">vs</span>
+                      {fixtureSide(state, match, match.participantBId)}
+                    </span>
+                    <span className="rb-games__score">
+                      {started ? (
+                        <>
+                          {match.scoreA} : {match.scoreB}
+                          {halftime ? (
+                            <span className="rb-games__half" title={t('results.halftimeScore')}>
+                              {' '}
+                              ({halftime.a} : {halftime.b})
+                            </span>
+                          ) : null}
+                        </>
+                      ) : null}
+                    </span>
+                    {match.state === 'FINISHED' ? null : <MatchStateBadge state={match.state} />}
+                    {match.radball?.kind === 'decision' ? <span className="rb-tag">{t('round.decision')}</span> : null}
+                    {match.radball?.shootout ? <span className="rb-tag rb-tag--shootout">{t('radball.shootout')}</span> : null}
                   </span>
-                  <span className="rb-games__score">
-                    {started ? (
-                      <>
-                        {match.scoreA} : {match.scoreB}
-                        {halftime ? (
-                          <span className="rb-games__half" title={t('results.halftimeScore')}>
-                            {' '}
-                            ({halftime.a} : {halftime.b})
-                          </span>
-                        ) : null}
-                      </>
-                    ) : null}
-                  </span>
-                  {match.state === 'FINISHED' ? null : <MatchStateBadge state={match.state} />}
-                  {match.radball?.kind === 'decision' ? <span className="rb-tag">{t('round.decision')}</span> : null}
-                  {match.radball?.shootout ? <span className="rb-tag rb-tag--shootout">{t('radball.shootout')}</span> : null}
                 </td>
                 <td className="num mono small faint nowrap">{match.finishedAt ? formatTime(match.finishedAt, locale) : '—'}</td>
               </tr>

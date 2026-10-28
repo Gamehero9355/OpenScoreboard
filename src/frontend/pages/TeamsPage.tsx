@@ -140,7 +140,7 @@ export function TeamsPage() {
       return;
     }
     // Say it happened. A silent success is indistinguishable from a dead button.
-    live.pushToast('success', `${draft.name.trim()} filed under ${draft.ageCategory}.`);
+    live.pushToast('success', t('team.filedUnder', { name: draft.name.trim(), age: draft.ageCategory }));
     // Land the host on the group they just filed the team under.
     if (tab === 'all') setTab(draft.ageCategory);
     setDraft({ ...EMPTY_DRAFT, ageCategory: draft.ageCategory });
@@ -162,7 +162,7 @@ export function TeamsPage() {
     setBusy(false);
     if (!result.ok) return result.error ?? t('err.generic');
     setEditing(null);
-    live.pushToast('success', `${next.name.trim()} saved.`);
+    live.pushToast('success', t('team.saved', { name: next.name.trim() }));
     return null;
   };
 
@@ -180,7 +180,7 @@ export function TeamsPage() {
         logo: entry.logo ?? null,
       },
     });
-    if (result.ok) live.pushToast('success', `${entry.name} moved to ${age}.`);
+    if (result.ok) live.pushToast('success', t('team.movedTo', { name: entry.name, age }));
     else live.pushToast('error', result.error ?? t('err.generic'));
   };
 
@@ -189,7 +189,7 @@ export function TeamsPage() {
     setBusy(true);
     const result = await live.command('team.remove', { id: removing.id });
     setBusy(false);
-    if (result.ok) live.pushToast('success', `${removing.name} removed from the library.`);
+    if (result.ok) live.pushToast('success', t('team.removed', { name: removing.name }));
     else live.pushToast('error', result.error ?? t('err.generic'));
     setRemoving(null);
   };
@@ -217,7 +217,7 @@ export function TeamsPage() {
       return;
     }
     setBulk('');
-    live.pushToast('success', `${t('team.count', { n: parsedBulk.length })}.`);
+    live.pushToast('success', t('team.imported', { n: parsedBulk.length }));
   };
 
   const readFile = async (file: File) => {

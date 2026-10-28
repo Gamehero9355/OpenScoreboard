@@ -200,20 +200,6 @@ export const localeOverrideStore = {
 };
 
 /**
- * The same lookup for a component that cannot call a hook.
- *
- * Only for module-level helpers such as label tables and accessibility strings;
- * anything rendered should use `useI18n().t`.
- */
-export function translateFor(
-  locale: Locale,
-  key: MessageKey,
-  params?: MessageParams,
-): string {
-  return translate(locale, key, params);
-}
-
-/**
  * Adapt `t` for `src/shared` helpers, which take a looser signature.
  *
  * `shared/matchUtils.waitingReason` and friends cannot import the catalogue, so

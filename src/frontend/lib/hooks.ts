@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { RefObject } from 'react';
 import type { Match, TimerState } from '../../shared/types';
 import { timerMs } from '../../shared/matchUtils';
@@ -285,4 +285,72 @@ export function useElementSize(ref: RefObject<HTMLElement>): { width: number; he
   }, [ref]);
 
   return size;
+}
+
+export interface SelectionPill {
+  /** Left offset of the selected item, relative to the container. */
+  x: number;
+  /** Width of the selected item. */
+  w: number;
+}
+
+/**
+ * Geometry for a sliding selection pill: the element inside the measured
+ * container that holds `aria-current="page"` (the top bar) or
+ * `aria-pressed="true"` (a segmented switch), measured against the container.
+ * Null while nothing is selected.
+ *
+ * Attach `containerRef` to the element the pill moves within. It is a callback
+ * ref rather than a plain ref object on purpose: pages often render the switch
+ * only once their data has arrived over the WebSocket, and a plain ref would
+ * measure once, find nothing, and never try again -- the pill would sit empty
+ * until the first selection change. With the callback ref, the container
+ * mounting is itself a trigger.
+ *
+ * Re-measures whenever `deps` change and whenever the container's own box
+ * changes -- window resizes, a locale switch, a flex reflow -- so the pill
+ * never sits on a stale rectangle. The companion `settled` flag turns true
+ * shortly after the first placement: callers arm their CSS transition on it,
+ * so the initial paint lands where it belongs instead of sliding in from an
+ * edge. The arming uses a timer beside the animation frame because a
+ * backgrounded tab never fires rAF at all -- without the fallback the
+ * transition would stay disarmed until the pane came back to the foreground.
+ */
+export function useSelectionPill(deps: unknown[]): {
+  containerRef: (node: HTMLElement | null) => void;
+  pill: SelectionPill | null;
+  settled: boolean;
+} {
+  const [container, setContainer] = useState<HTMLElement | null>(null);
+  const [pill, setPill] = useState<SelectionPill | null>(null);
+  const [settled, setSettled] = useState(false);
+
+  const containerRef = useCallback((node: HTMLElement | null) => setContainer(node), []);
+
+  useLayoutEffect(() => {
+    if (!container) return;
+    const measure = () => {
+      const active = container.querySelector<HTMLElement>('[aria-current="page"], [aria-pressed="true"]');
+      if (!active) {
+        setPill(null);
+        return;
+      }
+      setPill({ x: active.offsetLeft, w: active.offsetWidth });
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(container);
+    const arm = (): void => setSettled(true);
+    const frame = requestAnimationFrame(arm);
+    const fallback = window.setTimeout(arm, 150);
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+      window.clearTimeout(fallback);
+    };
+    // The caller owns the re-measure triggers; this hook is the measuring tape.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [container, ...deps]);
+
+  return { containerRef, pill, settled };
 }

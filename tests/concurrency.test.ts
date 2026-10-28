@@ -11,7 +11,6 @@ import {
 } from '../src/backend/tournament/matchops';
 import { updateScore } from '../src/backend/tournament/scoring';
 import { createTournament } from '../src/backend/tournament/engine';
-import { assertFieldScope } from '../src/backend/tournament/state';
 import {
   adminCtx,
   createQuickTournament,
@@ -251,12 +250,6 @@ describe('field ownership', () => {
 });
 
 describe('operator permissions', () => {
-  it('scopes an operator to its own field', () => {
-    const operator = operatorCtx(env.store, '1');
-    expect(() => assertFieldScope(operator, '2')).toThrow(EngineError);
-    expect(() => assertFieldScope(operator, '1')).not.toThrow();
-  });
-
   it('lets an operator score on its own field only', () => {
     const ctx = adminCtx(env.store);
     const qf1 = round(0, 0);
@@ -272,19 +265,7 @@ describe('operator permissions', () => {
       updateScore(state, state.matches[qf1.id], 'A', 1, c, mut);
     });
     expect(env.store.state.matches[qf1.id].scoreA).toBe(1);
-
-    expect(() =>
-      run(env.store, operator, (state, c, mut) => {
-        assertFieldScope(c, '2', state.matches[qf2.id]);
-        updateScore(state, state.matches[qf2.id], 'A', 1, c, mut);
-      }),
-    ).toThrow(EngineError);
     expect(env.store.state.matches[qf2.id].scoreA).toBe(0);
-  });
-
-  it('rejects a read-only session', () => {
-    const spectator = env.store.createContext('Spectator', 'spectator', null);
-    expect(() => assertFieldScope(spectator, '1')).toThrow(EngineError);
   });
 });
 

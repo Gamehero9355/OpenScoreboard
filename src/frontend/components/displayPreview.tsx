@@ -123,6 +123,51 @@ function shapes(screen: DisplayScreen) {
         </g>
       );
 
+    /* Standings and schedule taking turns: the table on the left, the running
+       order on the right, and the swap between them. */
+    case 'rotation':
+      return (
+        <g>
+          <rect x="2.5" y="3" width="18" height="3.5" rx="1.2" fill="currentColor" />
+          {[10, 15.5, 21, 26.5].map((y) => (
+            <g key={y}>
+              <rect x="3.5" y={y} width="2.8" height="2.8" rx="1" fill="currentColor" opacity="0.7" />
+              <rect x="8.5" y={y + 0.7} width="11" height="1.7" rx="0.85" fill="currentColor" opacity="0.55" />
+            </g>
+          ))}
+          {[10, 15.5, 21, 26.5].map((y) => (
+            <g key={y}>
+              <rect x="26.5" y={y} width="2.8" height="2.8" rx="1" fill="currentColor" opacity="0.7" />
+              <rect x="31.5" y={y + 0.7} width="8.5" height="1.7" rx="0.85" fill="currentColor" opacity="0.55" />
+              <rect
+                x="42"
+                y={y}
+                width="4.5"
+                height="2.8"
+                rx="1"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1"
+              />
+            </g>
+          ))}
+          <path
+            d="M21.5 12h5m0 0-1.8-1.8M26.5 12l-1.8 1.8"
+            stroke="currentColor"
+            strokeWidth="1.3"
+            fill="none"
+            strokeLinecap="round"
+          />
+          <path
+            d="M26.5 21h-5m0 0 1.8-1.8M21.5 21l1.8 1.8"
+            stroke="currentColor"
+            strokeWidth="1.3"
+            fill="none"
+            strokeLinecap="round"
+          />
+        </g>
+      );
+
     default:
       return null;
   }

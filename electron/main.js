@@ -21,6 +21,23 @@ let adminUrl = '';
 let shuttingDown = false;
 /** Windows that belong to the event (dashboards, displays), keyed by route. */
 const windows = new Map();
+/** Origins the app window may load: the local server itself, nothing else. */
+const ownOrigins = new Set();
+
+/**
+ * True when `url` points at the local server.
+ *
+ * Compared by origin, never by a string prefix: `'http://127.0.0.1'.startsWith`
+ * also matches a host like `http://127.0.0.1.evil.example`, which is a different
+ * machine entirely. A malformed URL belongs to nobody, so it is refused.
+ */
+function isOwnUrl(url) {
+  try {
+    return ownOrigins.has(new URL(url).origin);
+  } catch {
+    return false;
+  }
+}
 
 /* ------------------------------------------------------------------ */
 /* Single instance: a second launch focuses the existing host window   */
@@ -66,6 +83,15 @@ async function start() {
     adminUrl = server.adminUrl;
   }
 
+  // The LAN address and the loopback answer are the same server; both count as
+  // "ours" for the navigation guard below.
+  try {
+    ownOrigins.add(new URL(baseUrl).origin);
+  } catch {
+    /* an unreadable base URL still leaves the loopback fallback below */
+  }
+  if (server) ownOrigins.add(`http://127.0.0.1:${server.port}`);
+
   buildMenu(dataDir);
   openWindow('host', '/host', { width: 1500, height: 940 });
   focusMeetingDisplay();
@@ -103,14 +129,14 @@ function openWindow(key, path, options = {}) {
   // Anything outside the local server opens in the real browser, and the app
   // itself can never be navigated away from its own origin.
   win.webContents.setWindowOpenHandler(({ url }) => {
-    if (url.startsWith(baseUrl) || url.startsWith('http://127.0.0.1')) {
+    if (isOwnUrl(url)) {
       return { action: 'allow', overrideBrowserWindowOptions: { backgroundColor: '#0b0d10' } };
     }
     void shell.openExternal(url);
     return { action: 'deny' };
   });
   win.webContents.on('will-navigate', (event, url) => {
-    if (!url.startsWith(baseUrl) && !url.startsWith('http://127.0.0.1')) {
+    if (!isOwnUrl(url)) {
       event.preventDefault();
       void shell.openExternal(url);
     }

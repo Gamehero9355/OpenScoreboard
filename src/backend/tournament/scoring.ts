@@ -21,10 +21,6 @@ import {
   touchMatch,
 } from './state';
 
-function otherSide(side: 'A' | 'B'): 'A' | 'B' {
-  return side === 'A' ? 'B' : 'A';
-}
-
 function scores(match: Match): { a: number; b: number } {
   return { a: match.scoreA, b: match.scoreB };
 }
@@ -316,10 +312,6 @@ export function resetScores(
     mut.tournament = true;
   }
   recalculateRadball(state, ctx, mut);
-}
-
-export function otherSideOf(side: 'A' | 'B'): 'A' | 'B' {
-  return otherSide(side);
 }
 
 /**

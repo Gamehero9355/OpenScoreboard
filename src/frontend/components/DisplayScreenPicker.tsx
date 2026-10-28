@@ -28,8 +28,14 @@
  * another.
  */
 import { useState } from 'react';
-import type { DisplayScreen, FieldId } from '../../shared/types';
-import { DISPLAY_SCREENS, displayMessageFor, displayScreenFor, screenAtBreak } from '../../shared/types';
+import type { ClockStyle, DisplayScreen, FieldId } from '../../shared/types';
+import {
+  CLOCK_STYLES,
+  DISPLAY_SCREENS,
+  displayMessageFor,
+  displayScreenFor,
+  screenAtBreak,
+} from '../../shared/types';
 import { fieldDisplayName } from '../../shared/matchUtils';
 import { useLive } from '../lib/hooks';
 import { live } from '../lib/live';
@@ -53,6 +59,14 @@ export const DISPLAY_SCREEN_KEY: Record<DisplayScreen, MessageKey> = {
   clock: 'display.screen.clock',
   standings: 'display.screen.standings',
   results: 'display.screen.results',
+  rotation: 'display.screen.rotation',
+};
+
+/** The name of every clock style, for the dropdown under the clock tile. */
+export const CLOCK_STYLE_KEY: Record<ClockStyle, MessageKey> = {
+  classic: 'display.clockStyle.classic',
+  digital: 'display.clockStyle.digital',
+  analog: 'display.clockStyle.analog',
 };
 
 /** The screens that carry the host's own line of text. */
@@ -341,6 +355,35 @@ export function DisplayScreenPicker({
             {t('display.setMessage')}
           </Button>
         </form>
+      ) : null}
+
+      {/* The clock screen comes in three looks. The choice belongs to the
+          setting (like the screen itself), so the wall keeps the style across
+          reconnects, and it is a hall-wide one: both fields' clock screens
+          read the same value. */}
+      {currentScreen === 'clock' ? (
+        <div className="row g2 wrap" style={{ alignItems: 'center' }}>
+          <label className="label" htmlFor="display-clock-style">
+            {t('display.clockStyleLabel')}
+          </label>
+          <select
+            id="display-clock-style"
+            className="input input--sm"
+            value={settings?.clockStyle ?? 'classic'}
+            disabled={!canControl}
+            onChange={(event) => {
+              void live.command('settings.update', { patch: { clockStyle: event.target.value } }).then((result) => {
+                if (!result.ok) live.pushToast('warn', result.error ?? t('err.generic'));
+              });
+            }}
+          >
+            {CLOCK_STYLES.map((style) => (
+              <option key={style} value={style}>
+                {t(CLOCK_STYLE_KEY[style])}
+              </option>
+            ))}
+          </select>
+        </div>
       ) : null}
     </div>
   );

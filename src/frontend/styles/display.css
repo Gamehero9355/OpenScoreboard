@@ -813,12 +813,15 @@
   gap: var(--space-4);
 }
 
-/* The three "one statement" screens centre their content rather than filling
-   the frame top-down: a Pause notice pinned to the top of a wall reads as a
-   page that failed to load. */
+/* The "one statement" screens centre their content rather than filling
+   the frame top-down: a Pause notice pinned to the top of a wall reads as
+   a page that failed to load. The two extra clock dresses say one thing
+   too, so they centre the same way. */
 .dsp--pause,
 .dsp--logo,
-.dsp--clock {
+.dsp--clock,
+.dsp--digital,
+.dsp--analog {
   align-items: center;
   justify-content: center;
   text-align: center;
@@ -1000,6 +1003,49 @@
   letter-spacing: 0.12em;
   text-transform: uppercase;
   color: var(--text-dim);
+}
+
+/* The digital clock: the score boards' own seven-segment counter in the
+   points style -- amber digits, seconds included. HH:MM:SS is six digits and
+   two colons, roughly 4.1em wide, so the size is bounded by the width first
+   and the wall's height second. */
+.dsp__digital-readout {
+  color: var(--warn);
+  font-size: min(clamp(4rem, 15vw, 17rem), 26vh);
+}
+
+/* The analog wall clock: a drawn face, sized to the wall. */
+.dsp__analog {
+  width: min(62vmin, 70vh);
+  height: auto;
+}
+.dsp__analog-face {
+  fill: var(--surface);
+  stroke: var(--line-strong);
+  stroke-width: 2;
+}
+.dsp__analog-tick {
+  stroke: var(--text-dim);
+  stroke-width: 3.5;
+  stroke-linecap: round;
+}
+.dsp__analog-hand {
+  stroke-linecap: round;
+}
+.dsp__analog-hand--hour {
+  stroke: var(--text);
+  stroke-width: 8;
+}
+.dsp__analog-hand--minute {
+  stroke: var(--text);
+  stroke-width: 5;
+}
+.dsp__analog-hand--second {
+  stroke: var(--warn);
+  stroke-width: 2;
+}
+.dsp__analog-pin {
+  fill: var(--text);
 }
 
 /* The match clocks under the wall clock. This is what makes the clock screen

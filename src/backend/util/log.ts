@@ -67,8 +67,11 @@ export function logSystem(level: LogLine['level'], scope: string, message: strin
  * call sites (`store.appendEvents`, the backup timer, `openBrowser`) already
  * handle their own rejections, and one of those promises rejecting must not take
  * down a half-finished tournament. It is logged as loudly as the ring allows.
+ *
+ * Returns the teardown, so a test that opens and closes many servers in one
+ * process can unregister the handlers instead of accumulating them.
  */
-export function installProcessLogCapture(onFatal?: (message: string) => void): void {
+export function installProcessLogCapture(onFatal?: (message: string) => void): () => void {
   const fatal = (message: string): void => {
     logSystem('error', 'process', message);
     try {
@@ -82,11 +85,17 @@ export function installProcessLogCapture(onFatal?: (message: string) => void): v
     setTimeout(() => process.exit(1), 50).unref();
   };
 
-  process.on('uncaughtException', (error) => {
+  const onUncaughtException = (error: Error): void => {
     fatal(`Uncaught exception: ${error.message}${error.stack ? `\n${error.stack}` : ''}`);
-  });
-  process.on('unhandledRejection', (reason) => {
+  };
+  const onUnhandledRejection = (reason: unknown): void => {
     const message = reason instanceof Error ? reason.message : String(reason);
     logSystem('error', 'process', `Unhandled rejection: ${message}`);
-  });
+  };
+  process.on('uncaughtException', onUncaughtException);
+  process.on('unhandledRejection', onUnhandledRejection);
+  return () => {
+    process.off('uncaughtException', onUncaughtException);
+    process.off('unhandledRejection', onUnhandledRejection);
+  };
 }

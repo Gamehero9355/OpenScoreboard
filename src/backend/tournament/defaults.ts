@@ -26,6 +26,7 @@ export const DEFAULT_SETTINGS: Settings = {
   displayScreens: {},
   displayMessages: {},
   displayMessage: null,
+  clockStyle: 'classic',
   defaultMatchDurationSec: 180,
   breakDurationSec: DEFAULT_BREAK_DURATION_SEC,
   scoringIncrements: [1, 2, 3],
@@ -36,7 +37,6 @@ export const DEFAULT_SETTINGS: Settings = {
   fieldNames: ['Field 1', 'Field 2'],
   autoLoadNext: true,
   autoAssignNext: false,
-  requireOperatorPin: false,
   operatorPinSet: false,
   port: 3000,
   advertisedHost: null,
@@ -82,4 +82,3 @@ export function createEmptyState(settings?: Partial<Settings>): TournamentState 
 
 export const MAX_EVENTS = 2000;
 export const MAX_MATCH_HISTORY = 300;
-export const MAX_SCORE_EVENTS = 500;

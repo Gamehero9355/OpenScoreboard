@@ -36,7 +36,9 @@ self.addEventListener('activate', (event) => {
       // Tell every open screen that the build it is running has been replaced.
       .then(() => self.clients.matchAll({ type: 'window', includeUncontrolled: true }))
       .then((clients) => {
-        for (const client of clients) client.postMessage({ type: 'tsb:new-build' });
+        // The workers and the pages share one origin, so pinning the target to
+        // it costs nothing and keeps the message a same-origin event.
+        for (const client of clients) client.postMessage({ type: 'tsb:new-build' }, client.location.origin);
       }),
   );
 });

@@ -7,7 +7,6 @@ export type ErrorCode =
   | 'BAD_REQUEST'
   | 'NOT_FOUND'
   | 'INVALID_STATE'
-  | 'NO_BRACKET'
   | 'NO_TOURNAMENT'
   | 'MATCH_NOT_FOUND'
   | 'PARTICIPANT_NOT_FOUND'
@@ -41,12 +40,6 @@ export class EngineError extends Error {
 
 export function isEngineError(error: unknown): error is EngineError {
   return error instanceof EngineError;
-}
-
-export function errorMessage(error: unknown): string {
-  if (isEngineError(error)) return error.message;
-  if (error instanceof Error) return error.message;
-  return String(error);
 }
 
 export function errorCode(error: unknown): ErrorCode {

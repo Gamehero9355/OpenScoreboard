@@ -51,6 +51,7 @@ import {
   type Radball10SlotSpec,
   type Radball10StructureEntry,
 } from '../../shared/radball10Structure';
+import { ordinal } from '../../shared/matchUtils';
 import { EngineError } from '../util/errors';
 import { groupComplete, rankedGroupTable, roundRobinFixtures } from './radball';
 import { resolveBracket } from './resolve';
@@ -989,12 +990,6 @@ function dedupe(values: string[]): string[] {
     out.push(value);
   }
   return out;
-}
-
-function ordinal(value: number): string {
-  const suffixes = ['th', 'st', 'nd', 'rd'];
-  const mod = value % 100;
-  return `${value}${suffixes[(mod - 20) % 10] ?? suffixes[mod] ?? 'th'}`;
 }
 
 /* ------------------------------------------------------------------ */

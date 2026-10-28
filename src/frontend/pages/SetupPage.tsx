@@ -20,7 +20,7 @@ import {
   radballHalfSec,
 } from '../../shared/types';
 import { dealKeysIntoPairs, reconcileSlots, shuffleKeys } from '../lib/draw';
-import { useLive } from '../lib/hooks';
+import { useLive, useSelectionPill } from '../lib/hooks';
 import { live } from '../lib/live';
 import { Link, navigate } from '../lib/router';
 import { draftToSetup, savedSetups, setupToDraft, type SetupDraftFields } from '../lib/saved';
@@ -1031,6 +1031,12 @@ export function SetupPage() {
   /** A prepared create waiting on the replace confirmation, when one is needed. */
   const [pendingSetup, setPendingSetup] = useState<EffectiveSetup | null>(null);
   const [mode, setMode] = useState<SetupMode>('create');
+  // The create/load switch slides its selection the same way the top bar does:
+  // one pill eases between the two buttons instead of a background snapping
+  // from one to the other.
+  const { containerRef: modeRailRef, pill: modePill, settled: modePillSettled } = useSelectionPill([
+    mode,
+  ]);
   const [saveOpen, setSaveOpen] = useState(false);
   const [savingBusy, setSavingBusy] = useState(false);
   const [loadedSetupId, setLoadedSetupId] = useState<string | null>(null);
@@ -1485,7 +1491,7 @@ const beginEdit = (entry: SavedTournamentEntry) => {
    * edited on step 1, which is where the host can see which of the two they are
    * changing.
    */
-const saveEditedSetup = async () => {
+  const saveEditedSetup = async () => {
     // The example has no entry to update, so a save becomes a normal "save this
     // setup" and asks for the shelf label instead of writing over app code.
     if (editingExample) {
@@ -1506,7 +1512,7 @@ const saveEditedSetup = async () => {
       live.pushToast('error', result.error ?? tr('setup.err.update'));
       return;
     }
-live.pushToast('success', `Saved setup “${editing.name}” updated.`);
+    live.pushToast('success', tr('setup.savedUpdated', { name: editing.name }));
     setEditing(null);
     setEditingExample(null);
     setLoadedSetupId(null);
@@ -1521,7 +1527,7 @@ live.pushToast('success', `Saved setup “${editing.name}” updated.`);
     void startFromSetup(example.name, example.setup, false);
   };
 
-const startFresh = () => {
+  const startFresh = () => {
     editedRef.current = false;
     setEditing(null);
     setEditingExample(null);
@@ -1553,7 +1559,7 @@ const startFresh = () => {
       live.pushToast('error', result.error ?? tr('setup.err.save'));
       return;
     }
-setSaveOpen(false);
+    setSaveOpen(false);
     // Filing the example's copy ends the edit: there is no longer an example
     // being changed, only a saved setup of the host's own.
     setEditingExample(null);
@@ -1561,8 +1567,8 @@ setSaveOpen(false);
     live.pushToast(
       'success',
       updating
-        ? `Saved setup “${name}” updated. Load it any time to run this event again.`
-        : `Saved setup “${name}”. Load it any time to run this event again.`,
+        ? tr('setup.savedUpdatedHint', { name })
+        : tr('setup.savedHint', { name }),
     );
   };
 
@@ -1681,7 +1687,14 @@ setSaveOpen(false);
           </p>
         </div>
         <div className="setup-page__status">
-          <div className="setup-page__mode" role="group" aria-label={t('setup.createOrLoad')}>
+          <div className="setup-page__mode" role="group" aria-label={t('setup.createOrLoad')} ref={modeRailRef}>
+            <span
+              aria-hidden="true"
+              className={cx('setup-page__mode-pill', modePillSettled && 'setup-page__mode-pill--settled')}
+              style={
+                modePill ? { transform: `translateX(${modePill.x}px)`, width: modePill.w } : undefined
+              }
+            />
             <button
               type="button"
               aria-pressed={mode === 'create'}

@@ -91,9 +91,7 @@ export function SettingsPage() {
     <div className="shell" style={{ gridTemplateColumns: '220px minmax(0, 1fr)' }}>
       <aside className="shell__side">
         <div className="panel__body stack g1" style={{ position: 'sticky', top: 0 }}>
-          <span className="tiny dim" style={{ padding: '0 var(--space-3) var(--space-2)' }}>
-            {t('settings.title')}
-          </span>
+          <span className="rail-heading">{t('settings.title')}</span>
           {TABS.map((entry) => (
             <button
               key={entry.id}
@@ -181,7 +179,7 @@ function LanguageRail() {
 
   return (
     <div className="stack g1" style={{ marginTop: 'var(--space-3)' }}>
-      <span className="tiny dim" style={{ padding: '0 var(--space-3)' }}>
+      <span className="rail-heading">
         {i18n.t('settings.language')}
         {i18n.isOverridden ? ` · ${i18n.t('settings.languageDeviceOnly')}` : null}
       </span>

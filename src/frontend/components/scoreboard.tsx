@@ -150,7 +150,12 @@ const digitSegments: Record<string, string> = {
 
 const segmentNames = ['a', 'b', 'c', 'd', 'e', 'f', 'g'] as const;
 
-function DigitalReadout({
+/**
+ * The seven-segment readout the score boards draw their numbers with. Exported
+ * for the clock screen's digital dress, which is the same counter showing the
+ * wall time.
+ */
+export function DigitalReadout({
   value,
   label,
   className,

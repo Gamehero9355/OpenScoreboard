@@ -19,6 +19,7 @@ import type {
 } from '../../shared/types';
 import {
   DEFAULT_BREAK_DURATION_SEC,
+  isClockStyle,
   isDisplayScreen,
   isFieldId,
   MAX_BREAK_DURATION_SEC,
@@ -438,6 +439,11 @@ export class TournamentStore {
   }
 
   async restore(state: TournamentState): Promise<void> {
+    // Unlike `apply()`, restore replaces the state object outright. That is safe
+    // here and worth saying: nothing holds a long-lived reference to the old
+    // object (the hub, dispatch and the HTTP layer all re-read `store.state`
+    // per call), the whole document is `sanitiseState`d before it lands, and a
+    // rollback pre-image would be meaningless for a wholesale replacement.
     this.state = sanitiseState(state);
     // The audit log is keyed by `seq`, so the counter must never travel
     // backwards: restoring a typical older backup would otherwise re-use
@@ -472,6 +478,8 @@ export class TournamentStore {
    * host's own address book of clubs, not state belonging to one competition.
    */
   async clear(): Promise<void> {
+    // Same reasoning as `restore()`: a whole-object swap, safe because every
+    // consumer re-reads `store.state` and the replacement is built, not edited.
     const teamLibrary = this.state.teamLibrary;
     this.state = createEmptyState(this.state.settings);
     this.state.teamLibrary = teamLibrary;
@@ -670,6 +678,11 @@ function sanitiseState(input: Partial<TournamentState>): TournamentState {
   // unrecognised one is treated the same way rather than reaching the client.
   if (state.settings.language !== 'en' && state.settings.language !== 'de') {
     state.settings.language = 'en';
+  }
+  // Likewise the clock screen's look: an unknown style falls back to the hall
+  // clock rather than leaving the wall rendering nothing.
+  if (!isClockStyle(state.settings.clockStyle)) {
+    state.settings.clockStyle = 'classic';
   }
   // Likewise the break length: a snapshot written before the break had a clock
   // carries no value, and one that is not a usable length falls back to the

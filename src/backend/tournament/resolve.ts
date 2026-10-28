@@ -9,12 +9,10 @@
 import type { Match, TournamentState } from '../../shared/types';
 import { decidingMatchIds } from '../../shared/matchUtils';
 import { EngineError } from '../util/errors';
-import { roundCount } from './bracket';
 import {
   type Ctx,
   type Mutation,
   createTimerState,
-  isByeMatch,
   isOnField,
   notify,
   participantName,
@@ -22,7 +20,6 @@ import {
   resolveSlot,
   setSlotParticipantId,
   stopTimer,
-  timerDisplay,
   touchMatch,
 } from './state';
 
@@ -53,9 +50,6 @@ export function releaseField(state: TournamentState, fieldId: string, mut: Mutat
   mut.fields.add(fieldId);
   mut.urgency = 'immediate';
 }
-
-/** The match that decides the tournament, if the bracket has one. */
-export { decidingMatchIds } from '../../shared/matchUtils';
 
 function createResetMatch(state: TournamentState, grandFinal: Match, ctx: Ctx, mut: Mutation): Match {
   const id = `${grandFinal.tournamentId}:grand-final-reset`;
@@ -232,7 +226,6 @@ export function finaliseTournament(state: TournamentState, ctx: Ctx, mut: Mutati
   // logic from ever running against fixtures that feed nothing.
   if (tournament.format === 'manual-schedule') return;
 
-  const finishedMatches = Object.values(state.matches).filter((m) => m.state === 'FINISHED');
   const deciding = decidingMatchIds(state);
   const decided = deciding.length > 0 && deciding.every((id) => state.matches[id]?.state === 'FINISHED');
 
@@ -289,7 +282,6 @@ export function finaliseTournament(state: TournamentState, ctx: Ctx, mut: Mutati
     tournament.completedAt = null;
     mut.tournament = true;
   }
-  void finishedMatches;
 }
 
 /** Full re-derivation: used after bulk changes (load, reset, manual seeding). */
@@ -311,15 +303,3 @@ export function rebuild(state: TournamentState, ctx: Ctx, mut: Mutation): void {
   resolveBracket(state, ctx, mut);
   finaliseTournament(state, ctx, mut);
 }
-
-export function clockText(match: Match, now: number): string {
-  const ms = timerDisplay(match.timer, now);
-  const total = Math.max(0, Math.round(ms / 1000));
-  return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
-}
-
-export function bracketRoundCount(size: number): number {
-  return roundCount(size);
-}
-
-export { isByeMatch };

@@ -6,6 +6,7 @@
  */
 import type { RadballAgeCategory, TournamentFormat } from './types';
 import {
+  DISPLAY_SCREENS,
   MAX_FIELDS,
   MAX_MANUAL_MATCHES,
   MIN_FIELDS,
@@ -787,10 +788,9 @@ export const COMMANDS = {
       const p = obj(payload);
       const fieldId = asFieldId(p.fieldId);
       if (!fieldId) return invalid('fieldId must be a playing field ("1".."8")');
-      const label = p.label === undefined ? undefined : asString(p.label, 40);
       const force = p.force === undefined ? false : asBool(p.force);
       if (force === null) return invalid('force must be a boolean');
-      return valid({ fieldId, label, force });
+      return valid({ fieldId, force });
     },
   },
   'field.release': {
@@ -1394,7 +1394,10 @@ export const COMMANDS = {
     validate: (payload) => {
       const p = obj(payload);
       if (!isDisplayScreen(p.screen)) {
-        return invalid('screen must be one of scores, pause, logo, clock, standings, results');
+        // Derived from the catalogue, never spelled out: a hardcoded list goes
+        // stale the moment a screen is added, and the refusal then names the
+        // screen the host just tried as one that does not exist.
+        return invalid(`screen must be one of ${DISPLAY_SCREENS.join(', ')}`);
       }
       const out: Record<string, unknown> = { screen: p.screen };
       // Which display to switch: a field id ('1'..'8') for that field's own
@@ -1432,16 +1435,6 @@ export const COMMANDS = {
     fieldScoped: false,
     validate: () => valid({}),
   },
-  'system.demoProgress': {
-    permission: 'admin',
-    fieldScoped: false,
-    validate: (payload) => {
-      const p = obj(payload);
-      const stage = asInt(p.stage, 0, 6);
-      if (stage === null) return invalid('stage must be 0..6');
-      return valid({ stage });
-    },
-  },
   'system.backupNow': {
     permission: 'admin',
     fieldScoped: false,
@@ -1471,10 +1464,6 @@ export const COMMANDS = {
 
 export type CommandName = keyof typeof COMMANDS;
 
-export const COMMAND_NAMES = Object.keys(COMMANDS) as CommandName[];
-
 export function isCommandName(value: string): value is CommandName {
   return Object.prototype.hasOwnProperty.call(COMMANDS, value);
 }
-
-export const ADMIN_COMMANDS = COMMAND_NAMES.filter((c) => COMMANDS[c].permission === 'admin');

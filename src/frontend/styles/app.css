@@ -85,6 +85,7 @@
 }
 
 .nav {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 2px;
@@ -101,6 +102,34 @@
 }
 .nav::-webkit-scrollbar {
   display: none;
+}
+
+/* The sliding selection pill. One absolutely-positioned element carries the
+   whole "selected" look -- sheet, border, depth -- and eases between items,
+   so changing destination is one authored movement instead of every item
+   snapping its own background on and off. App.tsx measures the item holding
+   aria-current and steers the pill with translateX; `--settled` arms the
+   transition one frame after the pill first takes its place, so the initial
+   paint lands where it belongs instead of sliding in from the left edge. */
+.nav__indicator {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  left: 0;
+  width: 0;
+  border-radius: 8px;
+  background: var(--surface-3);
+  border: 1px solid var(--line-strong);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35), 0 4px 12px rgba(0, 0, 0, 0.2);
+  opacity: 0;
+  pointer-events: none;
+}
+.nav__indicator--settled {
+  opacity: 1;
+  /* var(--ease) is the house curve: a fast start that settles, never linear. */
+  transition:
+    transform 300ms var(--ease),
+    width 300ms var(--ease);
 }
 
 /* Below this the nine destination items no longer fit beside the brand, so the
@@ -148,16 +177,47 @@
   cursor: pointer;
   background: none;
   transition: background 140ms var(--ease), color 140ms var(--ease), border-color 140ms var(--ease);
+  /* Above the absolutely-positioned selection pill, so the item's own icon and
+     label stay readable while the pill slides underneath them. */
+  position: relative;
+  z-index: 1;
 }
 .nav__item:hover {
   color: var(--text);
   background: var(--surface-2);
 }
+/* The selected look of a nav__item: the sheet, the border and the depth. The
+   top bar replaces it with the sliding pill below -- there the item only lifts
+   its label, so the look is painted once instead of twice. */
 .nav__item[aria-current='page'] {
   color: var(--text);
   background: var(--surface-3);
   border-color: var(--line-strong);
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35), 0 4px 12px rgba(0, 0, 0, 0.2);
+}
+.nav .nav__item[aria-current='page'] {
+  background: none;
+  border-color: transparent;
+  box-shadow: none;
+}
+
+/* The caption above a group of rail entries. It sits in the same column as the
+   items below it, so it has to read as a label rather than as one more option:
+   smaller, letterspaced uppercase, fainter than any entry, and separated from
+   the list by a hairline. It is a span and never was clickable -- the styling
+   just has to say so out loud. */
+.rail-heading {
+  display: block;
+  margin: 0 var(--space-3) var(--space-2);
+  padding-bottom: var(--space-2);
+  border-bottom: 1px solid var(--line);
+  font-size: 0.6875rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  font-weight: 750;
+  color: var(--text-faint);
+  pointer-events: none;
+  user-select: none;
 }
 
 .page {
@@ -525,6 +585,12 @@
 
 @media (prefers-reduced-motion: reduce) {
   .progress__fill {
+    transition: none;
+  }
+  .nav__indicator--settled {
+    transition: none;
+  }
+  .setup-page__mode-pill--settled {
     transition: none;
   }
 }
@@ -2148,7 +2214,8 @@
   width: 1%;
 }
 /*
- * One line, always: crest, name, "vs", crest, name.
+ * One line, always: crest, name, "vs", crest, name, then the score and the
+ * state badge in their own slots.
  *
  * This was an inline-block holding inline text, and adding a crest turned each
  * side into an inline-flex box. An inline-flex box aligns to the baseline of its
@@ -2156,13 +2223,28 @@
  * names ended up sitting on different baselines -- the separator drifted down
  * beside the crest instead of between two names. A flex row with centred items
  * has no baseline to negotiate.
+ *
+ * The score and the badge live in slots of the table row rather than flowing
+ * after the fixture as inline siblings: the score takes the space between the
+ * fixture and the badge and centres itself in it, and the badge holds a fixed
+ * width at the right edge. Without those slots a wide score like
+ * "3 : 0 (0 : 0)" ran straight into the "PAUSED" pill beside it, and the
+ * badges of Ready, Paused and Halftime sat at a different height and a
+ * different distance from the score on every row.
  */
+.rb-games__line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
 .rb-games__fixture {
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
-  min-width: 15rem;
-  vertical-align: middle;
+  flex: 0 1 auto;
+  min-width: 0;
 }
 
 .rb-games__vs {
@@ -2170,12 +2252,31 @@
   color: var(--text-faint);
 }
 .rb-games__score {
-  display: inline-block;
-  min-width: 4.5rem;
-  vertical-align: middle;
-  text-align: right;
+  /* The score floats centred in the space between the fixture and the state
+     badge -- the middle of the row, not glued to the badge column on the
+     right. Same 24px height as the pill beside it, so the two still share one
+     centreline; rows without a score keep the same centred slot, so nothing
+     shifts between rows. */
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
   font-variant-numeric: tabular-nums;
   font-weight: 800;
+}
+
+/* The badge column: one width for every state, centred. The pill follows the
+   score slot, so equal badge widths are what make the pills' left edges -- and
+   with them the score beside them -- stack in one vertical line down the
+   table; "Halftime" is wider than "Ready" and would otherwise shove every
+   score sideways by its own difference. */
+.rb-games .badge {
+  flex: none;
+  min-width: 6.5rem;
+  justify-content: center;
 }
 
 /* The score the teams had when the half ended, beside the final one.
@@ -2344,11 +2445,35 @@
  * without losing the wizard either way.
  */
 .setup-page__mode {
+  position: relative;
   display: inline-flex;
   padding: 3px;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius);
   background: var(--surface-2);
+}
+
+/* The sliding selection pill of the create/load switch: the same authored
+   movement as the top bar's, measured by useSelectionPill and eased on the
+   house curve. `--settled` arms the transition one frame after the pill first
+   takes its place, so the initial paint does not slide in from the edge. */
+.setup-page__mode-pill {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  left: 0;
+  width: 0;
+  border-radius: calc(var(--radius) - 2px);
+  background: var(--surface);
+  box-shadow: var(--shadow-1);
+  opacity: 0;
+  pointer-events: none;
+}
+.setup-page__mode-pill--settled {
+  opacity: 1;
+  transition:
+    transform 300ms var(--ease),
+    width 300ms var(--ease);
 }
 
 .setup-page__mode-btn {
@@ -2364,6 +2489,10 @@
   font: inherit;
   font-weight: 700;
   cursor: pointer;
+  /* Above the absolutely-positioned pill, so the labels stay readable while
+     the selection slides underneath them. */
+  position: relative;
+  z-index: 1;
 }
 
 .setup-page__mode-btn:hover {
@@ -2372,9 +2501,9 @@
 
 .setup-page__mode-btn--on,
 .setup-page__mode-btn--on:hover {
-  background: var(--surface);
+  /* The selected look itself is drawn by the pill; the button only lifts its
+     label so the two never paint twice. */
   color: var(--text);
-  box-shadow: var(--shadow-1);
 }
 
 .setup-page__mode-count {

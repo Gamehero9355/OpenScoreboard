@@ -374,7 +374,17 @@ export function fixturesForDisplay(state: TournamentState): Match[] {
  * or the queue would run backwards.
  */
 export function gamesForResults(state: TournamentState): Match[] {
-  const fixtures = competitionFixtures(state);
+  // The Radball competition orders its fixtures by phase, round and group;
+  // the other formats' matches carry no Radball meta at all, so
+  // competitionFixtures would drop them whole. Those fall back to the host's
+  // own queue order, which for them is the playing order.
+  const fromCompetition = competitionFixtures(state);
+  const fixtures =
+    fromCompetition.length > 0
+      ? fromCompetition
+      : state.matchOrder
+          .map((id) => state.matches[id])
+          .filter((match): match is Match => Boolean(match) && match.state !== 'CANCELLED');
   // The games on a field right now: what the hall is watching.
   const live = fixtures.filter((match) => match.state !== 'FINISHED' && isOnNow(state, match));
   const liveIds = new Set(live.map((match) => match.id));
