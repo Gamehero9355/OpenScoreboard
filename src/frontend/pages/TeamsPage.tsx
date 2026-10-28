@@ -67,10 +67,10 @@ function validateDraft(draft: TeamDraft): Partial<Record<keyof TeamDraft, string
   if (!name) errors.name = tr('teams.err.name');
   else if (name.length > 60) errors.name = tr('teams.err.maxChars');
   if (draft.club.trim().length > 60) errors.club = tr('teams.err.maxChars');
-  if (!player1) errors.player1 = tr('teams.err.player1');
-  else if (player1.length > 60) errors.player1 = tr('teams.err.maxChars');
-  if (!player2) errors.player2 = tr('teams.err.player2');
-  else if (player2.length > 60) errors.player2 = tr('teams.err.maxChars');
+  // The players are optional: a squad can be filed before its duo is known.
+  // Only what was typed has to be usable, and two names have to be two people.
+  if (player1.length > 60) errors.player1 = tr('teams.err.maxChars');
+  if (player2.length > 60) errors.player2 = tr('teams.err.maxChars');
   if (player1 && player2 && player1.toLowerCase() === player2.toLowerCase()) {
     errors.player2 = tr('teams.err.differFromPlayer1');
   }
@@ -81,6 +81,8 @@ const CSV_TEMPLATE = [
   'team,club,player 1,player 2,age group',
   'RV Gärtringen I,RV Gärtringen,Max Mustermann,Alexander Muster,U15',
   'RV Süd I,RV Süd,Jonas Becker,Finn Wagner,U15',
+  // The players are optional; a row can file a squad before its duo is known.
+  'RV Berg I,RV Berg,,,U13',
 ].join('\n');
 
 export function TeamsPage() {
@@ -366,9 +368,15 @@ export function TeamsPage() {
                       </th>
                       <td className="dim">{entry.club ?? <span className="faint">—</span>}</td>
                       <td>
-                        <span className="nowrap">
-                          {entry.players[0]} <span className="faint">&amp;</span> {entry.players[1]}
-                        </span>
+                        {entry.players[0] || entry.players[1] ? (
+                          <span className="nowrap">
+                            {entry.players[0] || <span className="faint">—</span>}
+                            <span className="faint"> &amp; </span>
+                            {entry.players[1] || <span className="faint">—</span>}
+                          </span>
+                        ) : (
+                          <span className="faint">—</span>
+                        )}
                       </td>
                       <td className="team-table__age">
                         {isAdmin ? (
@@ -616,6 +624,9 @@ function TeamForm({
         error={errors.player2}
         onChange={(event) => onChange({ player2: event.target.value })}
       />
+      {/* The name is the only required field: squads are often filed before
+          their duo is known, and the pair can be filled in on the Edit form. */}
+      <p className="hint">{t('team.playersHint')}</p>
       <SelectField
         label={t('team.ageGroup')}
         value={draft.ageCategory}

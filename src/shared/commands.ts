@@ -117,6 +117,7 @@ export type NullableSettings = Record<string, unknown> | null;
 export interface LibraryTeamInput {
   name: string;
   club: string | null;
+  /** Either name may be empty while the squad's duo is not known yet. */
   players: [string, string];
   ageCategory: RadballAgeCategory;
   /** Logo file name from the host's logos folder, or null for the default. */
@@ -234,6 +235,9 @@ function parseFinalKeyOrder(
 /**
  * Validate one library squad. Age group is required: filing a team under an age
  * group is the whole point of the library, and a guess is worse than asking.
+ * The player pair is not: a squad can be filed before its duo is known, so an
+ * absent or half-known pair is stored as it arrived. Only two *given* names
+ * have to be two people.
  */
 function parseLibraryTeamInput(raw: unknown): ValidationResult<LibraryTeamInput> {
   if (!isRecord(raw)) return invalid('A team must be an object');
@@ -244,17 +248,32 @@ function parseLibraryTeamInput(raw: unknown): ValidationResult<LibraryTeamInput>
     club = asString(raw.club, 60);
     if (club === null) return invalid('The club must be 60 characters or fewer');
   }
-  if (!Array.isArray(raw.players) || raw.players.length !== 2) {
-    return invalid('A 2er team needs exactly two player names. Use team name, player 1, player 2.');
+  let players: [string, string] = ['', ''];
+  if (raw.players !== undefined && raw.players !== null) {
+    if (!Array.isArray(raw.players) || raw.players.length !== 2) {
+      return invalid('Players must be a pair of names, or left out: team, club, player 1, player 2.');
+    }
+    for (const value of [raw.players[0], raw.players[1]]) {
+      if (value !== undefined && value !== null && typeof value !== 'string') {
+        return invalid('Player names must be text.');
+      }
+    }
+    // Not `asString`: it reads an empty cell and a too-long name as the same
+    // null, and a too-long name must be refused, not quietly dropped.
+    const first = typeof raw.players[0] === 'string' ? raw.players[0].trim() : '';
+    const second = typeof raw.players[1] === 'string' ? raw.players[1].trim() : '';
+    if (first.length > 60 || second.length > 60) {
+      return invalid('Player names must be 60 characters or fewer.');
+    }
+    if (first && second && first.toLowerCase() === second.toLowerCase()) {
+      return invalid('Player 1 and player 2 must be different people.');
+    }
+    players = [first, second];
   }
-  const first = asString(raw.players[0], 60);
-  const second = asString(raw.players[1], 60);
-  if (!first || !second) return invalid('Enter both player names in columns 3 and 4: team, club, player 1, player 2.');
-  if (first.toLowerCase() === second.toLowerCase()) return invalid('Player 1 and player 2 must be different people.');
   if (!isRadballAgeCategory(raw.ageCategory)) {
     return invalid(`ageCategory must be one of ${RADBALL_AGES.join(', ')}`);
   }
-  return valid({ name, club, players: [first, second], ageCategory: raw.ageCategory, logo: parseLogoName(raw.logo) });
+  return valid({ name, club, players, ageCategory: raw.ageCategory, logo: parseLogoName(raw.logo) });
 }
 
 /**

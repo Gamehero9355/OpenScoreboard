@@ -39,6 +39,7 @@ function normaliseLogo(value: string | null | undefined): string | null {
 export interface LibraryTeamInput {
   name: string;
   club: string | null;
+  /** Either name may be empty while the squad's duo is not known yet. */
   players: [string, string];
   ageCategory: RadballAgeCategory;
   /** Optional on the way in: absent means "keep the default crest". */
@@ -51,8 +52,10 @@ function normaliseName(value: string): string {
 
 /**
  * Reject anything that would make the library ambiguous to fill in: a blank
- * squad, a blank or doubled player, an unknown age group, or a name already on
- * file. Names are unique across the whole library rather than per age group, so
+ * squad, a doubled player, an unknown age group, or a name already on file.
+ * The player pair itself is optional -- a squad can be filed before its duo is
+ * known -- but two given names have to be two people.
+ * Names are unique across the whole library rather than per age group, so
  * moving a squad between groups can never collide with itself.
  */
 function assertUsable(input: LibraryTeamInput, library: TeamLibrary, ignoreId?: string): void {
@@ -65,10 +68,7 @@ function assertUsable(input: LibraryTeamInput, library: TeamLibrary, ignoreId?: 
     throw new EngineError('BAD_REQUEST', `The club must be ${MAX_NAME} characters or fewer.`);
   }
   const [first, second] = input.players;
-  if (!first || !second) {
-    throw new EngineError('BAD_REQUEST', 'Enter both player names. A 2er team needs a pair.');
-  }
-  if (first.toLowerCase() === second.toLowerCase()) {
+  if (first && second && first.toLowerCase() === second.toLowerCase()) {
     throw new EngineError('BAD_REQUEST', 'Player 1 and player 2 must be different people.');
   }
   if (first.length > MAX_NAME || second.length > MAX_NAME) {
@@ -171,7 +171,7 @@ export function updateLibraryTeam(
 
   entry.name = next.name;
   entry.club = next.club;
-  entry.players = [next.players[0].trim(), next.players[1].trim()];
+  entry.players = [next.players[0]?.trim() ?? '', next.players[1]?.trim() ?? ''];
   entry.ageCategory = next.ageCategory;
   entry.logo = next.logo ?? null;
   entry.updatedAt = ctx.now;
@@ -275,9 +275,11 @@ export function sanitiseTeamLibrary(input: unknown): TeamLibrary {
     const name = typeof entry.name === 'string' ? entry.name.trim() : '';
     if (!name) continue;
     const players = Array.isArray(entry.players) ? entry.players : [];
+    // The pair is optional on the wire, so it is optional on disk: a squad
+    // filed before its duo was known must survive the restart with its empty
+    // (or half-known) names intact, not be silently deleted here.
     const first = typeof players[0] === 'string' ? players[0].trim() : '';
     const second = typeof players[1] === 'string' ? players[1].trim() : '';
-    if (!first || !second) continue;
     const createdAt = typeof entry.createdAt === 'number' ? entry.createdAt : Date.now();
     teams[id] = {
       id,

@@ -99,11 +99,10 @@ describe('team library engine', () => {
     expect(libraryTeams(harness.store.state.teamLibrary)).toHaveLength(1);
   });
 
-  it('rejects a squad that is not two different people', async () => {
+  it('rejects a squad whose given players are not two different people', async () => {
     const harness = await makeStore('library');
     const ctx = adminCtx(harness.store);
     const bad: EngineTeamInput[] = [
-      { name: 'Blank', club: null, players: ['', 'B'], ageCategory: 'U15' },
       { name: 'Same', club: null, players: ['Alex', 'alex'], ageCategory: 'U15' },
       { name: '', club: null, players: ['A', 'B'], ageCategory: 'U15' },
       { name: 'Long', club: null, players: ['A'.repeat(61), 'B'], ageCategory: 'U15' },
@@ -116,6 +115,22 @@ describe('team library engine', () => {
       ).toThrow(EngineError);
     }
     expect(libraryTeams(harness.store.state.teamLibrary)).toHaveLength(0);
+  });
+
+  it('files a squad whose players are not known yet', async () => {
+    const harness = await makeStore('library');
+    const ctx = adminCtx(harness.store);
+    // No pair at all, and a half-known pair: both are stored as they arrived,
+    // so nothing the host typed is lost while the duo is still open.
+    run(harness.store, ctx, (state, c, mut) => {
+      addLibraryTeam(state, { name: 'RV Später I', club: null, players: ['', ''], ageCategory: 'U13' }, c, mut);
+    });
+    run(harness.store, ctx, (state, c, mut) => {
+      addLibraryTeam(state, { name: 'RV Halbbekannt I', club: null, players: ['Anna', ''], ageCategory: 'U13' }, c, mut);
+    });
+    const entries = libraryTeams(harness.store.state.teamLibrary);
+    expect(entries[0]).toMatchObject({ name: 'RV Später I', players: ['', ''] });
+    expect(entries[1]).toMatchObject({ name: 'RV Halbbekannt I', players: ['Anna', ''] });
   });
 
   it('re-files a team into another age group without touching the rest', async () => {
@@ -321,17 +336,22 @@ describe('team library persistence', () => {
       teams: {
         good: { id: 'good', name: 'RV Nord I', club: null, players: ['A', 'B'], ageCategory: 'U15' },
         noPair: { id: 'noPair', name: 'RV Sued I', players: ['A'], ageCategory: 'U15' },
+        noPlayers: { id: 'noPlayers', name: 'RV Ohne I', players: ['', ''], ageCategory: 'U15' },
         blank: { id: 'blank', name: '  ', players: ['A', 'B'], ageCategory: 'U15' },
         oddAge: { id: 'oddAge', name: 'RV Ost I', players: ['A', 'B'], ageCategory: 'U99' },
         notAnObject: 'nonsense',
       },
       order: ['good', 'noPair', 'missing'],
     });
-    expect(Object.keys(library.teams).sort()).toEqual(['good', 'oddAge']);
+    // A squad without (or with half of) its duo is filed data, not damage:
+    // dropping it would silently delete teams on every restart.
+    expect(Object.keys(library.teams).sort()).toEqual(['good', 'noPair', 'noPlayers', 'oddAge']);
+    expect(library.teams.noPair.players).toEqual(['A', '']);
+    expect(library.teams.noPlayers.players).toEqual(['', '']);
     // An unknown age group falls back to a real one rather than breaking the UI.
     expect(library.teams.oddAge.ageCategory).toBe('ELITE');
     // The order keeps only ids that still exist, then appends the rest.
-    expect(library.order).toEqual(['good', 'oddAge']);
+    expect(library.order).toEqual(['good', 'noPair', 'noPlayers', 'oddAge']);
   });
 
   it('keeps one entry per team name when a file has a duplicate', () => {
@@ -415,12 +435,15 @@ describe('team library bulk parsing', () => {
     expect(parsed.map((t) => t.name)).toEqual(['RV Nord I', 'RV Sued I']);
   });
 
-  it('flags a missing player, a doubled player and a repeated name', () => {
+  it('accepts a row without players and flags a doubled player and a repeated name', () => {
+    // "RV Nord I,Anna," is a half-known pair and "RV Ohne I" has none at all:
+    // both file cleanly now. Only a doubled player and a repeated team name
+    // are worth the host's attention.
     const issues = libraryTeamIssues(
-      parseLibraryTeams('RV Nord I,Anna,\nRV Sued I,Cal,Cal\nRV Nord I,Dan,Eve', 'U15'),
+      parseLibraryTeams('RV Nord I,Anna,\nRV Sued I,Cal,Cal\nRV Ohne I\nRV Nord I,Dan,Eve', 'U15'),
     );
     const messages = issues.map((issue) => issue.message).join(' | ');
-    expect(messages).toMatch(/both player names/i);
+    expect(messages).not.toMatch(/both player names/i);
     expect(messages).toMatch(/different people/i);
     expect(messages).toMatch(/one entry per team name/i);
     expect(libraryIssueSummary(issues)).toMatch(/^Line \d+:/);

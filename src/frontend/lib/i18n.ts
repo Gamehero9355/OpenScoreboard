@@ -637,8 +637,6 @@ const en = {
   'teams.lineSummaryMore': 'Line {line}: {message} (+{n} more)',
   'teams.err.name': 'Enter a team name.',
   'teams.err.maxChars': '60 characters or fewer.',
-  'teams.err.player1': 'Enter player 1.',
-  'teams.err.player2': 'Enter player 2.',
   'teams.err.differFromPlayer1': 'Must differ from player 1.',
   'teams.emptyNone': 'No teams on file yet. Add one above, or paste a list below.',
   'teams.emptyGroup':
@@ -664,7 +662,7 @@ const en = {
   'teams.checkDetails': 'Check the team details.',
   'teams.bulkLabel': 'One 2er team per line: team name, club, player 1, player 2, age group',
   'teams.bulkHint':
-    'Club and age group are optional. Without an age group every line is filed under {age}. A header row is ignored, and a squad called “U13” is still a squad.',
+    'Club, players and age group are optional. Without an age group every line is filed under {age}. A header row is ignored, and a squad called “U13” is still a squad.',
   'teams.bulkReadyOne': '1 team ready',
   'teams.bulkReadyMany': '{n} teams ready',
   'teams.bulkToFix': '{n} to fix',
@@ -1012,6 +1010,7 @@ const en = {
   'team.club': 'Club',
   'team.player1': 'Player 1',
   'team.player2': 'Player 2',
+  'team.playersHint': 'Optional — the two players can be added later on the Edit form.',
   'team.ageGroup': 'Age group',
   'team.refile': 'Move to another age group',
   'team.all': 'All teams',
@@ -1310,6 +1309,9 @@ const en = {
   'diag.uptime': 'Uptime',
   'diag.events': 'Events stored',
   'diag.messageCount': 'Messages sent',
+  // The statusbar's state group: the sequence number and the age of the state.
+  'diag.stateSeq': 'state #{n}',
+  'diag.updated': 'updated {x}',
 
   /* --- dialogs and errors --- */
   'dialog.endMatch': 'End match',
@@ -2130,8 +2132,6 @@ const de: Record<MessageKey, string> = {
   'teams.lineSummaryMore': 'Zeile {line}: {message} (+{n} weitere)',
   'teams.err.name': 'Bitte einen Mannschaftsnamen eingeben.',
   'teams.err.maxChars': 'Höchstens 60 Zeichen.',
-  'teams.err.player1': 'Bitte Spieler 1 eingeben.',
-  'teams.err.player2': 'Bitte Spieler 2 eingeben.',
   'teams.err.differFromPlayer1': 'Muss sich von Spieler 1 unterscheiden.',
   'teams.emptyNone':
     'Noch keine Mannschaften abgelegt. Oben eine hinzufügen oder unten eine Liste einfügen.',
@@ -2159,7 +2159,7 @@ const de: Record<MessageKey, string> = {
   'teams.bulkLabel':
     'Ein 2er-Team pro Zeile: Mannschaft, Verein, Spieler 1, Spieler 2, Altersklasse',
   'teams.bulkHint':
-    'Verein und Altersklasse sind freiwillig. Ohne Altersklasse wird jede Zeile unter {age} abgelegt. Eine Kopfzeile wird ignoriert, und eine Mannschaft namens „U13“ bleibt eine Mannschaft.',
+    'Verein, Spieler und Altersklasse sind freiwillig. Ohne Altersklasse wird jede Zeile unter {age} abgelegt. Eine Kopfzeile wird ignoriert, und eine Mannschaft namens „U13“ bleibt eine Mannschaft.',
   'teams.bulkReadyOne': '1 Mannschaft bereit',
   'teams.bulkReadyMany': '{n} Mannschaften bereit',
   'teams.bulkToFix': '{n} zu korrigieren',
@@ -2512,6 +2512,7 @@ const de: Record<MessageKey, string> = {
   'team.club': 'Verein',
   'team.player1': 'Spieler 1',
   'team.player2': 'Spieler 2',
+  'team.playersHint': 'Optional – die beiden Spieler lassen sich später über Bearbeiten ergänzen.',
   'team.ageGroup': 'Altersklasse',
   'team.refile': 'In eine andere Altersklasse einordnen',
   'team.all': 'Alle Mannschaften',
@@ -2800,7 +2801,7 @@ const de: Record<MessageKey, string> = {
   'diag.storage': 'Speicher',
   'diag.driver': 'Treiber',
   'diag.lastSave': 'Letzte Speicherung',
-  'diag.savedOk': 'Alle Änderungen gespeichert',
+  'diag.savedOk': 'Gespeichert',
   'diag.savedPending': 'Wird gespeichert …',
   'diag.savedFailed': 'Die letzte Speicherung ist fehlgeschlagen',
   'diag.savedWaiting': 'Warte auf die erste Speicherung',
@@ -2808,6 +2809,10 @@ const de: Record<MessageKey, string> = {
   'diag.uptime': 'Laufzeit',
   'diag.events': 'Gespeicherte Ereignisse',
   'diag.messageCount': 'Gesendete Nachrichten',
+  // Kept short so the host statusbar stays on one line: relativeTime already
+  // reads "vor 2 Minuten" here, so the template carries it alone.
+  'diag.stateSeq': 'Stand #{n}',
+  'diag.updated': '{x}',
 
   /* --- dialogs and errors --- */
   'dialog.endMatch': 'Match beenden',

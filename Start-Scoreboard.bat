@@ -54,53 +54,100 @@ if defined NODE_OLD (
   echo.
 )
 
-REM --- 2. Dependencies check -------------------------------------------
-REM express is needed to run, vite and typescript to build. Checking only
-REM express let an install without the build tools -- "npm install --omit=dev",
-REM or an interrupted first start -- through to a build that could not work.
-set "NEED_INSTALL="
-if not exist "node_modules\express\package.json" set "NEED_INSTALL=1"
-if not exist "node_modules\vite\package.json" set "NEED_INSTALL=1"
-if not exist "node_modules\typescript\package.json" set "NEED_INSTALL=1"
-if defined NEED_INSTALL (
-  echo  First start: installing dependencies, this takes a minute...
-  echo.
-  REM --no-audit and --no-fund: the audit summary is about the build tooling
-  REM -- Electron, electron-builder and Vitest -- never about the scoreboard.
-  REM The server runs on express, qrcode and ws, and "npm audit --omit=dev"
-  REM is clean, but on a first start the summary reads like a failed install.
-  REM --loglevel=error keeps that tooling's deprecation notices out of the way
-  REM as well; real errors and a failed install are still printed.
-  call npm.cmd install --no-fund --no-audit --loglevel=error
+REM --- 2. Build check ---------------------------------------------------
+REM The app runs out of dist\, so a source fix that was never built stays
+REM invisible however often the server is restarted. Ask whether anything the
+REM build reads is newer than the last bundle, one side at a time -- the web
+REM client and the server are built separately, and only a stale side is
+REM rebuilt. This check needs no installed packages, so it runs before any
+REM install: a download that already carries a fresh bundle never needs the
+REM build toolchain at all, only the three runtime packages in step 3.
+set "STALE="
+node "%~dp0scripts\needs-build.mjs"
+if errorlevel 1 set "STALE=1"
+
+if defined STALE (
+  REM The build tools and the server want a complete install. Checking only
+  REM express let an install without the build tools -- an "npm install
+  REM --omit=dev" from an earlier start, or an interrupted first start --
+  REM through to a build that could not work.
+  set "NEED_INSTALL="
+  if not exist "node_modules\express\package.json" set "NEED_INSTALL=1"
+  if not exist "node_modules\vite\package.json" set "NEED_INSTALL=1"
+  if not exist "node_modules\typescript\package.json" set "NEED_INSTALL=1"
+  if defined NEED_INSTALL (
+    echo  Installing dependencies, this takes a minute...
+    echo.
+    REM --no-audit and --no-fund: the audit summary is about the build tooling
+    REM -- Electron, electron-builder and Vitest -- never about the scoreboard.
+    REM The server runs on express, qrcode and ws. --loglevel=error keeps the
+    REM tooling's deprecation notices out of the way as well; real errors and
+    REM a failed install are still printed.
+    call npm.cmd install --no-fund --no-audit --loglevel=error
+    if errorlevel 1 (
+      echo.
+      echo  [ERROR] "npm install" failed. Check your Node.js installation and
+      echo  your internet connection; the first start needs it once. Then run
+      echo  this file again.
+      echo.
+      pause
+      exit /b 1
+    )
+  )
+  node "%~dp0scripts\needs-build.mjs" client
   if errorlevel 1 (
+    echo  Building the web interface, this takes a few seconds...
     echo.
-    echo  [ERROR] "npm install" failed. Check your Node.js installation and
-    echo  your internet connection; the first start needs it once. Then run
-    echo  this file again.
+    call npm.cmd run build:client
+    if errorlevel 1 (
+      echo.
+      echo  [ERROR] "npm run build:client" failed. Run "npm run typecheck"
+      echo  for details.
+      echo.
+      pause
+      exit /b 1
+    )
+  )
+  node "%~dp0scripts\needs-build.mjs" server
+  if errorlevel 1 (
+    echo  Building the server, this takes a few seconds...
     echo.
-    pause
-    exit /b 1
+    call npm.cmd run build:server
+    if errorlevel 1 (
+      echo.
+      echo  [ERROR] "npm run build:server" failed. Run "npm run typecheck"
+      echo  for details.
+      echo.
+      pause
+      exit /b 1
+    )
   )
 )
 
-REM --- 3. Build check ---------------------------------------------------
-REM The app runs out of dist\, so a source fix that was never built stays
-REM invisible however often the server is restarted. Ask whether anything the
-REM build reads is newer than the last bundle, and rebuild when it is.
-REM Exit code 0 means up to date; anything else -- stale, no build yet, or the
-REM check itself failing -- means rebuild, so a broken check can never leave
-REM the launcher starting a server whose dist\ is missing.
-node "%~dp0scripts\needs-build.mjs"
-if errorlevel 1 (
-  echo  Building the app, this takes a few seconds...
-  echo.
-  call npm.cmd run build
-  if errorlevel 1 (
+REM --- 3. Runtime dependencies check ------------------------------------
+REM Only reached when the bundle is fresh: running the server needs exactly
+REM three packages, and installing the full dev toolchain -- Electron,
+REM electron-builder and Vitest -- would cost a minute or more of downloading
+REM that a venue PC never gets back. A start that finds the bundle stale goes
+REM through step 2 above, which installs everything the build needs.
+if not defined STALE (
+  set "NEED_RUNTIME="
+  if not exist "node_modules\express\package.json" set "NEED_RUNTIME=1"
+  if not exist "node_modules\ws\package.json" set "NEED_RUNTIME=1"
+  if not exist "node_modules\qrcode\package.json" set "NEED_RUNTIME=1"
+  if defined NEED_RUNTIME (
+    echo  First start: installing the runtime dependencies, this takes a moment...
     echo.
-    echo  [ERROR] "npm run build" failed. Run "npm run typecheck" for details.
-    echo.
-    pause
-    exit /b 1
+    call npm.cmd install --omit=dev --no-fund --no-audit --loglevel=error
+    if errorlevel 1 (
+      echo.
+      echo  [ERROR] "npm install" failed. Check your Node.js installation and
+      echo  your internet connection; the first start needs it once. Then run
+      echo  this file again.
+      echo.
+      pause
+      exit /b 1
+    )
   )
 )
 

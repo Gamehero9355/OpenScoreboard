@@ -260,6 +260,57 @@ third-party action is trusted with a token that can write to the repository.
 
 ### Changed
 
+- **Filing a team in the library needs only a name.** The two players were
+  required everywhere a squad could be entered — the add form, the edit form and
+  every row of a pasted list — so a host who wanted to file a squad before its
+  duo was known had to invent names or not file the team at all. The name is the
+  only required field now, in the form ("Optional — the two players can be added
+  later") and in the bulk list, and the table shows a dash for a squad whose
+  players are still open. What is typed is what is stored: a half-known pair
+  reads as "Anna & —" instead of being refused, and a squad filed without its
+  players survives the restart instead of being silently deleted by the snapshot
+  sanitiser. A Radball tournament still asks for the pair when the squad is
+  copied onto the roster — that boundary is the competition rule, not the
+  library's.
+
+- **Starting is faster: the launcher rebuilds only what changed, and a fresh
+  bundle no longer drags in the build toolchain.** `Start-Scoreboard.bat` used to
+  run the full install check and the full `npm run build` whenever anything was
+  out of date — an edit to one page cost a server build that had nothing to do
+  with it. The build check is per side now (`scripts/needs-build.mjs client` /
+  `server`): a frontend edit rebuilds the client, a backend edit rebuilds the
+  server, and a shared one rebuilds both. The checks also run before any install,
+  and a start that finds the bundle fresh installs only the three runtime
+  packages (`--omit=dev`) instead of the full dev toolchain — Electron,
+  electron-builder and Vitest — which turns the first start on a venue PC from a
+  minute or more of downloading into a few seconds. A start that finds the bundle
+  stale still installs everything the build needs, so the flow heals itself.
+
+- **The server build is incremental, and it still rebuilds when it must.**
+  `build:server` runs `tsc --incremental` through a small wrapper —
+  `scripts/build-server.mjs` — because an incremental build trusts its buildinfo
+  blindly: when the buildinfo says "up to date" tsc emits nothing even if output
+  files have gone missing, and the launcher would then "successfully" rebuild
+  nothing. The wrapper drops the buildinfo whenever the entry point it vouches
+  for is gone, which turns that case back into a full emit, and it stamps
+  `dist/server` after every successful run so a rebuild that had nothing to
+  emit — a source mtime that moved without its content changing — still re-arms
+  the launcher's check instead of leaving that side stale on every start. The
+  launcher's staleness stamp for the server side is the newest file under
+  `dist/server` rather than one fixed file, because an incremental emit
+  rewrites only the files that changed.
+
+- **The desktop app shows a window while the server boots.** The packaged shell
+  used to create its first window only after the embedded server had finished
+  starting, so the better part of a second of double-click read as nothing
+  happening. The host window opens onto a dark placeholder immediately, and the
+  dashboard loads into it the moment the server is listening.
+
+- **The QR library loads when it is first used, not at boot.** Rendering QR codes
+  still happens locally; the ~75 ms the module cost every server start now lands
+  on the first dashboard load instead, which is the moment the first QR code is
+  actually wanted.
+
 - **The two group tables in the 10-team tournament tree are league tables now,
   not two columns of numbers in a wide box.** The card that holds a group is as
   wide as the panel it sits in, and five rows of names stretched across it left a
@@ -339,6 +390,19 @@ third-party action is trusted with a token that can write to the repository.
   so a format gaining a step is one change rather than seven.
 
 ### Fixed
+
+- **The host dashboard's status bar keeps its rows together.** The bar at the
+  bottom of the host page was one long queue of items that wrapped wherever the
+  width ran out, and a narrower window spent its second row on a single
+  stranded item — "Uptime 1 min" on a line of its own — while
+  "state #… / updated …" sat right-aligned on a third. The live items, the
+  faint diagnostics and the state group are separate groups now that move to
+  the next line as blocks, and wrapped rows pack from the left instead of being
+  stretched edge to edge, so every row reads as one sentence rather than two
+  unrelated clusters of text. The German interface fits on one row on a
+  1920×1080 host as well: the save state reads "Gespeichert" instead of the
+  page-length "Alle Änderungen gespeichert", and the state group is translated
+  now — it was hardcoded English ("state #…, updated …") in every language.
 
 - **The links under the QR codes on the start page were folded over five and nine
   lines.** A URL is one long word, so a browser breaks it wherever it runs out of

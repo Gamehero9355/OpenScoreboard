@@ -71,7 +71,10 @@ export function ageGroupCounts(library: TeamLibrary | null | undefined): Record<
 }
 
 export function teamLabel(entry: TeamLibraryEntry): string {
-  return `${entry.players[0]} & ${entry.players[1]}`;
+  const [first, second] = entry.players;
+  if (!first && !second) return entry.name;
+  if (!first || !second) return first || second;
+  return `${first} & ${second}`;
 }
 
 /* ------------------------------------------------------------------ */
@@ -81,6 +84,7 @@ export function teamLabel(entry: TeamLibraryEntry): string {
 export interface ParsedLibraryTeam {
   name: string;
   club: string | null;
+  /** Either name may be empty: the players are optional, the team is not. */
   players: [string, string];
   ageCategory: RadballAgeCategory;
   line: number;
@@ -200,10 +204,9 @@ function parseAgeCell(value: string): RadballAgeCategory | null {
 /**
  * Per-row problems, so the host fixes the paste before anything is filed.
  *
- * `t` reaches only the one message the catalogue names outright -- the missing
- * players, which the catalogue carries as two sentences the code already had.
- * The length and duplicate warnings have no entry, so they stay English rather
- * than borrowing a phrase that would say something else about the column.
+ * `t` reaches only the catalogue entries named outright. The players are
+ * optional -- a squad can be filed before its duo is known -- so a missing
+ * name is not an issue; only a doubled player and over-long names are.
  */
 export function libraryTeamIssues(teams: ParsedLibraryTeam[], t?: Translate): LibraryTeamIssue[] {
   const issues: LibraryTeamIssue[] = [];
@@ -214,9 +217,7 @@ export function libraryTeamIssues(teams: ParsedLibraryTeam[], t?: Translate): Li
     if (!team.name) add(say('teams.err.nameColumn'));
     else if (team.name.length > 60) add(say('teams.err.nameLong'));
     if (team.club && team.club.length > 60) add(say('teams.err.clubLong'));
-    if (!team.players[0] || !team.players[1]) {
-      add(`${say('radball.enterBoth')} ${say('radball.twoerTeam')}`);
-    } else if (team.players[0].toLowerCase() === team.players[1].toLowerCase()) {
+    if (team.players[0] && team.players[1] && team.players[0].toLowerCase() === team.players[1].toLowerCase()) {
       add(say('teams.err.differentPlayers'));
     } else if (team.players.some((player) => player.length > 60)) {
       add(say('teams.err.playerNamesLong'));

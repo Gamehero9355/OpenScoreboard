@@ -571,7 +571,7 @@ export interface TeamLibraryEntry {
   name: string;
   /** Club or affiliation. Optional. */
   club: string | null;
-  /** The two players, in seating order. */
+  /** The two players, in seating order. Either name may be empty while the duo is unknown. */
   players: [string, string];
   ageCategory: RadballAgeCategory;
   /**

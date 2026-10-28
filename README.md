@@ -54,10 +54,12 @@ who want to see the scores.
 ### 3.1 The easy start (Windows: double-click)
 
 Download the repository and double-click **`Start-Scoreboard.bat`** in the folder. It checks
-Node.js, installs the dependencies on the first run, builds the web interface when it is
-missing or older than the source, then starts the server and opens the dashboard in your
-browser. The window prints the address for the phones and stays open while you play;
-`Ctrl+C` stops the server. It takes the same flags as the manual start:
+Node.js, then asks whether the built app is older than the source and rebuilds only the part
+that changed. The first start installs what is missing: with a fresh bundle that is just the
+three runtime packages, and only a stale bundle pulls in the build tooling as well. Then it
+starts the server and opens the dashboard in your browser. The window prints the address for
+the phones and stays open while you play; `Ctrl+C` stops the server. It takes the same flags
+as the manual start:
 
 ```bash
 Start-Scoreboard.bat --demo --port 3200

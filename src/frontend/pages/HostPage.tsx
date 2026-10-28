@@ -53,7 +53,7 @@ interface DialogState {
 
 export function HostPage() {
   const snapshot = useLive();
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { state, role } = snapshot;
   const now = useNow(2000);
   const [dialog, setDialog] = useState<DialogState | null>(null);
@@ -425,25 +425,26 @@ export function HostPage() {
             <span className="dot dot--live" />
             {system ? `${system.clients} ${t('diag.clients')}` : 'clients'}
           </span>
-          {system ? (
-            <>
-              <span className="statusbar__item tiny faint">
-                {system.messageCount} {t('diag.messageCount')}
-              </span>
-              <span className="statusbar__item tiny faint">
-                {t('diag.memory')} {system.memoryMb} MB · cpu {system.cpuPercent}%
-              </span>
-              <span className="statusbar__item tiny faint">
-                {t('diag.uptime')} {Math.round(system.uptimeSec / 60)} min
-              </span>
-            </>
-          ) : null}
         </span>
+        {/* The faint diagnostics are their own group so they move to the next
+            line as one block: split out of the live group, a narrow window used
+            to strand a single item -- "Uptime 1 min" -- on a row of its own. */}
+        {system ? (
+          <span className="statusbar__group">
+            <span className="statusbar__item tiny faint">{system.messageCount} {t('diag.messageCount')}</span>
+            <span className="statusbar__item tiny faint">
+              {t('diag.memory')} {system.memoryMb} MB · cpu {system.cpuPercent}%
+            </span>
+            <span className="statusbar__item tiny faint">{t('diag.uptime')} {Math.round(system.uptimeSec / 60)} min</span>
+          </span>
+        ) : null}
         {/* State and age travel as one group so a wrapped line lands on the
             right, under the right, instead of jumping back to the left edge. */}
         <span className="statusbar__group">
-          <span className="statusbar__item tiny faint">state #{state.seq}</span>
-          <span className="statusbar__item tiny faint">updated {relativeTime(state.updatedAt, now)}</span>
+          <span className="statusbar__item tiny faint">{t('diag.stateSeq', { n: state.seq })}</span>
+          <span className="statusbar__item tiny faint">
+            {t('diag.updated', { x: relativeTime(state.updatedAt, now, locale) })}
+          </span>
         </span>
       </div>
 

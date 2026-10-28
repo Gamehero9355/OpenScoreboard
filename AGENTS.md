@@ -40,8 +40,9 @@ workflows run). CI also builds and greps the built bundle for remote references.
   scan *source text* and would start passing vacuously. `.editorconfig` (2 spaces, LF, final
   newline) is the entire formatting policy — see `docs/LINTING.md`.
 - **The app runs out of `dist/`.** A source-only fix is invisible until `npm run build`;
-  `node scripts/needs-build.mjs` exits non-zero when the bundle is stale (that is what
-  `Start-Scoreboard.bat` uses). `npm run dev` is the only path that serves from source.
+  `node scripts/needs-build.mjs` exits non-zero when the bundle is stale, per side
+  (`client` / `server` argument; that is what `Start-Scoreboard.bat` uses to rebuild only
+  the stale side). `npm run dev` is the only path that serves from source.
 - **Server code must stay CommonJS.** `electron/main.js` `require()`s
   `dist/server/backend/index.js`; `tsconfig.server.json` emits CJS for that reason. Top-level
   `await`, ESM-only imports or `.ts`-extension imports break the desktop app even when `npm run dev`

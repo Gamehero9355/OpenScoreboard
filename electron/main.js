@@ -24,6 +24,12 @@ const windows = new Map();
 /** Origins the app window may load: the local server itself, nothing else. */
 const ownOrigins = new Set();
 
+/** Shown while the embedded server boots; start() swaps in the real URL the
+ * moment it is listening. Colours match the app so the frame never flashes. */
+const BOOT_PAGE_URL = `data:text/html,${encodeURIComponent(
+  '<!doctype html><html><body style="margin:0;height:100vh;display:grid;place-items:center;background:#0b0d10;color:#8b93a1;font:15px system-ui,sans-serif"><p>Starting the local server&hellip;</p></body></html>',
+)}`;
+
 /**
  * True when `url` points at the local server.
  *
@@ -71,17 +77,25 @@ async function start() {
   // Vite dev server is used and the backend is started separately by `npm run dev`.
   if (DEV_URL) {
     baseUrl = DEV_URL.replace(/\/$/, '');
-  } else {
-    const { startServer } = require(join(__dirname, '..', 'dist', 'server', 'backend', 'index.js'));
-    server = await startServer({
-      dataDir,
-      clientDir,
-      quiet: true,
-      autoPort: true,
-    });
-    baseUrl = server.ready.network.url || server.url;
-    adminUrl = server.adminUrl;
+    buildMenu(dataDir);
+    openWindow('host', '/host', { width: 1500, height: 940 });
+    focusMeetingDisplay();
+    return;
   }
+
+  // The window opens before the server does: requiring and booting the
+  // embedded server costs the better part of a second, and a desktop app that
+  // spends that second showing nothing reads as a dead double-click.
+  const hostWin = openWindow('host', null, { width: 1500, height: 940 });
+  const { startServer } = require(join(__dirname, '..', 'dist', 'server', 'backend', 'index.js'));
+  server = await startServer({
+    dataDir,
+    clientDir,
+    quiet: true,
+    autoPort: true,
+  });
+  baseUrl = server.ready.network.url || server.url;
+  adminUrl = server.adminUrl;
 
   // The LAN address and the loopback answer are the same server; both count as
   // "ours" for the navigation guard below.
@@ -90,10 +104,10 @@ async function start() {
   } catch {
     /* an unreadable base URL still leaves the loopback fallback below */
   }
-  if (server) ownOrigins.add(`http://127.0.0.1:${server.port}`);
+  ownOrigins.add(`http://127.0.0.1:${server.port}`);
 
   buildMenu(dataDir);
-  openWindow('host', '/host', { width: 1500, height: 940 });
+  hostWin.loadURL(adminUrl);
   focusMeetingDisplay();
 }
 
@@ -142,10 +156,16 @@ function openWindow(key, path, options = {}) {
     }
   });
 
-  // The host window carries the admin token exactly like the QR link does, so
-  // the packaged app never asks for a password on its own machine.
-  const target = key === 'host' && adminUrl ? adminUrl : `${baseUrl}${path}`;
-  win.loadURL(target);
+  if (path === null) {
+    // A window whose route is not known yet: start() loads the real URL once
+    // the server has picked a port and produced the admin link.
+    win.loadURL(BOOT_PAGE_URL);
+  } else {
+    // The host window carries the admin token exactly like the QR link does, so
+    // the packaged app never asks for a password on its own machine.
+    const target = key === 'host' && adminUrl ? adminUrl : `${baseUrl}${path}`;
+    win.loadURL(target);
+  }
 
   if (options.fullscreen) win.setFullScreen(true);
 
