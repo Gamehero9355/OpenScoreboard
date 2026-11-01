@@ -11,17 +11,21 @@ import {
   emptySavedTournamentLibrary,
   emptySavedTournamentSetup,
   orderedSavedTournaments,
+  type SavedTournamentEntry,
   type SavedTournamentSetup,
   type TournamentState,
 } from '../src/shared/types';
 import {
   MAX_SAVED_TOURNAMENTS,
+  importTournamentSetups,
   removeTournamentSetup,
   renameTournamentSetup,
   sanitiseSavedTournamentLibrary,
   sanitiseSavedTournamentSetup,
   saveTournamentSetup,
+  type ImportSetupEntry,
 } from '../src/backend/tournament/saved';
+import { savedSetupFilename, savedTournamentsJson } from '../src/shared/exports';
 import { EXAMPLE_SETUPS, findExampleSetup } from '../src/shared/examples';
 import { COMMANDS } from '../src/shared/commands';
 import { createTournament } from '../src/backend/tournament/engine';
@@ -635,5 +639,190 @@ describe('the shelf survives a restart', () => {
     } finally {
       await dispose();
     }
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Importing a shelf file (setup.import)                              */
+/* ------------------------------------------------------------------ */
+
+describe('importing saved setups from a file', () => {
+  it('files the entries of an exported shelf with ids and dates intact', () => {
+    const s = state();
+    const mut = createMutation();
+    const result = importTournamentSetups(
+      s,
+      [{ id: 'from-file-1', name: 'City Open 2026', setup: validSetup(), createdAt: 500, updatedAt: 600 }],
+      ctx(700),
+      mut,
+    );
+    expect(result).toEqual({ added: 1, skipped: 0 });
+    const [entry] = orderedSavedTournaments(s.savedTournaments);
+    expect(entry.id).toBe('from-file-1');
+    expect(entry.name).toBe('City Open 2026');
+    expect(entry.createdAt).toBe(500);
+    expect(entry.updatedAt).toBe(600);
+    expect(entry.setup.fieldBulk).toEqual(['Anna,Bulls\nBen,Bulls', 'Cara,Cobras\nDan,Cobras']);
+    expect(mut.savedTournaments).toBe(true);
+    expect(mut.urgency).toBe('immediate');
+    expect(mut.events.map((event) => event.type)).toEqual(['SETUPS_IMPORTED']);
+  });
+
+  it('round-trips through the export document onto an empty shelf', () => {
+    const source = state();
+    saveTournamentSetup(source, { name: 'City Open', setup: validSetup() }, ctx(1000), createMutation());
+    saveTournamentSetup(
+      source,
+      { name: 'Country Cup', setup: validSetup({ name: 'Country Cup' }) },
+      ctx(1100),
+      createMutation(),
+    );
+
+    const doc = JSON.parse(savedTournamentsJson(orderedSavedTournaments(source.savedTournaments))) as {
+      kind: string;
+      entries: ImportSetupEntry[];
+    };
+    expect(doc.kind).toBe('saved-tournaments');
+
+    const target = state();
+    const result = importTournamentSetups(target, doc.entries, ctx(2000), createMutation());
+    expect(result).toEqual({ added: 2, skipped: 0 });
+    // The shelf lists newest first, so the names are compared as a set here.
+    expect(orderedSavedTournaments(target.savedTournaments).map((entry) => entry.name).sort()).toEqual([
+      'City Open',
+      'Country Cup',
+    ].sort());
+    // Ids travel with the file, so the same document stays a no-op when it
+    // comes back to the host it was exported from.
+    const targetIds = orderedSavedTournaments(target.savedTournaments).map((entry) => entry.id).sort();
+    const sourceIds = orderedSavedTournaments(source.savedTournaments).map((entry) => entry.id).sort();
+    expect(targetIds).toEqual(sourceIds);
+  });
+
+  it('re-importing the same file onto the same shelf adds nothing', () => {
+    const s = state();
+    saveTournamentSetup(s, { name: 'City Open', setup: validSetup() }, ctx(), createMutation());
+    const doc = JSON.parse(savedTournamentsJson(orderedSavedTournaments(s.savedTournaments))) as {
+      entries: ImportSetupEntry[];
+    };
+    const result = importTournamentSetups(s, doc.entries, ctx(), createMutation());
+    expect(result).toEqual({ added: 0, skipped: 1 });
+    expect(orderedSavedTournaments(s.savedTournaments)).toHaveLength(1);
+  });
+
+  it('a known id with different content files as a new entry instead of overwriting', () => {
+    const s = state();
+    const original = saveTournamentSetup(s, { name: 'City Open', setup: validSetup() }, ctx(), createMutation());
+    const result = importTournamentSetups(
+      s,
+      [{ id: original.id, name: 'City Open', setup: validSetup({ name: 'City Open Indoor' }) }],
+      ctx(),
+      createMutation(),
+    );
+    expect(result).toEqual({ added: 1, skipped: 0 });
+    const shelf = orderedSavedTournaments(s.savedTournaments);
+    expect(shelf).toHaveLength(2);
+    const kept = shelf.find((entry) => entry.id === original.id);
+    const filed = shelf.find((entry) => entry.id !== original.id);
+    expect(kept).toMatchObject({ name: 'City Open', setup: { name: 'City Open 2026' } });
+    expect(filed).toBeTruthy();
+    // The label is what the host tells apart, so the newcomer gets its own.
+    expect(filed?.name).toBe('City Open (2)');
+    expect(filed?.setup.name).toBe('City Open Indoor');
+  });
+
+  it('skips entries that could never create a tournament', () => {
+    const s = state();
+    const mut = createMutation();
+    const result = importTournamentSetups(
+      s,
+      [
+        { name: 'City Open', setup: validSetup() },
+        { name: 'Broken', setup: { format: 'mystery' } },
+        { name: 'Also broken', setup: 'not even an object' },
+      ],
+      ctx(),
+      mut,
+    );
+    expect(result).toEqual({ added: 1, skipped: 2 });
+    expect(orderedSavedTournaments(s.savedTournaments).map((entry) => entry.name)).toEqual(['City Open']);
+  });
+
+  it('pushes no event when nothing landed', () => {
+    const s = state();
+    const mut = createMutation();
+    const result = importTournamentSetups(s, [{ name: 'Broken', setup: 'nope' }], ctx(), mut);
+    expect(result).toEqual({ added: 0, skipped: 1 });
+    expect(orderedSavedTournaments(s.savedTournaments)).toHaveLength(0);
+    expect(mut.events).toEqual([]);
+  });
+
+  it('stops at the shelf cap and skips the rest', () => {
+    const s = state();
+    for (let index = 0; index < MAX_SAVED_TOURNAMENTS; index += 1) {
+      saveTournamentSetup(
+        s,
+        { name: `Event ${index + 1}`, setup: validSetup({ name: `Event ${index + 1}` }) },
+        ctx(),
+        createMutation(),
+      );
+    }
+    const result = importTournamentSetups(
+      s,
+      [{ name: 'One too many', setup: validSetup({ name: 'One too many' }) }],
+      ctx(),
+      createMutation(),
+    );
+    expect(result).toEqual({ added: 0, skipped: 1 });
+    expect(orderedSavedTournaments(s.savedTournaments)).toHaveLength(MAX_SAVED_TOURNAMENTS);
+  });
+
+  it('the setup.import command takes shelf entries and refuses malformed ones', () => {
+    const spec = COMMANDS['setup.import'];
+    expect(spec.permission).toBe('admin');
+    expect(spec.fieldScoped).toBe(false);
+    const ok = spec.validate({
+      entries: [{ id: 'from-file', name: 'City Open', setup: validSetup(), createdAt: 1, updatedAt: 2 }],
+    });
+    expect(ok.ok, 'the server must accept an exported shelf document').toBe(true);
+    if (ok.ok) expect(ok.value.entries).toHaveLength(1);
+    expect(spec.validate({}).ok).toBe(false);
+    expect(spec.validate({ entries: [] }).ok).toBe(false);
+    expect(spec.validate({ entries: 'nope' }).ok).toBe(false);
+    expect(spec.validate({ entries: [{ name: 'No setup' }] }).ok).toBe(false);
+    expect(spec.validate({ entries: [{ name: 'Fine', setup: validSetup() }, 'nope'] }).ok).toBe(false);
+    expect(
+      spec.validate({ entries: [{ name: 'x'.repeat(81), setup: validSetup() }] }).ok,
+    ).toBe(false);
+  });
+});
+
+describe('naming a single-setup export file', () => {
+  const at = new Date('2026-11-01T12:00:00Z');
+  const entryNamed = (name: string): SavedTournamentEntry => ({
+    id: 's_test',
+    name,
+    setup: validSetup({ name }),
+    createdAt: 1,
+    updatedAt: 1,
+  });
+
+  it('uses the shelf label as a slug plus the date', () => {
+    expect(savedSetupFilename(entryNamed('City Open 2026'), at)).toBe(
+      'saved-tournament-city-open-2026-2026-11-01.json',
+    );
+  });
+
+  it('transliterates umlauts instead of dropping them', () => {
+    expect(savedSetupFilename(entryNamed('Müllergasse Cup'), at)).toBe(
+      'saved-tournament-muellergasse-cup-2026-11-01.json',
+    );
+    expect(savedSetupFilename(entryNamed('Fußballstraße Open'), at)).toBe(
+      'saved-tournament-fussballstrasse-open-2026-11-01.json',
+    );
+  });
+
+  it('falls back to a plain name when the label holds nothing file-safe', () => {
+    expect(savedSetupFilename(entryNamed('///'), at)).toBe('saved-tournament-setup-2026-11-01.json');
   });
 });

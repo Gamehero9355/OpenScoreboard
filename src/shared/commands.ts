@@ -1230,6 +1230,50 @@ export const COMMANDS = {
       return valid({ id });
     },
   },
+  'setup.import': {
+    permission: 'admin',
+    fieldScoped: false,
+    validate: (payload) => {
+      const p = obj(payload);
+      if (!Array.isArray(p.entries)) return invalid('entries must be an array');
+      // The shelf cap (MAX_SAVED_TOURNAMENTS on the server): a file holding
+      // more can never file everything, so it is refused as a whole.
+      if (p.entries.length === 0 || p.entries.length > 64) {
+        return invalid('entries must hold 1-64 setups');
+      }
+      const entries: Array<{
+        id: string | null;
+        name: string;
+        setup: unknown;
+        createdAt: number | null;
+        updatedAt: number | null;
+      }> = [];
+      for (const raw of p.entries) {
+        if (!isRecord(raw)) return invalid('each entry must be an object');
+        const name = asString(raw.name, 80);
+        if (!name) return invalid('each entry needs a name of 1-80 characters');
+        if (!isRecord(raw.setup)) return invalid('each entry needs a setup object');
+        let id: string | null = null;
+        if (raw.id !== undefined && raw.id !== null && raw.id !== '') {
+          id = asString(raw.id, 64);
+          if (!id) return invalid('id must be a saved-setup id');
+        }
+        const stamp = (value: unknown): number | null =>
+          typeof value === 'number' && Number.isFinite(value) ? value : null;
+        entries.push({
+          id,
+          name,
+          setup: raw.setup,
+          createdAt: stamp(raw.createdAt),
+          updatedAt: stamp(raw.updatedAt),
+        });
+      }
+      // The setup body itself is a wide, deeply-nested structure that is
+      // normalised and judged once, in one place, on the server -- the same
+      // deal as `setup.save`.
+      return valid({ entries });
+    },
+  },
   'tournament.update': {
     permission: 'admin',
     fieldScoped: false,

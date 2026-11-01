@@ -4,7 +4,7 @@
  */
 import { computeResults } from './stats';
 import { isRealMatch, nameOf } from './matchUtils';
-import type { AppEvent, TournamentState } from './types';
+import type { AppEvent, SavedTournamentEntry, TournamentState } from './types';
 
 export function csvCell(value: unknown): string {
   const text = value === null || value === undefined ? '' : String(value);
@@ -128,7 +128,45 @@ export function tournamentJson(state: TournamentState): string {
   );
 }
 
+/**
+ * Portable file for the saved-setup shelf. Unlike `tournamentJson` above, this
+ * document is meant to come back in: `setup.import` on any installation accepts
+ * it and files the entries onto that host's own shelf, leaving everything else
+ * there untouched.
+ */
+export function savedTournamentsJson(entries: SavedTournamentEntry[]): string {
+  return JSON.stringify(
+    {
+      app: 'tournament-scoreboard',
+      kind: 'saved-tournaments',
+      schema: 1,
+      appVersion: '1.0.0',
+      exportedAt: Date.now(),
+      entries,
+    },
+    null,
+    2,
+  );
+}
+
 export function backupFilename(prefix = 'tournament-backup', at = new Date()): string {
   const iso = at.toISOString().slice(0, 10);
   return `${prefix}-${iso}.json`;
+}
+
+/**
+ * One shelf entry as its own file: `saved-tournament-<label>-<date>.json`. The
+ * label becomes a file-safe slug; German umlauts transliterate rather than
+ * vanish, so "Müllergasse" stays readable in the explorer.
+ */
+export function savedSetupFilename(entry: SavedTournamentEntry, at = new Date()): string {
+  const slug = entry.name
+    .toLowerCase()
+    .replace(/ä/g, 'ae')
+    .replace(/ö/g, 'oe')
+    .replace(/ü/g, 'ue')
+    .replace(/ß/g, 'ss')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  return `saved-tournament-${slug || 'setup'}-${at.toISOString().slice(0, 10)}.json`;
 }

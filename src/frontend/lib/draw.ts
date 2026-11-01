@@ -27,8 +27,8 @@ export function reconcileSlots(
   return next;
 }
 
-/** Fisher–Yates shuffle that returns a new array. */
-export function shuffleKeys(keys: string[]): string[] {
+/** Fisher–Yates shuffle that returns a new array, in a new random order. */
+export function shuffleKeys<T>(keys: T[]): T[] {
   const out = [...keys];
   for (let i = out.length - 1; i > 0; i -= 1) {
     const j = Math.floor(Math.random() * (i + 1));

@@ -25,6 +25,7 @@ import {
   tokenHeader,
 } from '../lib/util';
 import { resultsCsv, matchesCsv, participantsCsv, tournamentJson } from '../../shared/exports';
+import { SavedSetupTransfer } from '../components/SavedSetupTransfer';
 import { Badge, Button, ConnectionBadge, ConfirmDialog, Panel, Segmented, Switch, TextField } from '../components/primitives';
 import { QrGallery } from '../components/QrPanel';
 import { IconDownload, IconRefresh, IconSave, IconTrash, IconUpload } from '../components/icons';
@@ -1256,6 +1257,10 @@ function TransferTab() {
             </Button>
           </div>
         </div>
+      </Panel>
+
+      <Panel title={t('setup.saved')}>
+        <SavedSetupTransfer />
       </Panel>
 
       <Panel title={t('settings.importPanel')}>

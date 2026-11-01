@@ -63,9 +63,11 @@ import {
   setFinalPhaseOrder,
 } from '../tournament/radball10';
 import {
+  importTournamentSetups,
   removeTournamentSetup,
   renameTournamentSetup,
   saveTournamentSetup,
+  type ImportSetupEntry,
   type SaveTournamentSetupInput,
 } from '../tournament/saved';
 import type { RadballFinalKey } from '../../shared/types';
@@ -577,6 +579,13 @@ export async function dispatchCommand(
         const id = str(payload, 'id');
         execute((s, _c, m) => {
           removeTournamentSetup(s, id, m);
+        });
+        break;
+      }
+      case 'setup.import': {
+        const entries = payload.entries as ImportSetupEntry[];
+        execute((s, c, m) => {
+          importTournamentSetups(s, entries, c, m);
         });
         break;
       }

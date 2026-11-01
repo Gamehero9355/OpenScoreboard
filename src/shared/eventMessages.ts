@@ -145,6 +145,10 @@ export const EVENT_TEXTS = {
   'event.setupUpdated': 'Saved setup updated: {name}',
   'event.setupRenamed': 'Saved setup renamed: {name}',
   'event.setupRemoved': 'Saved setup removed: {name}',
+  'event.setupsImportedOne': 'Imported 1 saved setup from a file.',
+  'event.setupsImported': 'Imported {n} saved setups from a file.',
+  'event.setupsImportedOneSkipped': 'Imported 1 saved setup from a file, skipped {skipped}.',
+  'event.setupsImportedSkipped': 'Imported {n} saved setups from a file, skipped {skipped}.',
 
   /* --- the team library --- */
   'event.teamAdded': 'Team added to the library: {name}',

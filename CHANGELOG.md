@@ -14,6 +14,32 @@ claimed to do, not as a list of regressions that were shipped and later patched.
 
 ### Added
 
+- **A "Random order" button for the manual schedule.** Writing the fixtures by
+  hand and then wanting them in a different order meant shuffling rows with the
+  arrow buttons one place at a time. The schedule step now has a Random order
+  button that puts the whole list into a random order in one press. It never
+  acts on its own: the order the host typed stands until the button is pressed.
+  Each fixture moves as a whole, so a round label and a pinned field stay with
+  the match they were typed for, and a pressed shuffle can be undone the same
+  way as any other draft edit. Two matches or more to shuffle, and the wizard
+  keeps it away from the single-fixture list where it would have nothing to do.
+
+- **Saved setups travel as a file.** The shelf of saved setups lived and died
+  with one installation: rebuilding the scoreboard at the next venue, or on a
+  new PC, meant retyping every event by hand, because the full backup moves a
+  whole scoreboard and the read-only exports are not meant to come back in.
+  Every card on the shelf (New tournament page) now carries its own download
+  button that saves that one setup as `saved-tournament-<name>-<date>.json`,
+  and the shelf has the matching import: a picked file is filed onto the shelf
+  of *any* installation — the setups there
+  are filed alongside what that host already has, nothing on the shelf is
+  replaced, and no tournament or setting is touched. Ids and save dates travel
+  with the file, so exporting a shelf and importing it back onto the host it
+  came from is a no-op; on a second host the same file files everything, and a
+  label that would collide gets a numbered suffix instead of refusing. Setups
+  that could never create a tournament are skipped rather than failing the
+  whole file, and the shelf's own cap still applies.
+
 - **The pause notice on a field's screen shows that field's game.** "PAUSE" on its
   own told the hall that the game stopped and nothing else — and a hall waiting
   for the teams to come back is exactly the moment the people in it want to know

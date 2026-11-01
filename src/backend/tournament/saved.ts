@@ -376,6 +376,105 @@ export function removeTournamentSetup(
   return entry;
 }
 
+/** One shelf entry as it arrives from an exported shelf file (`setup.import`). */
+export interface ImportSetupEntry {
+  /** Kept when free so exporting and re-importing is a no-op on the same shelf. */
+  id?: string | null;
+  name: string;
+  /** Judged only by `sanitiseSavedTournamentSetup`, as everywhere else. */
+  setup: unknown;
+  createdAt?: number | null;
+  updatedAt?: number | null;
+}
+
+/**
+ * Bulk-file entries from another installation's shelf.
+ *
+ * The rules follow `importLibraryTeams`: rows that cannot be made usable are
+ * skipped rather than failing the whole file, and the shelf stops at its cap.
+ * An entry whose id already exists is only re-counted as new when its content
+ * differs -- exporting a shelf and importing it back onto the same host must
+ * not duplicate it, while the same file on a second host files everything.
+ */
+export function importTournamentSetups(
+  state: TournamentState,
+  inputs: ImportSetupEntry[],
+  ctx: Ctx,
+  mut: Mutation,
+): { added: number; skipped: number } {
+  const library = state.savedTournaments;
+  const claimed = new Set(Object.values(library.entries).map((entry) => entry.name.toLowerCase()));
+  const taken = (name: string): boolean => claimed.has(name.toLowerCase());
+  const claim = (name: string): string => {
+    claimed.add(name.toLowerCase());
+    return name;
+  };
+  const uniqueName = (name: string): string => {
+    if (!taken(name)) return claim(name);
+    let n = 2;
+    while (taken(`${name} (${n})`)) n += 1;
+    return claim(`${name} (${n})`);
+  };
+  const stamp = (value: number | null | undefined): number =>
+    typeof value === 'number' && Number.isFinite(value) ? value : ctx.now;
+
+  let added = 0;
+  let skipped = 0;
+  for (const raw of inputs) {
+    if (library.order.length >= MAX_SAVED_TOURNAMENTS) {
+      skipped += 1;
+      continue;
+    }
+    const setup = sanitiseSavedTournamentSetup(raw.setup);
+    const name = (raw.name ?? '').trim().slice(0, MAX_LABEL) || setup.name.trim().slice(0, MAX_LABEL);
+    const existing = raw.id ? library.entries[raw.id] : undefined;
+    if (
+      existing &&
+      existing.name === name &&
+      JSON.stringify(existing.setup) === JSON.stringify(setup)
+    ) {
+      skipped += 1;
+      continue;
+    }
+    try {
+      assertUsable({ name, setup });
+    } catch {
+      skipped += 1;
+      continue;
+    }
+    const entry: SavedTournamentEntry = {
+      // A known id with different content gets a fresh identity, so importing
+      // never overwrites a shelf entry the host already has.
+      id: existing ? ctx.newId('s') : (raw.id ?? ctx.newId('s')),
+      name: uniqueName(name),
+      setup,
+      createdAt: stamp(raw.createdAt),
+      updatedAt:
+        typeof raw.updatedAt === 'number' && Number.isFinite(raw.updatedAt)
+          ? raw.updatedAt
+          : stamp(raw.createdAt),
+    };
+    library.entries[entry.id] = entry;
+    library.order.push(entry.id);
+    added += 1;
+  }
+  if (added > 0) {
+    markDirty(mut);
+    // Four shapes, the same reason `importLibraryTeams` splits one/many: the
+    // singular needs its own sentence in both languages.
+    const key =
+      added === 1
+        ? skipped > 0
+          ? 'event.setupsImportedOneSkipped'
+          : 'event.setupsImportedOne'
+        : skipped > 0
+          ? 'event.setupsImportedSkipped'
+          : 'event.setupsImported';
+    pushEvent(mut, 'SETUPS_IMPORTED', { key, params: { n: added, skipped } });
+  }
+  return { added, skipped };
+}
+
 /**
  * Defensive normalisation of a shelf read from disk or a backup file. Entries
  * that cannot be made sense of are dropped rather than refusing to start, so a

@@ -312,6 +312,14 @@ Data locations:
 
 * Results, match history, participants and the event log as CSV.
 * The full tournament as JSON (same format as a backup).
+* **Saved setups as a file.** On the New tournament page, every card on the
+  shelf carries its own download button (▸ save that one setup as
+  `saved-tournament-<name>-<date>.json`), and the shelf has the matching
+  import: a file picked there is filed onto that host's shelf — nothing
+  there is replaced, and the current tournament and settings are untouched.
+  Settings → Export additionally downloads *every* setup as one
+  `saved-tournaments-<date>.json`. To move a *running* tournament instead, use
+  the backup file from §8 and restore.
 * Printable reports: **PDF** buttons open `/print/results`, `/print/bracket` or
   `/print/history` and use the browser's *Print → Save as PDF* — no server-side PDF library,
   no internet.

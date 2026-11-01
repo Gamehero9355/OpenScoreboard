@@ -3123,6 +3123,22 @@ function ScheduleBuilder({
       {matches.length === 0 ? (
         <p className="setup-schedule__empty">{t('setup.scheduleEmpty')}</p>
       ) : null}
+      {/* A random order only ever happens on purpose: the host presses the
+          button, the list is shuffled, nothing rearranges itself on its own.
+          The button is always on the step (disabled until there is something
+          to shuffle), so it can be found before it is useful. Each row moves
+          as a whole, so a round label and a pinned field stay with the match
+          they were typed for. */}
+      <div className="row g2">
+        <Button
+          size="sm"
+          disabled={matches.length < 2}
+          onClick={() => onChange(shuffleKeys(matches))}
+          title={t('setup.scheduleShuffleHint')}
+        >
+          {t('setup.scheduleShuffle')}
+        </Button>
+      </div>
       <div className="setup-draw-grid">
         {matches.map((match, index) => {
           const sameSide = Boolean(match.a && match.a === match.b);

@@ -527,6 +527,9 @@ const en = {
   'setup.scheduleIntro':
     'No draw, no byes, no rounds you did not ask for. Pick the two teams for each match and it goes on the board exactly like that.',
   'setup.scheduleAdd': 'Add match',
+  'setup.scheduleShuffle': 'Random order',
+  'setup.scheduleShuffleHint':
+    'Puts the matches below into a random order -- only when you press it, never on its own. A match keeps its round label and its field.',
   'setup.scheduleRemove': 'Remove this match',
   'setup.scheduleEmpty': 'No matches yet. Pick two teams above to add the first one.',
   'setup.scheduleMoveUp': 'Move earlier',
@@ -670,6 +673,18 @@ const en = {
   'saved.saveCurrentSetup': 'Save current setup',
   'saved.onlyExampleAfter': 'to keep your own event for next time.',
   'saved.exampleBadge': 'Example',
+  'saved.exportHint':
+    'Downloads every saved setup as one file. Import it on any other scoreboard to file the same setups there -- the rosters travel inside each setup.',
+  'saved.exportAction': 'Export saved setups (.json)',
+  'saved.importAction': 'Import saved setups',
+  'saved.importHint':
+    'Adds the setups from an exported file to this shelf. Nothing on the shelf is replaced, and no tournament or setting is touched.',
+  'saved.importedToast': 'Saved setups imported.',
+  'saved.importInvalid': 'That file is not a saved-setup export.',
+  'saved.importConfirmTitle': 'Import saved setups',
+  'saved.importConfirmBody':
+    'Files {n} saved setups onto the shelf of this scoreboard (it holds at most 64). Setups already on the shelf are kept; identical ones are skipped.',
+  'saved.exportOneTitle': 'Save this setup to a file',
   'saved.shipsWithApp': 'ships with the app',
   'saved.changeExampleTitle':
     'Change this example, then save your own copy to the shelf',
@@ -1941,6 +1956,9 @@ const de: Record<MessageKey, string> = {
   'setup.scheduleIntro':
     'Keine Auslosung, keine Freilose, keine Runden, die niemand verlangt hat. Für jedes Match die beiden Mannschaften wählen — genau so kommt es auf die Anzeige.',
   'setup.scheduleAdd': 'Match hinzufügen',
+  'setup.scheduleShuffle': 'Zufällige Reihenfolge',
+  'setup.scheduleShuffleHint':
+    'Bringt die Spiele unten in eine zufällige Reihenfolge -- nur wenn du darauf drückst, nie von selbst. Ein Spiel behält seine Runde und seinen Platz.',
   'setup.scheduleRemove': 'Dieses Match entfernen',
   'setup.scheduleEmpty': 'Noch keine Spiele. Oben zwei Mannschaften wählen, um das erste hinzuzufügen.',
   'setup.scheduleMoveUp': 'Früher einordnen',
@@ -2090,6 +2108,18 @@ const de: Record<MessageKey, string> = {
   'saved.onlyExampleAfter':
     'verwenden, um die eigene Veranstaltung für das nächste Mal zu behalten.',
   'saved.exampleBadge': 'Beispiel',
+  'saved.exportHint':
+    'Lädt alle gespeicherten Vorlagen als eine Datei herunter. Auf einer anderen Anzeigetafel importiert, werden die gleichen Vorlagen dort abgelegt -- die Listen reisen in jeder Vorlage mit.',
+  'saved.exportAction': 'Gespeicherte Vorlagen exportieren (.json)',
+  'saved.importAction': 'Gespeicherte Vorlagen importieren',
+  'saved.importHint':
+    'Fügt die Vorlagen aus einer exportierten Datei dieser Ablage hinzu. Ersetzt wird nichts, und Turniere oder Einstellungen bleiben unberührt.',
+  'saved.importedToast': 'Gespeicherte Vorlagen importiert.',
+  'saved.importInvalid': 'Diese Datei ist kein Export gespeicherter Vorlagen.',
+  'saved.importConfirmTitle': 'Gespeicherte Vorlagen importieren',
+  'saved.importConfirmBody':
+    'Legt {n} gespeicherte Vorlagen auf der Ablage dieser Anzeigetafel ab (sie fasst höchstens 64). Bereits vorhandene Vorlagen bleiben; identische werden übersprungen.',
+  'saved.exportOneTitle': 'Diese Vorlage als Datei speichern',
   'saved.shipsWithApp': 'gehört zur App',
   'saved.changeExampleTitle':
     'Dieses Beispiel ändern und dann eine eigene Kopie in der Ablage speichern',
@@ -2956,6 +2986,12 @@ const de: Record<MessageKey, string> = {
   'event.setupUpdated': 'Vorlage aktualisiert: {name}',
   'event.setupRenamed': 'Vorlage umbenannt: {name}',
   'event.setupRemoved': 'Vorlage entfernt: {name}',
+  'event.setupsImportedOne': '1 gespeicherte Vorlage aus einer Datei importiert.',
+  'event.setupsImported': '{n} gespeicherte Vorlagen aus einer Datei importiert.',
+  'event.setupsImportedOneSkipped':
+    '1 gespeicherte Vorlage aus einer Datei importiert, {skipped} übersprungen.',
+  'event.setupsImportedSkipped':
+    '{n} gespeicherte Vorlagen aus einer Datei importiert, {skipped} übersprungen.',
 
   'event.teamAdded': 'Mannschaft in die Bibliothek aufgenommen: {name}',
   'event.teamUpdated': 'Mannschaft in der Bibliothek geändert: {name}',

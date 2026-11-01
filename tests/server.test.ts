@@ -3,7 +3,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
-import { PROTOCOL_VERSION, type ClientMessage, type Delta, type ServerMessage } from '../src/shared/types';
+import { PROTOCOL_VERSION, emptySavedTournamentSetup, orderedSavedTournaments, type ClientMessage, type Delta, type ServerMessage } from '../src/shared/types';
+import { savedTournamentsJson } from '../src/shared/exports';
 import { startServer, type RunningServer } from '../src/backend/index';
 import { homeFieldOf, periodLeftSec } from '../src/shared/matchUtils';
 
@@ -441,6 +442,35 @@ describe('websocket api', () => {
     expect(wrongFormat.code).toBe('BAD_REQUEST');
 
     await host.close();
+  });
+
+  it('moves a saved setup across the wire and re-importing the file is a no-op', async () => {
+    const client = await connect({ label: 'Exporter' });
+    try {
+      const saved = await client.command('setup.save', {
+        name: 'Net Cup',
+        setup: {
+          ...emptySavedTournamentSetup(),
+          name: 'Net Cup',
+          fieldNames: ['Hall'],
+          fieldBulk: ['Anna,Bulls\nBen,Bulls'],
+        },
+      });
+      expect(saved.ok).toBe(true);
+
+      const before = orderedSavedTournaments(server.store.state.savedTournaments);
+      expect(before.map((entry) => entry.name)).toContain('Net Cup');
+      const doc = JSON.parse(savedTournamentsJson(before)) as { kind: string; entries: unknown[] };
+      expect(doc.kind).toBe('saved-tournaments');
+
+      const imported = await client.command('setup.import', { entries: doc.entries });
+      expect(imported.ok).toBe(true);
+      const after = orderedSavedTournaments(server.store.state.savedTournaments);
+      expect(after).toHaveLength(before.length);
+      expect(after.map((entry) => entry.id).sort()).toEqual(before.map((entry) => entry.id).sort());
+    } finally {
+      await client.close();
+    }
   });
 
   it('runs a full two-field tournament over the wire', async () => {

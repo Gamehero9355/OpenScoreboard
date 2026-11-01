@@ -1,6 +1,7 @@
 /**
- * The "Load" half of the New tournament page: one shelf of setups, and the
- * dialogs that put a new one on it and rename one.
+ * The "Load" half of the New tournament page: one shelf of setups, the
+ * dialogs that put a new one on it and rename one, and the shelf's file
+ * transfer (export the shelf, import a shelf file).
  *
  * The event that ships with the app sits at the top of that shelf instead of in
  * a panel of its own, so there is a single place to look. It keeps its dashed
@@ -14,12 +15,14 @@
  */
 import { useState } from 'react';
 import { EXAMPLE_SETUPS, type ExampleSetup } from '../../shared/examples';
+import { savedTournamentsJson, savedSetupFilename } from '../../shared/exports';
 import type { SavedTournamentEntry, SavedTournamentLibrary } from '../../shared/types';
 import { live } from '../lib/live';
 import { savedSetupFacts, savedSetupLabel, savedSetupSummary, savedSetups } from '../lib/saved';
 import { asTranslate, useI18n } from '../lib/useI18n';
-import { cx } from '../lib/util';
-import { IconEdit, IconSave, IconTrash } from './icons';
+import { cx, downloadBlob } from '../lib/util';
+import { SavedSetupTransfer } from './SavedSetupTransfer';
+import { IconDownload, IconEdit, IconSave, IconTrash } from './icons';
 import { Badge, Button, ConfirmDialog, Modal, Panel, TextField } from './primitives';
 
 const MAX_LABEL = 80;
@@ -136,6 +139,7 @@ export function SavedTournamentsPanel({
               />
             ))}
           </ul>
+          <SavedSetupTransfer bulk={false} />
         </div>
 
         {renaming ? (
@@ -208,6 +212,15 @@ function SavedSetupCard({
         </Button>
         <Button size="sm" tone="ghost" aria-label={`${t('action.rename')}: ${label}`} onClick={onRename}>
           <IconEdit size={14} />
+        </Button>
+        <Button
+          size="sm"
+          tone="ghost"
+          title={t('saved.exportOneTitle')}
+          aria-label={`${t('saved.exportOneTitle')}: ${label}`}
+          onClick={() => downloadBlob(savedTournamentsJson([entry]), savedSetupFilename(entry), 'application/json')}
+        >
+          <IconDownload size={14} />
         </Button>
         <Button size="sm" tone="ghost" aria-label={`${t('action.delete')}: ${label}`} onClick={onRemove}>
           <IconTrash size={14} />
