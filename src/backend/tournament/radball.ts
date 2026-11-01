@@ -328,7 +328,9 @@ export function createRadballCompetition(
       mut,
     );
     tournament.bracketSize = state.participantOrder.length;
-    tournament.rounds = 5;
+    // A single round robin over the larger group: 5 teams play 5 rounds, which
+    // is exactly the documented ten-team shape -- and stays correct for 6v6.
+    tournament.rounds = roundCount(Math.max(setup.tenTeam.groupA.length, setup.tenTeam.groupB.length));
     tournament.status = 'RUNNING';
     tournament.startedAt = tournament.startedAt ?? ctx.now;
     mut.tournament = true;
@@ -535,9 +537,11 @@ export function computeGroupTable(state: TournamentState, groupId: string): Stan
       rowB.points += draw;
     }
   }
+  // Goal difference before the sort: `compareRows` breaks points ties with it,
+  // so a row whose goalDiff is still the initial 0 would never win that tie.
+  for (const row of rows.values()) row.goalDiff = row.goalsFor - row.goalsAgainst;
   const sorted = [...rows.values()].sort((a, b) => compareRows(state, a, b));
   sorted.forEach((row, index) => {
-    row.goalDiff = row.goalsFor - row.goalsAgainst;
     row.rank = index + 1;
   });
   return sorted;
@@ -718,9 +722,9 @@ export function headToHeadTable(
       rowB.points += draw;
     }
   }
+  for (const row of rows.values()) row.goalDiff = row.goalsFor - row.goalsAgainst;
   const sorted = [...rows.values()].sort((a, b) => compareRows(state, a, b));
   sorted.forEach((row, index) => {
-    row.goalDiff = row.goalsFor - row.goalsAgainst;
     row.rank = index + 1;
   });
   return sorted;
@@ -1024,7 +1028,7 @@ function shootoutThrown(shootout: ShootoutState, side: 'A' | 'B', regulationOnly
   return count;
 }
 
-function evaluateShootout(state: TournamentState, match: Match): void {
+function evaluateShootout(match: Match, now: number): void {
   const shootout = match.radball?.shootout;
   if (!shootout || shootout.decided) return;
   const perTeam = shootout.attemptsPerTeam;
@@ -1049,9 +1053,9 @@ function evaluateShootout(state: TournamentState, match: Match): void {
   if (winner) {
     shootout.decided = true;
     shootout.winnerId = winner;
-    shootout.finishedAt = Date.now();
+    // Engine functions take the clock from the context, never from the wall.
+    shootout.finishedAt = now;
   }
-  void state;
 }
 
 /**
@@ -1108,7 +1112,7 @@ export function recordShootoutAttempt(
   touchMatch(mut, match.id);
   mut.radball = true;
   mut.urgency = 'immediate';
-  evaluateShootout(state, match);
+  evaluateShootout(match, ctx.now);
   if (shootout.decided) {
     pushEvent(
       mut,
@@ -1198,8 +1202,9 @@ export function runQualification(
         throw new EngineError('INVALID_STATE', `Group ${group.name} is not finished yet.`);
       }
       const rows = rankedGroupTable(state, groupId);
-      const cut = rows.filter((row) => row.status === 'tied');
-      if (cut.length > 0) {
+      // The fresh rows above are always status 'open' -- an unresolved tie is
+      // only visible through the same cascade the table screen uses.
+      if (detectGroupTies(state, groupId).length > 0) {
         throw new EngineError('INVALID_STATE', `Group ${group.name} still has an unresolved tie.`);
       }
       for (const row of rows.slice(0, group.qualifies)) {
@@ -1283,8 +1288,13 @@ export function runQualification(
     };
     competition.groupOrder.push(gid);
     phase.groupIds.push(gid);
-    const labels = ['Final', '3rd Place Match', '5th Place Match', '7th Place Match'];
-    for (let pair = 0; pair * 2 + 1 < teamIds.length && pair < labels.length; pair += 1) {
+    // Round names follow the odd place each pair decides: 1st vs 2nd is the
+    // final, 3rd vs 4th the third-place match, then 5th, 7th, 9th, ... -- the
+    // loop must produce a fixture for every pair of qualifiers, not just the
+    // first four (a 3x3-qualifier event ends at 9th place, not 7th).
+    for (let pair = 0; pair * 2 + 1 < teamIds.length; pair += 1) {
+      const label =
+        pair === 0 ? 'Final' : pair === 1 ? '3rd Place Match' : `${2 * pair + 1}th Place Match`;
       const kind = pair === 0 ? 'final' : 'placement';
       insertMatch(
         state,
@@ -1297,7 +1307,7 @@ export function runQualification(
           matchType: null,
           semiNumber: null,
           dependsOn: 'none',
-          roundName: labels[pair] ?? 'Final round',
+          roundName: label,
           round: 900,
           position: pair,
           // The loop condition guarantees both indexes are in range.
@@ -1382,6 +1392,17 @@ export function recalculateRadball(state: TournamentState, ctx: Ctx, mut: Mutati
 
   let tablesChanged = false;
   let anyFinished = false;
+  // Capture the published marks before any table is replaced: the fresh rows
+  // below always start `open` with no note, and the transition diff further
+  // down must compare against what the standings said *before* this
+  // recalculation -- reading them off the replaced tables would re-announce
+  // every qualification, elimination and tie of every group that changed.
+  const previousStatuses = new Map<string, string>();
+  for (const groupId of competition.groupOrder) {
+    for (const row of competition.tables[groupId] ?? []) {
+      previousStatuses.set(`${groupId}|${row.teamId}`, `${row.status}|${row.note ?? ''}`);
+    }
+  }
   for (const groupId of competition.groupOrder) {
     if (groupHasFinishedFixtures(state, groupId)) anyFinished = true;
     // Ranked order (decision-settled blocks re-sorted) is what every consumer
@@ -1401,12 +1422,6 @@ export function recalculateRadball(state: TournamentState, ctx: Ctx, mut: Mutati
   }
 
   // Qualification marks + tie flags on every row.
-  const previousStatuses = new Map<string, string>();
-  for (const groupId of competition.groupOrder) {
-    for (const row of competition.tables[groupId] ?? []) {
-      previousStatuses.set(`${groupId}|${row.teamId}`, `${row.status}|${row.note ?? ''}`);
-    }
-  }
   const tiedKeys = new Set<string>();
   for (const groupId of competition.groupOrder) {
     for (const tie of detectGroupTies(state, groupId)) {

@@ -1,4 +1,12 @@
-import { defaultFieldNames, type FieldId, type Match, type MatchState, type Participant, type TimerState, type TournamentState } from './types';
+import {
+  compareFieldIds,
+  defaultFieldNames,
+  type FieldId,
+  type Match,
+  type MatchState,
+  type TimerState,
+  type TournamentState,
+} from './types';
 
 /**
  * A match that was actually played. Byes and cancelled matches are part of the
@@ -123,11 +131,6 @@ export const MATCH_STATE_TONE: Record<MatchState, string> = {
   CANCELLED: 'muted',
 };
 
-export function participantLabel(participant: Participant | null | undefined, fallback = 'TBD'): string {
-  if (!participant) return fallback;
-  return participant.team ? `${participant.name} · ${participant.team}` : participant.name;
-}
-
 export function nameOf(state: TournamentState, id: string | null, fallback = 'TBD'): string {
   if (!id) return fallback;
   const participant = state.participants[id];
@@ -203,10 +206,6 @@ export function clock(timer: TimerState, now: number): string {
   const minutes = Math.floor(total / 60);
   const seconds = total % 60;
   return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
-}
-
-export function isTimeUp(timer: TimerState, now: number): boolean {
-  return timer.mode === 'down' && timerMs(timer, now) <= 0;
 }
 
 export function fieldName(state: TournamentState, fieldId: FieldId | null): string {
@@ -454,7 +453,7 @@ function blockOwner(fields: FieldId[], opening: number, entries: Set<number>): F
 
 /** Ids of all playing fields in canonical numeric order. */
 export function fieldIds(state: TournamentState): FieldId[] {
-  return Object.keys(state.fields).sort((a, b) => Number(a) - Number(b));
+  return Object.keys(state.fields).sort(compareFieldIds);
 }
 
 /** The first match currently sitting on any field (canonical field order). */
@@ -601,13 +600,6 @@ export function pinnedFieldOfGroup(state: TournamentState, groupId: string | nul
   const fieldId = state.radball?.groups[groupId]?.fieldId;
   if (!fieldId || !state.fields[fieldId]) return null;
   return fieldId;
-}
-
-/** Suggested winner from the current score, or null when level. */
-export function impliedWinner(match: Match): 'A' | 'B' | null {
-  if (match.scoreA > match.scoreB) return 'A';
-  if (match.scoreB > match.scoreA) return 'B';
-  return null;
 }
 
 export function matchTitle(state: TournamentState, match: Match): string {

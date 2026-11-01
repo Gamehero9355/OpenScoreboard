@@ -40,7 +40,7 @@
  * module keeps the ten-team array as a named specialisation for the preset that
  * ships with it.
  */
-import type { RadballDependency, RadballFinalKey, RadballMatchType } from './types';
+import type { RadballDependency, RadballFinalKey, RadballMatchType, TournamentState } from './types';
 import { ordinal } from './matchUtils';
 
 /** One dependency endpoint: a group position, or a semifinal's winner/loser. */
@@ -70,15 +70,6 @@ export function placementKey(better: number, worse: number): RadballFinalKey {
   return `PLACEMENT_${better}_${worse}`;
 }
 
-/** The placement match types, ascending: `PLACEMENT_5_6`, `PLACEMENT_7_8`, ... */
-export function placementMatchTypes(groupSize: number): RadballMatchType[] {
-  const out: RadballMatchType[] = [];
-  for (let rank = 3; rank <= groupSize; rank += 1) {
-    out.push(placementMatchType(rank));
-  }
-  return out;
-}
-
 function placementMatchType(rank: number): RadballMatchType {
   return placementKey(2 * rank - 1, 2 * rank) as RadballMatchType;
 }
@@ -103,6 +94,15 @@ export function placementKeys(groupSize: number): RadballFinalKey[] {
   }
   return out;
 }
+
+/**
+ * Every final-phase key the generalised shape can produce, up to groups of 16.
+ *
+ * A payload validator does not know the competition's group size yet (the roster
+ * arrives in the same command), so it accepts this superset; the engine then
+ * normalises against the real group size and drops whatever does not apply.
+ */
+export const RADBALL_FINAL_KEY_UNIVERSE: readonly RadballFinalKey[] = radballFinalKeys(16);
 
 /**
  * The final phase for two groups of `groupSize`, in the recommended order.
@@ -189,3 +189,38 @@ export function radball10FinalStructure(groupSize: number): Radball10StructureEn
  */
 export const RADBALL10_FINAL_STRUCTURE: Radball10StructureEntry[] =
   radball10FinalStructure(RADBALL_WORLD_CUP_GROUP_SIZE);
+
+/* ------------------------------------------------------------------ */
+/* Ids the engine stores and the view looks up                          */
+/* ------------------------------------------------------------------ */
+
+/** Group ids are derived from the tournament so a reload finds them again. */
+export function radball10GroupId(tournamentId: string, index: number): string {
+  return `${tournamentId}:rgroup:10:${index}`;
+}
+
+/**
+ * The match id a structure key becomes on the board. One spelling, in shared/,
+ * because the id is *stored* server-side and looked up client-side: a second
+ * spelling would not crash anything -- the view would just quietly render
+ * matches that do not exist.
+ */
+export function radball10FinalMatchId(tournamentId: string, key: RadballFinalKey): string {
+  return `${tournamentId}:rf10:${key.toLowerCase()}`;
+}
+
+/** Teams per group, read off the competition's own first group. */
+export function radball10GroupSizeOf(state: TournamentState): number {
+  const competition = state.radball;
+  const first = competition?.groupOrder[0];
+  const group = first ? competition?.groups[first] : null;
+  return group?.teamIds.length ?? RADBALL_WORLD_CUP_GROUP_SIZE;
+}
+
+/** The group id a symbolic reference (`GROUP_A`/`GROUP_B`) points at. */
+export function radball10GroupIdOf(state: TournamentState, key: 'GROUP_A' | 'GROUP_B'): string | null {
+  const competition = state.radball;
+  if (!competition) return null;
+  const index = key === 'GROUP_A' ? 0 : 1;
+  return competition.groupOrder[index] ?? radball10GroupId(state.tournament?.id ?? '', index);
+}

@@ -15,6 +15,7 @@
  * refused, while the cheap anonymous GETs stop being a denial-of-service.
  */
 import type { NextFunction, Request, Response } from 'express';
+import { normaliseRemoteAddress } from '../util/remote';
 
 export interface BucketOptions {
   /** Requests allowed in a burst before the client starts waiting. */
@@ -156,15 +157,12 @@ export function limitClassFor(path: string): string {
 }
 
 /**
- * Fold IPv4-mapped IPv6 and any zone suffix into one stable key, so one phone
- * cannot get a fresh allowance by reconnecting from a differently-spelled
- * address. Same rule as the PIN lockout in `hub.ts`.
+ * One stable key per device: a phone must not get a fresh allowance by
+ * reconnecting from a differently-spelled address. Same normalisation as the
+ * PIN lockout and the WS session bookkeeping (`normaliseRemoteAddress`).
  */
 export function rateLimitKey(request: Request): string {
-  const address = request.socket.remoteAddress ?? 'unknown';
-  const bare = address.startsWith('::ffff:') ? address.slice(7) : address;
-  const zone = bare.indexOf('%');
-  return zone === -1 ? bare : bare.slice(0, zone);
+  return normaliseRemoteAddress(request.socket.remoteAddress ?? null);
 }
 
 export function rateLimitMiddleware(

@@ -10,19 +10,18 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import type { PublicState, JoinLink, SystemStatus } from '../../shared/types';
-import { PROTOCOL_VERSION } from '../../shared/types';
 import { backupFilename, eventsCsv, matchesCsv, participantsCsv, resultsCsv, tournamentJson } from '../../shared/exports';
 import { isLoopback, type AccessControl, type SessionScope } from '../auth/access';
 import type { TournamentStore } from '../store/store';
+import { allowedHostsFor } from '../net/interfaces';
 import { recentLogs } from '../util/log';
 import { createHttpLimiters, rateLimitMiddleware } from './ratelimit';
 import { qrPngDataUrl, qrSvg } from '../net/qr';
-import { adminLinks, allLinks, publicLinks, type LinkContext } from '../net/links';
+import { adminLinks, type LinkContext } from '../net/links';
 import { listLogos, readLogo, type LogoFolder } from '../net/logos';
 import type { WsHub } from '../network/hub';
+import { buildPublicState } from '../network/publicState';
 import { APP_VERSION } from '../store/store';
-
-const CLIENT_EVENT_LIMIT = 60;
 
 export interface HttpOptions {
   store: TournamentStore;
@@ -42,8 +41,6 @@ export interface HttpOptions {
 
 export interface HttpHandle {
   app: Express;
-  /** Resolve the scope for any request; reused by the WebSocket upgrade too. */
-  scopeFor: (request: Request) => SessionScope;
 }
 
 export function createHttpServer(options: HttpOptions): HttpHandle {
@@ -58,49 +55,58 @@ export function createHttpServer(options: HttpOptions): HttpHandle {
   // oversized body never gets that far.
   const limiters = createHttpLimiters();
   app.use(rateLimitMiddleware(limiters.check));
-  app.use(express.json({ limit: '12mb' }));
+  // The one route that legitimately carries a big document is the backup
+  // restore; its parser is mounted first and marks the request as read, so the
+  // tighter default below skips it. Everything else is JSON commands and small
+  // forms -- a 256 KB ceiling is far above anything legitimate (WS commands are
+  // capped the same) and stops a LAN peer from feeding megabyte bodies to the
+  // one event loop that also scores the hall.
+  app.use('/api/restore', express.json({ limit: '12mb' }));
+  app.use(express.json({ limit: '256kb' }));
 
   /**
    * Cross-site request defence.
    *
    * Loopback requests are granted admin without a token, which is the whole
    * point on the host PC -- but it also means any page open in a browser on the
-   * host PC could reach a mutating endpoint with a plain HTML form, because a
-   * form post is a "simple" request that needs no preflight. Three independent
-   * checks close that: browsers label cross-site fetches, they send an Origin
-   * (or Referer) that has to match a hostname we actually answer on, and a form
-   * cannot set `Content-Type: application/json` without a preflight.
+   * host PC could reach an endpoint with a plain HTML form, because a form post
+   * is a "simple" request that needs no preflight. Worse, a DNS-rebound page
+   * (attacker.example resolving to 127.0.0.1) is *same-origin* for the browser,
+   * so it can also read -- admin token, backups, exports included. Three
+   * independent checks close both routes:
    *
-   * The hostname list is derived from `getNetwork()`, so it cannot go stale: it
-   * holds exactly the addresses the join links and the QR codes advertise. It is
-   * rebuilt per request rather than cached because a machine that is still
-   * enumerating its interfaces gets its address a second after startup, and a
-   * phone that was handed that address must not be refused.
+   * 1. browsers label cross-site fetches (`Sec-Fetch-Site`);
+   * 2. they send an Origin (or Referer) that has to match a hostname we
+   *    actually answer on, anchored on the `Host` the request reached;
+   * 3. a form cannot set `Content-Type: application/json` without a preflight.
+   *
+   * The anchor (1 + 2) guards **every** `/api` method, not only the mutating
+   * ones: a rebound GET reads admin data just as a rebound POST would mutate
+   * it, and `GET /api/links` answers with every control token. Check 3 only
+   * makes sense for a body, so it stays an unsafe-method check.
+   *
+   * The hostname list comes from `allowedHostsFor(getNetwork())`, so it cannot
+   * go stale: it holds exactly the addresses the join links and the QR codes
+   * advertise.
    *
    * Deliberately permissive when *neither* Origin nor Referer is present: those
    * requests do not come from a browser page, so the tests and any scripted
    * administration keep working.
    */
-  const allowedHosts = (): Set<string> => {
-    const network = options.getNetwork();
-    const hosts = new Set<string>(['localhost', '127.0.0.1', '0.0.0.0', '[::1]', '::1', '::']);
-    if (network.mdnsName) hosts.add(network.mdnsName.toLowerCase());
-    if (network.hostname) hosts.add(network.hostname.toLowerCase());
-    if (network.primaryIp) hosts.add(network.primaryIp);
-    for (const candidate of network.allIps) hosts.add(candidate.address);
-    return hosts;
-  };
+  const allowedHosts = (): Set<string> => allowedHostsFor(options.getNetwork());
 
   app.use((request: Request, response: Response, next: NextFunction) => {
-    if (!isUnsafeMethod(request.method)) {
-      next();
-      return;
-    }
     if (!request.path.startsWith('/api/')) {
       next();
       return;
     }
     if (crossSite(request, allowedHosts(), options.port())) {
+      response
+        .status(403)
+        .json({ ok: false, code: 'FORBIDDEN', error: 'Cross-site requests are not accepted here.' });
+      return;
+    }
+    if (isUnsafeMethod(request.method) && !jsonBody(request)) {
       response
         .status(403)
         .json({ ok: false, code: 'FORBIDDEN', error: 'Cross-site requests are not accepted here.' });
@@ -134,17 +140,13 @@ export function createHttpServer(options: HttpOptions): HttpHandle {
     next();
   };
 
-  const publicState = (scope: SessionScope): PublicState => {
-    const events = store.state.events.slice(-CLIENT_EVENT_LIMIT);
-    return {
-      protocol: PROTOCOL_VERSION,
-      state: { ...store.state, events },
+  const publicState = (scope: SessionScope): PublicState =>
+    buildPublicState({
+      state: store.state,
       network: options.getNetwork(),
-      links: scope.role === 'admin' ? allLinks(options.linkContext()) : publicLinks(options.linkContext()),
-      role: scope.role,
-      tokenScope: scope.fieldId,
-    };
-  };
+      scope,
+      linkContext: options.linkContext,
+    });
 
   /* ---------------- health & state ---------------- */
 
@@ -170,8 +172,7 @@ export function createHttpServer(options: HttpOptions): HttpHandle {
 
   app.get('/api/system', requireAdmin, (_request, response) => {
     const status: SystemStatus = store.systemStatus();
-    status.clients = hub.clientStats().total;
-    status.clientsByTopic = hub.clientStats().byTopic;
+    // The hub owns the wire count; the store's own number counts saves.
     status.messageCount = hub.messageCount;
     response.json(status);
   });
@@ -382,13 +383,18 @@ export function createHttpServer(options: HttpOptions): HttpHandle {
   });
 
   // Last-resort error handler: never leak a stack trace to a browser on the LAN.
-  app.use((error: Error, _request: Request, response: Response, _next: NextFunction) => {
+  app.use((error: Error, _request: Request, response: Response, next: NextFunction) => {
     options.log(`http error: ${error.message}`);
-    if (response.headersSent) return;
+    if (response.headersSent) {
+      // Nothing is left to send, but the socket must not hang either: handing
+      // the error on lets Express close it, without leaking this file's body.
+      next(error);
+      return;
+    }
     response.status(500).json({ ok: false, code: 'INTERNAL', error: 'The server could not handle that request.' });
   });
 
-  return { app, scopeFor };
+  return { app };
 }
 
 function sendCsv(response: Response, content: string, filename: string): void {
@@ -452,6 +458,13 @@ function hostParts(value: string): { host: string; port: string } {
  * be spoofed that way, and costs nothing: the list is the set of addresses we
  * hand out in the join links in the first place.
  */
+/**
+ * The Host/Origin/Referer anchor of the cross-site defence: true when a
+ * browser-sent header names a site this server does not answer for. Method
+ * independent -- reading admin data from a rebound page is as bad as mutating
+ * through one. Deliberately permissive when neither Origin nor Referer is
+ * present, because such a request cannot have come from a browser page.
+ */
 function crossSite(request: Request, allowedHosts: Set<string>, port: number): boolean {
   const site = stringHeader(request.headers['sec-fetch-site']);
   if (site && site !== 'same-origin' && site !== 'none') return true;
@@ -487,10 +500,18 @@ function crossSite(request: Request, allowedHosts: Set<string>, port: number): b
     }
   }
 
-  // A form can post without either header on older browsers, but it still
-  // cannot claim a JSON content type without triggering a preflight.
+  return false;
+}
+
+/**
+ * The form half of the defence, and the only part that is method-specific: a
+ * form can post without either header on older browsers, but it still cannot
+ * claim a JSON content type without triggering a preflight. A GET carries no
+ * body, so this never applies to one.
+ */
+function jsonBody(request: Request): boolean {
   const contentType = stringHeader(request.headers['content-type']) ?? '';
-  return !contentType.toLowerCase().includes('application/json');
+  return contentType.toLowerCase().includes('application/json');
 }
 
 /**

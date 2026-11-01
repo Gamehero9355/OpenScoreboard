@@ -6,7 +6,6 @@
 import { statSync } from 'node:fs';
 import type { DatabaseSync } from 'node:sqlite';
 import {
-  SCHEMA_VERSION,
   type PersistedSnapshot,
   type StorageAdapter,
   type StorageStats,
@@ -231,5 +230,3 @@ export async function createSqliteAdapter(filePath: string): Promise<StorageAdap
 
   return adapter;
 }
-
-export { SCHEMA_VERSION };

@@ -18,7 +18,7 @@
  *    a `default-src 'none'` policy: an SVG loaded through `<img>` cannot run
  *    script, and one opened directly cannot either.
  */
-import { readdir, readFile, stat } from 'node:fs/promises';
+import { lstat, readdir, readFile, stat } from 'node:fs/promises';
 import { isAbsolute, join, normalize, resolve, sep } from 'node:path';
 
 /** Extensions we are willing to render as a crest. */
@@ -116,12 +116,17 @@ export interface LogoBytes {
 /**
  * Read one crest. Returns null for anything unlisted, missing, or too big --
  * a broken image is better than a failed page render on the projector.
+ *
+ * `lstat`, not `stat`: the listing refuses symlinks, so a link is never
+ * listed, and reading must refuse it too -- otherwise a symlink dropped into
+ * the folder would still be served (`stat` follows links), contradicting the
+ * listing rule the module's safety argument is built on.
  */
 export async function readLogo(folder: LogoFolder, requested: string): Promise<LogoBytes | null> {
   const path = resolveLogoPath(folder, requested);
   if (!path) return null;
   try {
-    const info = await stat(path);
+    const info = await lstat(path);
     if (!info.isFile() || info.size > MAX_LOGO_BYTES) return null;
     const body = await readFile(path);
     const contentType = CONTENT_TYPES[extensionOf(requested)];

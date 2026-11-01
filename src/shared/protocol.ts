@@ -66,7 +66,7 @@ export function asFieldId(value: unknown): FieldId | null {
   return isFieldId(value) ? value : null;
 }
 
-export function asHexColor(value: unknown): string | null {
+function asHexColor(value: unknown): string | null {
   const str = asString(value, 32);
   if (!str) return null;
   return /^#[0-9a-fA-F]{3,8}$/.test(str) ? str : null;
@@ -138,27 +138,11 @@ export function parseClientMessage(raw: string, maxBytes: number): ValidationRes
   return invalid(`Unknown message type: ${String(t)}`);
 }
 
-export function helloMessage(
-  token?: string | null,
-  topic?: string,
-  clientLabel?: string,
-  readOnly?: boolean,
-): string {
-  return JSON.stringify({
-    t: 'hello',
-    protocol: PROTOCOL_VERSION,
-    token: token ?? null,
-    ...(topic ? { topic } : {}),
-    ...(clientLabel ? { clientLabel } : {}),
-    ...(readOnly ? { readOnly } : {}),
-  });
-}
-
 /* ------------------------------------------------------------------ */
 /* Settings validation (used by the settings API + engine)            */
 /* ------------------------------------------------------------------ */
 
-export interface SettingsPatch {
+interface SettingsPatch {
   [key: string]: unknown;
 }
 

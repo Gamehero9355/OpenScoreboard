@@ -201,6 +201,31 @@ describe('operator pin', () => {
     await Promise.all([withoutPin.close(), wrongPin.close(), rightPin.close(), pinSession.close()]);
   }, 20000);
 
+  it('keeps the old PIN when the save that carried a new one is refused', async () => {
+    const token = await operatorToken('field-2');
+    const host = await open(await hostToken());
+    const set = await host.command('settings.update', { patch: { operatorPin: '2468' } });
+    expect(set.ok).toBe(true);
+
+    // Both changes travel in one patch and the patch is refused: field 2
+    // still has a match on it, so shrinking to one field is refused. The PIN
+    // is one half of the same save to the operator -- it must not change
+    // because the other half failed.
+    const refused = await host.command('settings.update', {
+      patch: { operatorPin: '9999', fieldNames: ['Only'] },
+    });
+    expect(refused.ok).toBe(false);
+
+    const oldPin = await open(token, '2468');
+    expect(oldPin.role()).toBe('operator');
+    const newPin = await open(token, '9999');
+    expect(newPin.role()).toBe('spectator');
+
+    const removed = await host.command('settings.update', { patch: { operatorPin: null } });
+    expect(removed.ok).toBe(true);
+    await Promise.all([host.close(), oldPin.close(), newPin.close()]);
+  }, 20000);
+
   /**
    * The lockout is only a defence if repeating it gets slower. An earlier
    * version derived the backoff exponent from the attempt counter it had just

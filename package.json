@@ -9,12 +9,6 @@
   "engines": {
     "node": ">=22.12"
   },
-  "browserslist": [
-    "chrome >= 100",
-    "edge >= 100",
-    "firefox >= 100",
-    "safari >= 15"
-  ],
   "scripts": {
     "dev": "concurrently -k -n server,client -c blue,green \"npm:dev:server\" \"npm:dev:client\"",
     "dev:server": "tsx watch src/backend/index.ts",

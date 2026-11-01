@@ -119,6 +119,7 @@ export function QrGallery({ links, max }: { links: JoinLink[]; max?: number }) {
 }
 
 export function PrintLinkRow({ links }: { links: JoinLink[] }) {
+  const { t } = useI18n();
   return (
     <div className="btn-row">
       {links.map((link) => (
@@ -127,7 +128,7 @@ export function PrintLinkRow({ links }: { links: JoinLink[] }) {
           size="sm"
           onClick={() => window.open(link.url, '_blank', 'noopener')}
         >
-          Open {link.label}
+          {t('qr.open', { label: link.label })}
         </Button>
       ))}
     </div>

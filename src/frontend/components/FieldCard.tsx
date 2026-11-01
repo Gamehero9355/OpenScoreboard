@@ -8,13 +8,13 @@
  */
 import { useState } from 'react';
 import type { FieldId, JoinLink, Match, TournamentState } from '../../shared/types';
-import { fieldDisplayName, homeFieldOf, nameOf, isRealMatch, waitingReason } from '../../shared/matchUtils';
+import { fieldDisplayName, homeFieldOf, nameOf, openMatches, waitingReason } from '../../shared/matchUtils';
 import { asTranslate, useI18n } from '../lib/useI18n';
 import { live } from '../lib/live';
-import { cx, formatTime, keyOf } from '../lib/util';
-import { Badge, Button, CopyableUrl, Empty, MatchStateBadge } from './primitives';
+import { formatTime, keyOf } from '../lib/util';
+import { Badge, Button, CopyableUrl } from './primitives';
 import { QrCode } from './QrPanel';
-import { FieldTitleBar, MatchClock, ScoreBlock } from './scoreboard';
+import { FieldTitleBar, ScoreBlock } from './scoreboard';
 import { IconLock, IconQr, IconRedo, IconSwap, IconUndo } from './icons';
 
 export interface FieldCardProps {
@@ -426,36 +426,13 @@ function LiveMatch({
  * field's queue.
  */
 function suggestNext(state: TournamentState, fieldId: FieldId): Match | null {
-  const rank = new Map(state.matchOrder.map((id, index) => [id, index]));
-  const ready = Object.values(state.matches).filter(
+  // `openMatches` is the ordering every queue panel shows (bracket rank, then
+  // round, then position) -- suggesting by rank alone would disagree with the
+  // list right above it whenever round or position decides the tie.
+  const ready = openMatches(state).filter(
     (match) => match.state === 'READY' && !match.fieldId && match.participantAId && match.participantBId,
   );
-  ready.sort((a, b) => (rank.get(a.id) ?? 9999) - (rank.get(b.id) ?? 9999));
   const own = ready.find((match) => homeFieldOf(state, match) === fieldId);
   if (own) return own;
   return ready.find((match) => homeFieldOf(state, match) === null) ?? null;
-}
-
-/** Compact "what is on the fields" summary used by the sidebar. */
-export function FieldSummary({ state, fieldId }: { state: TournamentState; fieldId: FieldId }) {
-  const { t } = useI18n();
-  const field = state.fields[fieldId];
-  const match = field.matchId ? state.matches[field.matchId] ?? null : null;
-  if (!match) {
-    return <Empty>{`${fieldDisplayName(field.name, fieldId, asTranslate(t))} ${t('field.free')}`}</Empty>;
-  }
-  return (
-    <div className="compact-list__row">
-      <span className="tiny faint nowrap">{fieldDisplayName(field.name, fieldId, asTranslate(t))}</span>
-      <span className="grow nowrap">
-        {nameOf(state, match.participantAId)} <span className="faint">vs</span>{' '}
-        {nameOf(state, match.participantBId)}
-      </span>
-      <span className={cx('tnum', 'small')}>
-        <strong>{match.scoreA}</strong> : <strong>{match.scoreB}</strong>
-      </span>
-      {match.state === 'FINISHED' ? <MatchStateBadge state={match.state} /> : <MatchClock match={match} />}
-      {isRealMatch(match) ? null : <span className="tiny faint">{t('fc.noScore')}</span>}
-    </div>
-  );
 }

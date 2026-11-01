@@ -534,6 +534,17 @@ export function ManualScheduleDialog({ match, onClose }: { match: Match | null; 
         return;
       }
     }
+    if (fieldChanged && !field && match.fieldId) {
+      // "Any field" while the fixture sits pinned: the pin has to go, or the
+      // dialog would close as if it had worked and the fixture stayed where
+      // it was.
+      const released = await live.command('match.unassign', { fieldId: match.fieldId });
+      if (!released.ok) {
+        setBusy(false);
+        setError(released.error ?? t('err.generic'));
+        return;
+      }
+    }
     if (roundChanged) {
       const renamed = await live.command('match.setRoundName', {
         matchId: match.id,
@@ -651,32 +662,6 @@ export function ManualScheduleDialog({ match, onClose }: { match: Match | null; 
         )}
       </div>
     </Modal>
-  );
-}
-
-export function ResetMatchDialog({ match, onClose }: { match: Match; onClose: () => void }) {
-  const [busy, setBusy] = useState(false);
-  const { t } = useI18n();
-  return (
-    <ConfirmDialog
-      title={`${t('action.reset')} — ${t('dialog.confirm')}`}
-      confirmLabel={t('action.reset')}
-      tone="danger"
-      busy={busy}
-      onCancel={onClose}
-      onConfirm={async () => {
-        setBusy(true);
-        const result = await live.command('match.reset', { matchId: match.id });
-        setBusy(false);
-        if (result.ok) onClose();
-      }}
-      body={
-        <div className="stack g2">
-          <p>{t('dialog.resetBody')}</p>
-          <p className="hint">{t('dialog.resetHint')}</p>
-        </div>
-      }
-    />
   );
 }
 

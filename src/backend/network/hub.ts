@@ -16,6 +16,8 @@ import { WebSocket, WebSocketServer } from 'ws';
 import { PROTOCOL_VERSION, parseClientMessage } from '../../shared/protocol';
 import type { Delta, NetworkInfo, PublicState, ServerMessage } from '../../shared/types';
 import { isLoopback, type AccessControl, type SessionScope } from '../auth/access';
+import { allowedHostsFor } from '../net/interfaces';
+import { normaliseRemoteAddress } from '../util/remote';
 import type { TournamentStore } from '../store/store';
 import { type Mutation } from '../tournament/state';
 import { actorLabel, dispatchCommand, type DispatchDeps, type DispatchOutcome } from './dispatch';
@@ -23,6 +25,8 @@ import { claimField } from '../tournament/matchops';
 
 export const MAX_CLIENTS = 200;
 const MAX_MESSAGE_BYTES = 256 * 1024;
+/** Undrained bytes a client socket may hold before it is treated as wedged. */
+const MAX_BUFFERED_BYTES = 1024 * 1024;
 const HELLO_TIMEOUT_MS = 15_000;
 const HEARTBEAT_MS = 30_000;
 const TIMER_ANCHOR_MS = 15_000;
@@ -121,6 +125,17 @@ export class WsHub {
         socket.destroy();
         return;
       }
+      // A browser always announces the page that opened the socket. An origin
+      // that does not name a host this server answers on is a cross-site
+      // websocket hijack -- or a DNS-rebound page, which would otherwise be
+      // greeted as admin the moment it reached the loopback interface. The
+      // HTTP layer applies the same rule to every /api method; non-browser
+      // clients (scripts, tests) send no Origin at all and keep working.
+      if (crossSiteUpgrade(request, this.options.network)) {
+        socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
+        socket.destroy();
+        return;
+      }
       if (this.clients.size >= MAX_CLIENTS) {
         socket.write('HTTP/1.1 503 Service Unavailable\r\n\r\n');
         socket.destroy();
@@ -193,7 +208,7 @@ export class WsHub {
       lastRefill: Date.now(),
       seen: new Map(),
       seenOrder: [],
-      remote: normaliseRemote(remote),
+      remote: normaliseRemoteAddress(remote),
       pendingRequestId: null,
     };
     this.clients.set(id, session);
@@ -316,6 +331,15 @@ export class WsHub {
 
   private send(session: ClientSession, message: ServerMessage): void {
     if (session.socket.readyState !== WebSocket.OPEN) return;
+    // A client whose TCP window has stalled answers pings at the OS level, so
+    // the heartbeat reaper never sees it die -- but its send buffer keeps
+    // growing. 1 MB of small deltas is already far past what a phone drains
+    // in seconds: past that the socket is wedged for good, so it is dropped
+    // and the client's own reconnect + resync does the repair.
+    if (session.socket.bufferedAmount > MAX_BUFFERED_BYTES) {
+      session.socket.terminate();
+      return;
+    }
     try {
       session.socket.send(JSON.stringify(message));
       this.messages += 1;
@@ -458,16 +482,10 @@ export class WsHub {
         });
         return;
       }
-      if (!this.consumeToken(session)) {
-        this.send(session, {
-          t: 'ack',
-          requestId: message.requestId,
-          ok: false,
-          code: 'TOO_MANY_REQUESTS',
-          error: 'Too many actions in a row. Slow down for a second.',
-        });
-        return;
-      }
+      // The de-duplication lookup comes first: a retried `requestId` is a
+      // double tap on a slow phone, and it must get its cached answer without
+      // also being charged a rate token -- a burst of score taps on a flaky
+      // connection would otherwise push the retry over the limit.
       const cached = session.seen.get(message.requestId);
       if (cached) {
         this.send(session, {
@@ -476,6 +494,16 @@ export class WsHub {
           ok: cached.ok,
           ...(cached.error ? { error: cached.error } : {}),
           ...(cached.code ? { code: cached.code } : {}),
+        });
+        return;
+      }
+      if (!this.consumeToken(session)) {
+        this.send(session, {
+          t: 'ack',
+          requestId: message.requestId,
+          ok: false,
+          code: 'TOO_MANY_REQUESTS',
+          error: 'Too many actions in a row. Slow down for a second.',
         });
         return;
       }
@@ -680,31 +708,68 @@ export class WsHub {
     return this.messages;
   }
 
-  shutdown(): void {
+  /**
+   * Close every client socket and wait (briefly) for the `close` events to run.
+   *
+   * A socket's close handler releases its field through `store.apply`, which
+   * persists -- so shutdown must let those handlers run *before* the caller
+   * flushes and closes the storage adapter, or the last field releases land in
+   * a closed database. The per-socket cap keeps a wedged client from delaying
+   * shutdown by more than a fraction of a second.
+   */
+  async shutdown(): Promise<void> {
     this.stopTimers();
+    const closing: Promise<void>[] = [];
     for (const client of this.clients.values()) {
-      try {
-        client.socket.close(1001, 'server shutting down');
-      } catch {
-        /* ignore */
-      }
+      closing.push(
+        new Promise<void>((resolve) => {
+          const cap = setTimeout(resolve, 250);
+          if (typeof cap.unref === 'function') cap.unref();
+          client.socket.once('close', () => {
+            clearTimeout(cap);
+            resolve();
+          });
+          try {
+            client.socket.close(1001, 'server shutting down');
+          } catch {
+            clearTimeout(cap);
+            resolve();
+          }
+        }),
+      );
     }
     this.clients.clear();
     this.pinFailures.clear();
     this.wss?.close();
+    await Promise.all(closing);
   }
 }
 
 /**
- * Fold IPv4-mapped IPv6 and any zone suffix into one stable string, so a single
- * phone cannot get a fresh PIN allowance by reconnecting from a different-looking
- * address form.
+ * The WebSocket half of the cross-site defence. A browser cannot open a socket
+ * without an `Origin` header naming the page that asked, so an origin that
+ * names a host this server does not answer for is refused before a session
+ * exists. Requests without an Origin are not from a browser (scripts, tests)
+ * and are allowed through, exactly like the HTTP routes.
  */
-function normaliseRemote(address: string | null): string {
-  if (!address) return 'unknown';
-  const bare = address.startsWith('::ffff:') ? address.slice(7) : address;
-  const zone = bare.indexOf('%');
-  return zone === -1 ? bare : bare.slice(0, zone);
+function crossSiteUpgrade(request: IncomingMessage, network: () => NetworkInfo): boolean {
+  const origin = request.headers.origin;
+  if (typeof origin !== 'string' || origin === '') return false;
+  const hostHeader = request.headers.host;
+  if (typeof hostHeader !== 'string' || hostHeader === '') return true;
+  const info = network();
+  let url: URL;
+  try {
+    url = new URL(origin);
+  } catch {
+    return true;
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return true;
+  // An absent port in an Origin means the scheme's default, which is not us
+  // unless the server really is listening there.
+  const originPort = url.port === '' ? (url.protocol === 'https:' ? 443 : 80) : Number(url.port);
+  if (originPort !== info.port) return true;
+  return !allowedHostsFor(info).has(url.hostname.toLowerCase());
 }
 
 /** Best-effort recovery of the request id from a frame that failed validation. */

@@ -93,7 +93,6 @@ export interface DispatchOutcome {
   code?: string;
   error?: string;
   message?: string;
-  mutated?: boolean;
 }
 
 export interface ClientIdentity {
@@ -202,11 +201,9 @@ export async function dispatchCommand(
 
   const { store } = deps;
   const state = store.state;
-  let mutated = false;
   const ctx = store.createContext(identity.actor, scope.role, fieldScopeOf(scope));
   const execute = (operation: (s: TournamentState, c: Ctx, m: Mutation) => void): void => {
     store.apply(operation, ctx);
-    mutated = true;
   };
 
   try {
@@ -471,6 +468,11 @@ export async function dispatchCommand(
               seed: (payload.seed as number | null) ?? null,
               checkedIn: bool(payload, 'checkedIn', true),
               fieldId: (payload.fieldId as string | null) ?? null,
+              // The validator parsed both of these; dropping them here would
+              // make every Radball add fail its two-players rule and lose the
+              // crest on every other format.
+              players: (payload.players as [string, string] | null) ?? null,
+              logo: (payload.logo as string | null) ?? null,
             },
             c,
             m,
@@ -545,7 +547,6 @@ export async function dispatchCommand(
         if (outcome.result && outcome.result.skipped.length > 0) {
           return {
             ok: true,
-            mutated: true,
             message: `Imported ${outcome.result.added} teams, skipped ${outcome.result.skipped.length}.`,
           };
         }
@@ -797,7 +798,6 @@ export async function dispatchCommand(
         const patch = { ...(validated.value as Record<string, unknown>) };
         const pin = patch.operatorPin as string | null | undefined;
         if (pin !== undefined) {
-          await deps.access.setPin(pin);
           patch.operatorPinSet = pin !== null && pin !== '';
         }
         delete patch.operatorPin;
@@ -824,6 +824,10 @@ export async function dispatchCommand(
           m.settings = true;
           m.urgency = 'immediate';
         });
+        // The PIN write lands only after the apply succeeded: if the engine
+        // refused the patch (e.g. FIELD_BUSY), the settings rolled back and
+        // the PIN must not have changed either.
+        if (pin !== undefined) await deps.access.setPin(pin);
         break;
       }
       /**
@@ -873,7 +877,7 @@ export async function dispatchCommand(
           throw new EngineError('INTERNAL', 'Backups are not available in this build.');
         }
         const file = await deps.createBackupFile('manual');
-        return { ok: true, mutated: false, message: `Backup written to ${file}` };
+        return { ok: true, message: `Backup written to ${file}` };
       }
       case 'system.demo': {
         if (!deps.startDemo) {
@@ -890,13 +894,13 @@ export async function dispatchCommand(
       }
       case 'device.identify':
       case 'client.ping': {
-        return { ok: true, mutated: false };
+        return { ok: true };
       }
       default: {
         return { ok: false, code: 'BAD_REQUEST', error: `Unhandled command: ${String(name)}` };
       }
     }
-    return { ok: true, mutated };
+    return { ok: true };
   } catch (error) {
     if (error instanceof EngineError) {
       return { ok: false, code: error.code, error: error.message };

@@ -19,8 +19,14 @@ import type {
   SlotSource,
   TournamentState,
 } from '../../shared/types';
-import { RADBALL_FINAL_KEYS } from '../../shared/types';
-import { radballFinalKeys } from '../../shared/radball10Structure';
+import {
+  radball10FinalMatchId,
+  radball10GroupIdOf,
+  radball10GroupSizeOf,
+  radballFinalKeys,
+  type Radball10SlotSpec,
+  type Radball10StructureEntry,
+} from '../../shared/radball10Structure';
 import { nameOf, ordinal as ordinalOf, isLiveMatchState, isOnField, waitingReason } from '../../shared/matchUtils';
 import { tr, type MessageKey } from './i18n';
 import { roundNameLabel, type Translate } from './radball';
@@ -111,20 +117,15 @@ export function groupSlots(state: TournamentState, t?: Translate): GroupSlot[] {
 /* Slots and dependencies                                              */
 /* ------------------------------------------------------------------ */
 
-/** A structural reference before its match exists: "Group A #3", "Loser SF2". */
-export type SlotRef =
-  | { source: 'GROUP_A'; rank: number }
-  | { source: 'GROUP_B'; rank: number }
-  | { source: 'SEMIFINAL'; number: 1 | 2; place: 'winner' | 'loser' };
+/**
+ * A structural reference before its match exists: "Group A #3", "Loser SF2".
+ * The shared structure's own slot type -- one copy, like everything else the
+ * engine and the view both read.
+ */
+export type SlotRef = Radball10SlotSpec;
 
-/** Minimal shape of a structure entry the view needs. */
-export type FinalPhaseSpec = {
-  key: RadballFinalKey;
-  roundName: string;
-  places: [number, number] | null;
-  slots: [SlotRef, SlotRef];
-  dependsOn: string;
-};
+/** The structure entries the tree draws. Same type the engine builds from. */
+export type FinalPhaseSpec = Radball10StructureEntry;
 
 /**
  * What one side of a match is, in words a hall would use.
@@ -330,9 +331,12 @@ export function groupFixtureDigest(state: TournamentState, groupId: string): Gro
 /* Final phase                                                         */
 /* ------------------------------------------------------------------ */
 
-/** Derived match id, so the view finds a match without importing engine helpers. */
+/**
+ * The match id for a structure key. Delegates to the shared builder -- the ids
+ * are stored server-side, so the view must not spell them on its own.
+ */
 export function finalMatchId(state: TournamentState, key: RadballFinalKey): string {
-  return `${state.tournament?.id ?? ''}:rf10:${key.toLowerCase()}`;
+  return radball10FinalMatchId(state.tournament?.id ?? '', key);
 }
 
 /**
@@ -344,9 +348,6 @@ export function finalMatchId(state: TournamentState, key: RadballFinalKey): stri
 export function recommendedOrder(state: TournamentState): RadballFinalKey[] {
   return radballFinalKeys(groupSizeOfState(state));
 }
-
-/** The ten-team World Cup's order. Kept for the preset and the tests. */
-export const RECOMMENDED_ORDER: RadballFinalKey[] = [...RADBALL_FINAL_KEYS];
 
 export interface FinalPhaseRow {
   key: RadballFinalKey;
@@ -411,10 +412,7 @@ function sideLabel(state: TournamentState, ref: SlotRef, t?: Translate): string 
 }
 
 function groupIdOfRef(state: TournamentState, source: 'GROUP_A' | 'GROUP_B'): string | null {
-  const competition = state.radball;
-  if (!competition) return null;
-  const index = source === 'GROUP_B' ? 1 : 0;
-  return competition.groupOrder[index] ?? null;
+  return radball10GroupIdOf(state, source);
 }
 
 /**
@@ -435,7 +433,10 @@ export function finalPhaseRows(
 
   return structure.map((entry) => {
     const match = state.matches[finalMatchId(state, entry.key)] ?? null;
-    const blockedBy = entry.dependsOn === 'semifinals-complete' && openSemis.length > 0 ? openSemis.join(' and ') : null;
+    const blockedBy =
+      entry.dependsOn === 'semifinals-complete' && openSemis.length > 0
+        ? openSemis.join(t?.('match.joinAnd') ?? ' and ')
+        : null;
     return {
       key: entry.key,
       match,
@@ -714,8 +715,5 @@ export function formatDocumentation(
 
 /** Teams per group, read off the competition's own first group. */
 export function groupSizeOfState(state: TournamentState): number {
-  const competition = state.radball;
-  const first = competition?.groupOrder[0];
-  const group = first ? competition?.groups[first] : null;
-  return group?.teamIds.length ?? 5;
+  return radball10GroupSizeOf(state);
 }

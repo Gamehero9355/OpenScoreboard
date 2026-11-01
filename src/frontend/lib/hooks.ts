@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { RefObject } from 'react';
 import type { Match, TimerState } from '../../shared/types';
 import { timerMs } from '../../shared/matchUtils';
@@ -217,38 +217,10 @@ export function useLocalStorage<T>(key: string, initial: T): [T, (value: T) => v
   return [value, set];
 }
 
-/** Interval that reschedules itself, used for the "suggest next match" poll. */
-export function useInterval(callback: () => void, delayMs: number | null): void {
-  const ref = useRef(callback);
-  ref.current = callback;
-  useEffect(() => {
-    if (delayMs === null) return;
-    const id = window.setInterval(() => ref.current(), delayMs);
-    return () => window.clearInterval(id);
-  }, [delayMs]);
-}
-
 export function useDocumentTitle(title: string): void {
   useEffect(() => {
     document.title = title;
   }, [title]);
-}
-
-export function useMediaQuery(query: string): boolean {
-  const [matches, setMatches] = useState(() => window.matchMedia(query).matches);
-  useEffect(() => {
-    const list = window.matchMedia(query);
-    const onChange = () => setMatches(list.matches);
-    onChange();
-    list.addEventListener('change', onChange);
-    return () => list.removeEventListener('change', onChange);
-  }, [query]);
-  return matches;
-}
-
-export function useStable<T>(factory: () => T, deps: unknown[]): T {
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  return useMemo(factory, deps);
 }
 
 /**

@@ -94,7 +94,6 @@ export const EVENT_TEXTS = {
   'event.matchDecidedShootout': '{round} decided after a 4-meter shootout - {winner} wins {a}:{b}.',
   'event.matchDraw': '{round} ended as a draw - nobody advances.',
   'event.timerUpdated': '{round} timer updated.',
-  'event.timerReset': '{round} timer reset.',
   'event.queueReordered': 'Match queue reordered.',
 
   /* --- scoring --- */
@@ -169,7 +168,7 @@ export const EVENT_TEXTS = {
 } as const satisfies Record<string, string>;
 
 /** Every sentence the engine can write. A typo here is a compile error. */
-export type EventTextKey = keyof typeof EVENT_TEXTS;
+type EventTextKey = keyof typeof EVENT_TEXTS;
 
 /**
  * A sentence as the engine pushes it: the key plus the values it needs.

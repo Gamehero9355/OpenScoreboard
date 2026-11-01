@@ -99,10 +99,6 @@ export function pickPrimaryIp(preferred: string | null = null): string | null {
   return candidates.find((c) => !c.isLinkLocal)?.address ?? null;
 }
 
-export function loopbackAddress(): string {
-  return '127.0.0.1';
-}
-
 export interface NetworkOptions {
   port: number;
   preferredHost: string | null;
@@ -134,6 +130,24 @@ export function buildNetworkInfo(options: NetworkOptions): NetworkInfo {
 
 export function isIpLiteral(value: string): boolean {
   return /^\d{1,3}(\.\d{1,3}){3}$/.test(value);
+}
+
+/**
+ * The hostnames this server answers on: exactly the addresses the join links
+ * and the QR codes advertise. Rebuilt per request rather than cached because a
+ * machine that is still enumerating its interfaces gets its address a second
+ * after startup, and a phone that was handed that address must not be refused.
+ *
+ * Shared by the HTTP cross-site check and the WebSocket upgrade check, so a
+ * hostname one of them accepts the other accepts too.
+ */
+export function allowedHostsFor(network: NetworkInfo): Set<string> {
+  const hosts = new Set<string>(['localhost', '127.0.0.1', '0.0.0.0', '[::1]', '::1', '::']);
+  if (network.mdnsName) hosts.add(network.mdnsName.toLowerCase());
+  if (network.hostname) hosts.add(network.hostname.toLowerCase());
+  if (network.primaryIp) hosts.add(network.primaryIp);
+  for (const candidate of network.allIps) hosts.add(candidate.address);
+  return hosts;
 }
 
 /**

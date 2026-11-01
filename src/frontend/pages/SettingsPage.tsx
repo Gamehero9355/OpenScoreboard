@@ -7,7 +7,7 @@
  * ring buffer -- so a problem during an event can be diagnosed on the spot
  * without a terminal.
  */
-import { useEffect, useId, useMemo, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import type { Settings, SystemStatus } from '../../shared/types';
 import { MAX_FIELDS } from '../../shared/types';
 import { live } from '../lib/live';
@@ -356,7 +356,7 @@ function GeneralTab({ settings, patch }: { settings: Settings; patch: Patch }) {
               <strong>{t('settings.completeLabel')}</strong>
               <span className="hint">{t('settings.completeHint')}</span>
             </span>
-            <Button onClick={() => void live.command('tournament.complete')}>{t('settings.completeAction')}</Button>
+            <Button onClick={() => void live.commandLoud('tournament.complete', {}, 'error')}>{t('settings.completeAction')}</Button>
           </div>
         </div>
       </Panel>
@@ -371,9 +371,17 @@ function GeneralTab({ settings, patch }: { settings: Settings; patch: Patch }) {
             setResetText('');
           }}
           onConfirm={() => {
-            void live.command('tournament.reset', { confirm: resetText });
-            setConfirmReset(false);
-            setResetText('');
+            // The ack is the only answer a refused reset gets, so it decides
+            // the dialog: close on success, stay open with the typed text on
+            // a mistyped confirmation instead of silently doing nothing.
+            void live.command('tournament.reset', { confirm: resetText }).then((result) => {
+              if (result.ok) {
+                setConfirmReset(false);
+                setResetText('');
+              } else {
+                live.pushToast('error', result.error ?? t('err.generic'));
+              }
+            });
           }}
           body={
             <div className="stack g3">
@@ -1082,7 +1090,7 @@ function BackupTab() {
           <Switch
             checked={settings?.autoBackupEnabled ?? false}
             onChange={(value) => {
-              void live.command('settings.update', { patch: { autoBackupEnabled: value } });
+              void live.commandLoud('settings.update', { patch: { autoBackupEnabled: value } }, 'error');
             }}
             label={t('settings.autoBackupLabel')}
             hint={t('settings.autoBackupHint')}
@@ -1153,7 +1161,7 @@ function TransferTab() {
   const [importText, setImportText] = useState('');
   const [mode, setMode] = useState<'append' | 'replace'>('append');
 
-  const client = useMemo(() => (state ? state : null), [state]);
+  const client = state ?? null;
 
   return (
     <div className="stack">

@@ -10,6 +10,7 @@ import { radballDecisionSec, radballMatchSec } from '../../shared/types';
 import { EngineError } from '../util/errors';
 import { MAX_MATCH_HISTORY } from './defaults';
 import { recalculateRadball } from './radball';
+import { finaliseTournament, resolveBracket } from './resolve';
 import {
   type Ctx,
   type Mutation,
@@ -201,11 +202,20 @@ export function correctScore(
   if (allowed) {
     // Correcting a finished match must not silently break the bracket.
     assertNoDownstreamProgress(state, match);
-    match.state = 'READY';
+    // Same field handling as `resetScores`: a match that is no longer on its
+    // field goes back to the queue. Keeping the stale `fieldId` would drop it
+    // out of every engine queue (they all require an empty field) while the
+    // UI still lists it there.
+    const stillOnField = isOnField(state, match);
+    if (!stillOnField) match.fieldId = null;
+    match.state = stillOnField ? 'ASSIGNED' : 'READY';
     match.winnerId = null;
     match.loserId = null;
     match.finishedAt = null;
-    if (state.tournament) state.tournament.championId = null;
+    if (state.tournament) {
+      state.tournament.championId = null;
+      mut.tournament = true;
+    }
   }
   applyScores(match, scoreA, scoreB);
   const action = record(
@@ -231,6 +241,14 @@ export function correctScore(
   // §30: a corrected result rolls back its consequences -- standings,
   // qualification, dependent decision matches -- and recalculates them.
   recalculateRadball(state, ctx, mut);
+  if (allowed) {
+    // The un-finished match has left its winner unset, so every downstream slot
+    // has to be re-derived from its feeder and the completion re-evaluated --
+    // the same pair `resetMatch` runs after `resetScores`. Without it, a
+    // corrected semifinal would leave the final holding the team that lost.
+    resolveBracket(state, ctx, mut);
+    finaliseTournament(state, ctx, mut);
+  }
   return action;
 }
 
@@ -296,8 +314,11 @@ export function resetScores(
   match.loserId = null;
   match.finishedAt = null;
   match.startedAt = null;
-  // A reset match is a fresh match: it has no half behind it yet.
+  // A reset match is a fresh match: it has no half behind it yet, and no
+  // decided shootout either -- `recordShootoutAttempt` refuses a decided one,
+  // and a level `finishMatch` would silently re-apply the stale winner.
   match.halftimeScore = null;
+  if (match.radball?.shootout) match.radball.shootout = null;
   resetTimer(match.timer, ctx.now);
   restoreConfiguredDuration(state, match);
   touchMatch(mut, match.id);

@@ -38,10 +38,17 @@ async function fetchIndex(): Promise<LogoIndex> {
         if (!response.ok) throw new Error('logo list unavailable');
         return (await response.json()) as LogoIndex;
       })
-      .catch(() => EMPTY)
       .then((index) => {
         inflight = null;
         return publish({ ...EMPTY, ...index });
+      })
+      .catch(() => {
+        // A failed fetch answers EMPTY for this caller but is deliberately
+        // not published into `cached`: the server answering slowly at startup
+        // must not cost the folder's crests for the whole session. The next
+        // subscriber retries.
+        inflight = null;
+        return EMPTY;
       });
   }
   return inflight;

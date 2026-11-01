@@ -86,11 +86,6 @@ export function rememberPin(pin: string | null): void {
   write({ ...stored, pin });
 }
 
-/** PIN currently remembered on this device, if any. */
-export function storedPin(): string | null {
-  return read()?.pin ?? null;
-}
-
 export function rememberScope(role: 'admin' | 'operator' | 'spectator', fieldId: string | null): void {
   const stored = read();
   if (!stored) return;

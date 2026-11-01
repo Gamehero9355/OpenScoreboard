@@ -9,7 +9,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Match, RadballMatchMeta, ShootoutState, TournamentState } from '../src/shared/types';
 import type { ParticipantInput } from '../src/shared/commands';
-import { createQuickTournament, createTestStore, adminCtx, playMatch, run, idOf, type TestStore } from './helpers';
+import { createQuickTournament, createTestStore, adminCtx, playMatch, run, idOf, nameOf, type TestStore } from './helpers';
 import { createTournament } from '../src/backend/tournament/engine';
 import {
   createDecisionMatch,
@@ -1137,5 +1137,95 @@ describe('helpers', () => {
     const store = await makeStore('rb-ids');
     await createRadball(store, { teams: 3 });
     expect(idOf(store.store, 'Team 1')).toBe(store.store.state.participantOrder[0]);
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Ranking matches for any qualifier count                             */
+/* ------------------------------------------------------------------ */
+
+describe('runQualification ranking matches', () => {
+  /**
+   * The round-name list was fixed at four entries, so a 3x3-qualifier event
+   * (or any format past 7th place) silently stopped generating fixtures:
+   * five teams were qualified for a final round that gave them nothing to
+   * play. The names are generated from the pair index now, so any count
+   * works -- the labels follow the odd place each pair decides.
+   */
+  it('gives every pair of qualifiers a ranking match, past the old four-pair cap', async () => {
+    const store = await makeStore('rb-rank-9th');
+    // Two groups of six, ten qualifiers in total: five pairs -- the last one
+    // decides 9th place.
+    await createRadball(store, { teams: 12, groupCount: 2, finalRound: { topN: 10, mode: 'ranking-matches' } });
+    const groups = store.store.state.radball!.groupOrder;
+    const finishGroup = (groupId: string) => {
+      run(store.store, adminCtx(store.store), (s, c, mut) => {
+        for (const match of groupMatchesOf(s, groupId)) {
+          // A deterministic winner (the alphabetically earlier team) keeps
+          // every points total distinct, so no decision matches appear.
+          const nameA = nameOf(store.store, match.participantAId);
+          const nameB = nameOf(store.store, match.participantBId);
+          if (nameA < nameB) updateScore(s, s.matches[match.id], 'A', 2, c, mut);
+          else updateScore(s, s.matches[match.id], 'B', 2, c, mut);
+          finishMatch(s, { matchId: match.id, winner: null, force: false }, c, mut);
+        }
+      });
+    };
+    finishGroup(groups[0]);
+    // Completing the second group is what triggers the automatic
+    // qualification -- the final round is generated right on that result.
+    const before = new Set(Object.keys(store.store.state.matches));
+    finishGroup(groups[1]);
+    const created = Object.values(store.store.state.matches).filter((m) => !before.has(m.id));
+    expect(created).toHaveLength(5);
+    expect(created.map((m) => m.roundName).sort()).toEqual([
+      '3rd Place Match',
+      '5th Place Match',
+      '7th Place Match',
+      '9th Place Match',
+      'Final',
+    ]);
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Standings recalculation events                                      */
+/* ------------------------------------------------------------------ */
+
+describe('recalculateRadball transition events', () => {
+  /**
+   * `recalculateRadball` used to capture the "previous" marks *after* it had
+   * already replaced the tables with fresh (always-unmarked) rows, so every
+   * recompute of a completed group read `open` as the before-state and
+   * re-announced the same qualification. Any goal in one group re-fired the
+   * other group's TEAM_ADVANCED lines into the audit log.
+   */
+  it('does not re-announce a finished group when another group keeps playing', async () => {
+    const store = await makeStore('rb-recalc-events');
+    await createRadball(store, { teams: 8, groupCount: 2, finalRound: { topN: 2, mode: 'round-robin' } });
+    const groups = store.store.state.radball!.groupOrder;
+    const finishGroup = (groupId: string) => {
+      run(store.store, adminCtx(store.store), (s, c, mut) => {
+        for (const match of groupMatchesOf(s, groupId)) {
+          const nameA = nameOf(store.store, match.participantAId);
+          const nameB = nameOf(store.store, match.participantBId);
+          if (nameA < nameB) updateScore(s, s.matches[match.id], 'A', 2, c, mut);
+          else updateScore(s, s.matches[match.id], 'B', 2, c, mut);
+          finishMatch(s, { matchId: match.id, winner: null, force: false }, c, mut);
+        }
+      });
+    };
+    finishGroup(groups[0]);
+    const advancedAfterFirst = store.store.state.events.filter((e) => e.type === 'TEAM_ADVANCED');
+    expect(advancedAfterFirst.length).toBeGreaterThan(0);
+    // One fixture in the second group recomputes both tables. The first
+    // group's marks are unchanged, so nothing may be announced again.
+    run(store.store, adminCtx(store.store), (s, c, mut) => {
+      const match = groupMatchesOf(s, groups[1])[0];
+      updateScore(s, s.matches[match.id], 'A', 2, c, mut);
+      finishMatch(s, { matchId: match.id, winner: null, force: false }, c, mut);
+    });
+    const advancedAfterSecond = store.store.state.events.filter((e) => e.type === 'TEAM_ADVANCED');
+    expect(advancedAfterSecond).toHaveLength(advancedAfterFirst.length);
   });
 });

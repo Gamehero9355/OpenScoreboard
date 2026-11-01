@@ -4,6 +4,9 @@ import { isAbsolute, join, resolve } from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 
+// The backend reads the same variable (StartOptions port fallback), so setting
+// PORT aligns both halves of the dev stack even when the persisted settings
+// port differs. Defaults to the documented :3000.
 const BACKEND_PORT = Number(process.env.PORT || 3000);
 
 /**

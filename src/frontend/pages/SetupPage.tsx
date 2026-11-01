@@ -28,6 +28,7 @@ import {
   ageGroupLabel,
   libraryParticipantLines,
   libraryRosterLines,
+  splitCsvLine,
   teamsInAgeGroup,
 } from '../lib/teams';
 import { cx, formatDurationInput, parseDurationInput, parseScoringIncrements } from '../lib/util';
@@ -528,37 +529,6 @@ export function completeManualMatches(matches: DraftManualMatch[]): DraftManualM
   return matches.filter(isCompleteManualMatch);
 }
 
-function splitCsvLine(line: string): string[] {
-  const separator = line.includes(';') && !line.includes(',') ? ';' : ',';
-  const cells: string[] = [];
-  let current = '';
-  let quoted = false;
-  for (let index = 0; index < line.length; index += 1) {
-    const char = line[index];
-    if (quoted) {
-      if (char === '"') {
-        if (line[index + 1] === '"') {
-          current += '"';
-          index += 1;
-        } else {
-          quoted = false;
-        }
-      } else {
-        current += char;
-      }
-    } else if (char === '"') {
-      quoted = true;
-    } else if (char === separator) {
-      cells.push(current);
-      current = '';
-    } else {
-      current += char;
-    }
-  }
-  cells.push(current);
-  return cells.map((cell) => cell.replace(/^\uFEFF/, ''));
-}
-
 export function mergeRoster<T extends { fieldId?: string | null }>(bulk: string[], parse: (raw: string) => T[]): T[] {
   return bulk.flatMap((raw, index) => parse(raw).map((entry) => ({ ...entry, fieldId: String(index + 1) })));
 }
@@ -763,7 +733,18 @@ function fieldLabel(fieldNames: string[], fieldId: string): string {
   return fieldNames[index]?.trim() || tr('field.label', { n: fieldId });
 }
 
-export function buildEffectiveSetup(draft: SetupDraft): EffectiveSetup | { error: string; step: number } {
+/**
+ * Turn the wizard draft into what the engine will actually receive.
+ *
+ * `parsed` hands in rosters that are already on screen as parsed rows -- the
+ * component keeps them memoised, and re-splitting every CSV blob here on every
+ * keystroke is exactly the cost the memos exist to avoid. Callers without
+ * them (the saved-setup loader) get the parse done here.
+ */
+export function buildEffectiveSetup(
+  draft: SetupDraft,
+  parsed?: { radballTeams?: ParsedRadballTeam[]; participants?: ParsedParticipant[] },
+): EffectiveSetup | { error: string; step: number } {
   const name = draft.name.trim();
   if (!name) return { error: tr('setup.err.nameRequired'), step: 0 };
   const trimmedFields = draft.fieldNames.map((entry, index) => entry.trim() || tr('field.label', { n: index + 1 }));
@@ -776,7 +757,7 @@ export function buildEffectiveSetup(draft: SetupDraft): EffectiveSetup | { error
   if (!increments) return { error: tr('setup.err.increments'), step: matchStep };
 
   if (draft.format === 'radball') {
-    const teams = mergeRoster(draft.radballBulk.slice(0, draft.fieldNames.length), parseRadballTeams);
+    const teams = parsed?.radballTeams ?? mergeRoster(draft.radballBulk.slice(0, draft.fieldNames.length), parseRadballTeams);
     if (teams.length < 3) return { error: tr('setup.err.radballTeams'), step: 3 };
     const issues = rosterIssues(teams, draft.fieldNames);
     if (issues.length > 0) return { error: rosterIssueSummary(issues), step: 3 };
@@ -878,7 +859,7 @@ seed: null,
     return { error: tr('setup.err.duration'), step: matchStep };
   }
   const durationSec = parsedDuration;
-  const participants = mergeRoster(draft.fieldBulk.slice(0, draft.fieldNames.length), parseParticipants);
+  const participants = parsed?.participants ?? mergeRoster(draft.fieldBulk.slice(0, draft.fieldNames.length), parseParticipants);
   if (participants.length < 2) return { error: tr('setup.err.needTwoParticipants'), step: 3 };
   const issues = participantIssues(participants, draft.fieldNames);
   if (issues.length > 0) {
@@ -1132,6 +1113,18 @@ const [editing, setEditing] = useState<SavedTournamentEntry | null>(null);
     () => mergeRoster(draft.fieldBulk.slice(0, draft.fieldNames.length), parseParticipants),
     [draft.fieldBulk, draft.fieldNames.length],
   );
+  // Parsed rows per field tab, in one memo: the tab badges, the review counts
+  // and the review details all read this instead of re-parsing every CSV on
+  // every keystroke.
+  const rosterRowsPerField = useMemo(
+    () =>
+      draft.fieldNames.map((_, index) =>
+        draft.format === 'radball'
+          ? parseRadballTeams(draft.radballBulk[index] ?? '')
+          : parseParticipants(draft.fieldBulk[index] ?? ''),
+      ),
+    [draft.format, draft.fieldNames.length, draft.radballBulk, draft.fieldBulk],
+  );
   const bracketSize = nextPowerOfTwo(participants.length);
   /* What the manual schedule currently holds, in the wizard's own vocabulary.
      A fixture with a half-filled side is still on screen -- the host is mid-edit
@@ -1162,8 +1155,10 @@ const [editing, setEditing] = useState<SavedTournamentEntry | null>(null);
   const manualMissing = participants.filter((participant) => !manualAssigned.includes(participantKey(participant)));
   const drawVisible = participants.filter((participant) => participant.fieldId === effectiveDrawField);
   const effective = useMemo(
-    () => buildEffectiveSetup(draft),
-    [draft],
+    // The parsed rosters come in so the effective setup does not re-split
+    // every CSV blob on every keystroke -- the memos above already did.
+    () => buildEffectiveSetup(draft, { radballTeams, participants }),
+    [draft, radballTeams, participants],
   );
   const worldCupCounts = worldCupFieldCounts(radballTeams);
   const radball = effectiveRadball(draft, radballTeams.length, worldCupCounts);
@@ -1189,14 +1184,9 @@ const [editing, setEditing] = useState<SavedTournamentEntry | null>(null);
   // looking at, which is the Radball one in Radball and the participant one
   // everywhere else.
   const activeRosterNames = useMemo(() => {
-    const names = new Set(
-      (draft.format === 'radball'
-        ? parseRadballTeams(draft.radballBulk[activeRosterField] ?? '')
-        : parseParticipants(draft.fieldBulk[activeRosterField] ?? '')
-      ).map((entry) => entry.name.toLowerCase()),
-    );
-    return names;
-  }, [activeRosterField, draft.fieldBulk, draft.format, draft.radballBulk]);
+    const rows = rosterRowsPerField[activeRosterField] ?? [];
+    return new Set(rows.map((entry) => entry.name.toLowerCase()));
+  }, [activeRosterField, rosterRowsPerField]);
   const pickedEntries = libraryTeams.filter((entry) => libraryPicked.has(entry.id));
   const pickableEntries = pickedEntries.filter((entry) => !activeRosterNames.has(entry.name.toLowerCase()));
 
@@ -1632,9 +1622,7 @@ const beginEdit = (entry: SavedTournamentEntry) => {
     );
   }
 
-  const activeRosterRows = draft.format === 'radball'
-    ? parseRadballTeams(draft.radballBulk[activeRosterField] ?? '')
-    : parseParticipants(draft.fieldBulk[activeRosterField] ?? '');
+  const activeRosterRows = rosterRowsPerField[activeRosterField] ?? [];
   const activeRoster = activeRosterRows as ParsedRadballTeam[] | ParsedParticipant[];
   /* The panel lists every problem in the whole roster, not only the open tab:
      "Next" is refused for a bad row on Field 4 while the host is looking at
@@ -2088,9 +2076,7 @@ onLoad={loadSetup}
                   }}
                 >
                   {draft.fieldNames.map((_, index) => {
-                    const count = draft.format === 'radball'
-                      ? parseRadballTeams(draft.radballBulk[index] ?? '').length
-                      : parseParticipants(draft.fieldBulk[index] ?? '').length;
+                    const count = rosterRowsPerField[index]?.length ?? 0;
                     const selected = index === activeRosterField;
                     return (
                       <button
@@ -2640,9 +2626,7 @@ onLoad={loadSetup}
                       <dd>
                         {draft.fieldNames.map((_, index) => {
                           const fieldId = String(index + 1);
-                          const count = draft.format === 'radball'
-                            ? parseRadballTeams(draft.radballBulk[index] ?? '').length
-                            : parseParticipants(draft.fieldBulk[index] ?? '').length;
+                          const count = rosterRowsPerField[index]?.length ?? 0;
                           return (
                             <div key={fieldId}>
                               {fieldLabel(draft.fieldNames, fieldId)}:{' '}
@@ -2752,9 +2736,7 @@ onLoad={loadSetup}
                       <span className="tiny dim">{t('setup.rosterDetails')}</span>
                       {draft.fieldNames.map((_, index) => {
                         const fieldId = String(index + 1);
-                        const rows = draft.format === 'radball'
-                          ? parseRadballTeams(draft.radballBulk[index] ?? '')
-                          : parseParticipants(draft.fieldBulk[index] ?? '');
+                        const rows = rosterRowsPerField[index] ?? [];
                         return (
                           <details key={fieldId}>
                             <summary>{fieldLabel(draft.fieldNames, fieldId)} · {rows.length}</summary>

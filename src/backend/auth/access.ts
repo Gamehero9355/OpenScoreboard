@@ -16,11 +16,12 @@
  * (`access.json.bak`) is kept: a half-written file must never be mistaken for
  * "no credentials configured" and silently rotate every control link.
  */
-import { createHash, randomBytes, randomInt, scryptSync, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import { mkdir, open, readFile, rename, rm, stat } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import type { FieldId, Role } from '../../shared/types';
 import { makeToken } from '../util/ids';
+import { normaliseRemoteAddress } from '../util/remote';
 
 export interface SessionScope {
   role: Role;
@@ -253,10 +254,6 @@ export class AccessControl {
     return this.data.operatorTokens[fieldId];
   }
 
-  fieldLabel(fieldId: FieldId): string {
-    return `Field ${fieldId}`;
-  }
-
   async rotateOperatorToken(fieldId: FieldId): Promise<string> {
     this.data.operatorTokens[fieldId] = makeToken(18);
     await this.save();
@@ -297,13 +294,6 @@ export class AccessControl {
       this.data.pinHash = hashPin(pin, salt);
     }
     await this.save();
-  }
-
-  async rotatePinIfUnset(): Promise<string | null> {
-    if (this.data.pinHash) return null;
-    const pin = String(randomInt(1000, 10000));
-    await this.setPin(pin);
-    return pin;
   }
 
   /**
@@ -358,7 +348,6 @@ export class AccessControl {
 }
 
 export function isLoopback(address: string | undefined | null): boolean {
-  if (!address) return false;
-  const normalised = address.startsWith('::ffff:') ? address.slice(7) : address;
+  const normalised = normaliseRemoteAddress(address ?? null);
   return normalised === '127.0.0.1' || normalised === '::1' || normalised === 'localhost';
 }

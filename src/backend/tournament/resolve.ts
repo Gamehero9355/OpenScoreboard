@@ -7,7 +7,7 @@
  * "copy the winner across" step that could run twice.
  */
 import type { Match, TournamentState } from '../../shared/types';
-import { decidingMatchIds } from '../../shared/matchUtils';
+import { decidingMatchIds, isLiveMatchState } from '../../shared/matchUtils';
 import { EngineError } from '../util/errors';
 import {
   type Ctx,
@@ -124,7 +124,7 @@ export function resolveBracket(state: TournamentState, ctx: Ctx, mut: Mutation):
       const resB = resolveSlot(state, match, 'B');
       const nextA = resA.status === 'filled' ? resA.participantId : null;
       const nextB = resB.status === 'filled' ? resB.participantId : null;
-      const live = match.state === 'RUNNING' || match.state === 'PAUSED' || match.state === 'HALFTIME';
+      const live = isLiveMatchState(match.state);
 
       // A live match may only ever gain a participant, never lose one: nobody
       // must be able to pull a player out from under a running scoreboard.

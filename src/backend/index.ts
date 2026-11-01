@@ -9,14 +9,14 @@ import { mkdir, readdir, stat, unlink, writeFile } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
 import { existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { PROTOCOL_VERSION } from '../shared/types';
 import type { NetworkInfo, PublicState, TournamentState } from '../shared/types';
 import { AccessControl, type SessionScope } from './auth/access';
 import { buildNetworkInfo } from './net/interfaces';
-import { allLinks, publicLinks, type LinkContext } from './net/links';
+import { type LinkContext } from './net/links';
 import { startMdns, type MdnsHandle } from './net/mdns';
 import { TournamentStore, APP_VERSION } from './store/store';
 import { WsHub } from './network/hub';
+import { buildPublicState } from './network/publicState';
 import type { DispatchDeps } from './network/dispatch';
 import { createHttpServer } from './http/server';
 import { resolveLogoFolder } from './net/logos';
@@ -57,6 +57,16 @@ export interface StartOptions {
   onReady?: (info: ReadyInfo) => void;
 }
 
+/**
+ * The port the Vite dev proxy targets (`vite.config.mts` reads the same
+ * variable), so `PORT=3051 npm run dev` points both halves of the dev stack at
+ * the same backend even when the persisted settings say otherwise.
+ */
+function envPort(): number | undefined {
+  const parsed = Number(process.env.PORT);
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : undefined;
+}
+
 export interface ReadyInfo {
   port: number;
   url: string;
@@ -79,6 +89,8 @@ export interface RunningServer {
 }
 
 const MAX_BACKUPS = 20;
+/** How often the audit log is offered to the retention policy. */
+const PRUNE_CHECK_MS = 60 * 60 * 1000;
 
 export async function startServer(options: StartOptions = {}): Promise<RunningServer> {
   // Registered before anything is constructed so a failure during start-up is
@@ -126,7 +138,7 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
   });
 
   let cachedNetwork: NetworkInfo = buildNetworkInfo({
-    port: options.port ?? 3000,
+    port: options.port ?? envPort() ?? 3000,
     preferredHost: store.state.settings.advertisedHost,
     mdnsName,
     serverStartedAt: Date.now(),
@@ -146,7 +158,10 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
     return rebuilt;
   };
 
-  let actualPort = options.port ?? store.state.settings.port ?? 3000;
+  // `PORT` (the variable the Vite dev proxy reads) overrides the persisted
+  // settings for this process only -- it is never written back into
+  // `settings.port`, so a dev-session port cannot leak into the installed app.
+  let actualPort = options.port ?? envPort() ?? store.state.settings.port ?? 3000;
 
   const deps: DispatchDeps = {
     store,
@@ -162,16 +177,13 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
     access,
     deps,
     network,
-    // The host sees the public join links *and* the control links; everybody
-    // else only ever sees links that cannot change a score.
-    publicState: (scope: SessionScope): PublicState => ({
-      protocol: PROTOCOL_VERSION,
-      state: { ...store.state, events: store.state.events.slice(-60) },
-      network: network(),
-      links: scope.role === 'admin' ? allLinks(linkContext()) : publicLinks(linkContext()),
-      role: scope.role,
-      tokenScope: scope.fieldId,
-    }),
+    publicState: (scope: SessionScope): PublicState =>
+      buildPublicState({
+        state: store.state,
+        network: network(),
+        scope,
+        linkContext,
+      }),
     log: (message) => log.info(message),
   });
 
@@ -220,6 +232,17 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
   const timerScheduler = setInterval(() => store.advanceTimers(), 500);
   timerScheduler.unref();
 
+  // The audit log is pruned on a schedule as well as through the Prune button.
+  // The JSON driver self-compacts, but the SQLite driver -- the one usually in
+  // use -- keeps every row of every past event until something prunes it, so
+  // waiting for the host to click is how an event-week installation grows its
+  // database without bound. One retention policy, both drivers.
+  void store.pruneEventLog().catch(() => undefined);
+  const pruneScheduler = setInterval(() => {
+    void store.pruneEventLog().catch(() => undefined);
+  }, PRUNE_CHECK_MS);
+  pruneScheduler.unref();
+
   const localUrl = `http://127.0.0.1:${port}`;
   const adminUrl = `${localUrl}/host#t=${access.adminToken}`;
   const ready: ReadyInfo = {
@@ -254,8 +277,11 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
     closed = true;
     stopBackups();
     clearInterval(timerScheduler);
+    clearInterval(pruneScheduler);
     mdns?.stop();
-    hub.shutdown();
+    // Let every socket's close handler finish its store writes before the
+    // final flush closes the storage adapter underneath them.
+    await hub.shutdown();
     // Undo the process-level side effects of startServer, so a second server in
     // the same process (what the tests do all the time) starts clean.
     stopProcessCapture();

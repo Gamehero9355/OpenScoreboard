@@ -826,6 +826,12 @@ export type FieldId = string;
 export const MIN_FIELDS = 1;
 export const MAX_FIELDS = 8;
 export const DEFAULT_FIELD_COUNT = 2;
+/**
+ * Roster ceiling, shared by the command validators and the engine so both
+ * refuse at the same line: a validator that lets 512 through only hands the
+ * host a mid-apply engine error instead of an early, readable one.
+ */
+export const MAX_PARTICIPANTS = 256;
 
 /** True for a well-formed field id ('1'..MAX_FIELDS). */
 export function isFieldId(value: unknown): value is FieldId {
@@ -1227,6 +1233,7 @@ export interface Delta {
   participants?: Participant[];
   removedMatchIds?: string[];
   removedParticipantIds?: string[];
+  removedFieldIds?: string[];
   events?: AppEvent[];
   network?: NetworkInfo;
   matchOrder?: string[];

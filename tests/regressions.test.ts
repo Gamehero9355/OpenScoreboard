@@ -21,11 +21,15 @@ import {
   TokenBucketLimiter,
 } from '../src/backend/http/ratelimit';
 import { isLeagueTree } from '../src/frontend/components/BracketView';
-import type { TournamentState } from '../src/shared/types';
+import type { Match, TournamentState } from '../src/shared/types';
+import { addManualMatch, createTournament, orderedMatches, setManualMatchRoundName } from '../src/backend/tournament/engine';
+import { startMatch } from '../src/backend/tournament/matchops';
+import { correctScore } from '../src/backend/tournament/scoring';
 import {
   adminCtx,
   createQuickTournament,
   createTestStore,
+  idOf,
   playMatch,
   playableMatches,
   run,
@@ -671,6 +675,91 @@ describe('host header anchoring', () => {
       rmSync(dataDir, { recursive: true, force: true });
     }
   });
+
+  /**
+   * The anchor used to guard only mutating methods, so a rebound page could
+   * *read* the admin side of the API -- `GET /api/links` answers with the
+   * admin token and every operator token, and a GET from loopback is admin
+   * without a token. Reading admin data is as much a breach as mutating it,
+   * so the Host/Origin anchor now applies to every /api method.
+   */
+  it('refuses a rebound GET on an admin route, not only a mutating one', async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), 'tsb-rebind-get-'));
+    const server = await startServer({ dataDir, port: 0, quiet: true, autoPort: false });
+    try {
+      const status = await new Promise<number>((resolve, reject) => {
+        const request = http.request(
+          { host: '127.0.0.1', port: server.port, path: '/api/links', method: 'GET', headers: { Host: 'attacker.example' } },
+          (response) => {
+            response.resume();
+            response.on('end', () => resolve(response.statusCode ?? 0));
+          },
+        );
+        request.on('error', reject);
+        request.end();
+      });
+      expect(status).toBe(403);
+      // A GET that does not claim a foreign name is untouched -- this is what
+      // the host browser and every scripted check send.
+      const ok = await new Promise<number>((resolve, reject) => {
+        const request = http.request(
+          { host: '127.0.0.1', port: server.port, path: '/api/links', method: 'GET', headers: { Host: `127.0.0.1:${server.port}` } },
+          (response) => {
+            response.resume();
+            response.on('end', () => resolve(response.statusCode ?? 0));
+          },
+        );
+        request.on('error', reject);
+        request.end();
+      });
+      expect(ok).toBe(200);
+    } finally {
+      await server.close();
+      rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
+
+  /**
+   * The WS upgrade used to skip the cross-site check entirely, and a
+   * loopback connection is greeted as admin -- so a DNS-rebound page could
+   * open a socket and drive the tournament. A browser cannot open a socket
+   * without an `Origin`, so the upgrade refuses one that names a host this
+   * server does not answer on.
+   */
+  it('refuses a websocket upgrade whose Origin claims a foreign host', async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), 'tsb-rebind-ws-'));
+    const server = await startServer({ dataDir, port: 0, quiet: true, autoPort: false });
+    try {
+      const foreign = await new Promise<'open' | 'error'>((resolve) => {
+        const ws = new WebSocket(`ws://127.0.0.1:${server.port}/ws`, {
+          headers: { Origin: 'http://attacker.example' },
+        });
+        ws.on('open', () => {
+          ws.close();
+          resolve('open');
+        });
+        ws.on('error', () => resolve('error'));
+      });
+      expect(foreign).toBe('error');
+
+      // A page actually served from this host connects, and scripts that send
+      // no Origin at all are still welcome.
+      for (const origin of [`http://127.0.0.1:${server.port}`, undefined]) {
+        const same = await new Promise<'open' | 'error'>((resolve) => {
+          const ws = new WebSocket(`ws://127.0.0.1:${server.port}/ws`, origin ? { headers: { Origin: origin } } : {});
+          ws.on('open', () => {
+            ws.close();
+            resolve('open');
+          });
+          ws.on('error', () => resolve('error'));
+        });
+        expect(same, origin ?? 'no origin').toBe('open');
+      }
+    } finally {
+      await server.close();
+      rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
 });
 
 describe('http rate limiting', () => {
@@ -838,6 +927,210 @@ describe('http rate limiting', () => {
     } finally {
       await server.close();
       rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Correcting a finished knockout match                                */
+/* ------------------------------------------------------------------ */
+
+describe('correcting a finished knockout match', () => {
+  /**
+   * `correctScore` used to un-finish the match (clear the winner, reopen the
+   * state) without walking the bracket afterwards, so a corrected semifinal
+   * left the final holding the team that had *lost*. `resetMatch` always
+   * re-resolved; the correction path is held to the same standard now.
+   */
+  it('re-derives the final so the corrected winner moves on, not the old one', async () => {
+    const env = await createTestStore('correct-resolve');
+    try {
+      createQuickTournament(env.store, { participants: 4, thirdPlaceMatch: false });
+      const ordered = orderedMatches(env.store.state);
+      const semis = ordered.filter((m) => m.round === 0);
+      const finalMatch = ordered.find((m) => m.round === 1);
+      expect(semis).toHaveLength(2);
+      expect(finalMatch).toBeDefined();
+      const finalId = finalMatch!.id;
+      // Player 01 wins semi 1; semi 2's winner comes off the sheet, not a name.
+      playMatch(env.store, semis[0].id, '1', 3, 1);
+      playMatch(env.store, semis[1].id, '1', 3, 1);
+      const p01 = idOf(env.store, 'Player 01');
+      const p04 = idOf(env.store, 'Player 04');
+      const semi2Winner = env.store.state.matches[semis[1].id]?.winnerId ?? '';
+      const sidesOf = (): (string | null | undefined)[] => {
+        const final = env.store.state.matches[finalId];
+        return [final?.participantAId, final?.participantBId];
+      };
+      expect(sidesOf()).toContain(p01);
+      expect(sidesOf()).toContain(semi2Winner);
+
+      // A typo on the sheet: the semifinal went the other way. Correcting it
+      // re-opens the semifinal, so the final must drop its stale side rather
+      // than wait for an unrelated event to re-resolve it.
+      run(env.store, adminCtx(env.store), (s, c, mut) => {
+        correctScore(s, s.matches[semis[0].id], 1, 3, c, mut, null);
+      });
+      const reopened = env.store.state.matches[semis[0].id];
+      expect(reopened?.winnerId).toBeNull();
+      expect(reopened?.state === 'READY' || reopened?.state === 'ASSIGNED').toBe(true);
+      expect(sidesOf()).not.toContain(p01);
+
+      // Finishing the corrected semifinal feeds the *new* winner through.
+      playMatch(env.store, semis[0].id, '1', 0, 0);
+      expect(sidesOf()).toContain(p04);
+      expect(sidesOf()).toContain(semi2Winner);
+      const final = env.store.state.matches[finalId];
+      expect(final?.state === 'READY' || final?.state === 'ASSIGNED').toBe(true);
+    } finally {
+      await env.dispose();
+    }
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Manual-schedule preloading                                          */
+/* ------------------------------------------------------------------ */
+
+describe('manual-schedule preloading', () => {
+  /**
+   * `matchTeamsBusy` used to count a FINISHED fixture as still occupying the
+   * team -- a finished match keeps its `fieldId` until the queue moves on, so
+   * a repeat fixture for that team was never preloaded again, even though the
+   * live double-booking guard (`teamLiveMatches`) correctly ignores finished
+   * games and the host's own manual assignment kept working.
+   */
+  it('preloads the next repeat fixture onto the free field once the first game is finished', async () => {
+    const env = await createTestStore('manual-preload');
+    try {
+      const roster = Array.from({ length: 6 }, (_, index) => ({
+        name: `Team ${String.fromCharCode(65 + index)}`,
+        team: null,
+        seed: null,
+        checkedIn: true,
+      }));
+      const ctx = adminCtx(env.store);
+      run(env.store, ctx, (state, c, mut) => {
+        createTournament(
+          state,
+          {
+            name: 'Repeat Cup',
+            format: 'manual-schedule',
+            participants: roster,
+            thirdPlaceMatch: false,
+            seeded: true,
+            seedValue: null,
+            settings: null,
+            generateBracketNow: true,
+            fieldNames: ['Field 1', 'Field 2', 'Field 3'],
+            manualMatches: [
+              { a: 0, b: 1 }, // A v B -> Field 1
+              { a: 2, b: 3 }, // C v D -> Field 2 (stays there)
+              { a: 0, b: 4 }, // A v E queued
+            ],
+          },
+          c,
+          mut,
+        );
+      });
+      const fixtureOf = (a: number, b: number): Match => {
+        const idA = idOf(env.store, `Team ${String.fromCharCode(65 + a)}`);
+        const idB = idOf(env.store, `Team ${String.fromCharCode(65 + b)}`);
+        const match = Object.values(env.store.state.matches).find(
+          (m) => m.participantAId === idA && m.participantBId === idB,
+        );
+        if (!match) throw new Error(`No fixture ${a} v ${b}`);
+        return match;
+      };
+      const avb = fixtureOf(0, 1);
+      const ave = fixtureOf(0, 4);
+      expect(avb.fieldId).toBe('1');
+      expect(ave.fieldId).toBeNull();
+      // A v B ends; Field 1 is then taken again by another fixture (started,
+      // so it is not free), and Field 2 is still held by C v D. Team A is free.
+      playMatch(env.store, avb.id, avb.fieldId ?? '1', 2, 0);
+      run(env.store, ctx, (s, c, mut) => {
+        const added = addManualMatch(
+          s,
+          { participantAId: idOf(env.store, 'Team B'), participantBId: idOf(env.store, 'Team F'), roundName: 'Round 2', fieldId: '1' },
+          c,
+          mut,
+        );
+        startMatch(s, added.id, '1', c, mut);
+      });
+      // Editing the schedule re-runs the pre-load: A v E must now reach the
+      // one free field instead of waiting forever.
+      run(env.store, ctx, (s, c, mut) => {
+        addManualMatch(
+          s,
+          { participantAId: idOf(env.store, 'Team A'), participantBId: idOf(env.store, 'Team F'), roundName: 'Round 2' },
+          c,
+          mut,
+        );
+      });
+      expect(env.store.state.matches[ave.id]?.fieldId).toBe('3');
+      expect(env.store.state.matches[ave.id]?.state).toBe('ASSIGNED');
+    } finally {
+      await env.dispose();
+    }
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Renaming a manual-schedule round                                    */
+/* ------------------------------------------------------------------ */
+
+describe('renaming a manual-schedule round', () => {
+  /**
+   * The rename renumbers every match after the new boundary, but only the
+   * renamed one was marked on the mutation -- so the delta kept the old
+   * `round` values on the wire and the clients' queue order silently
+   * diverged from the server's until a full reload.
+   */
+  it('marks every match the renumber reached, not only the renamed one', async () => {
+    const env = await createTestStore('manual-renumber');
+    try {
+      const roster = Array.from({ length: 5 }, (_, index) => ({
+        name: `Team ${String.fromCharCode(65 + index)}`,
+        team: null,
+        seed: null,
+        checkedIn: true,
+      }));
+      const ctx = adminCtx(env.store);
+      run(env.store, ctx, (state, c, mut) => {
+        createTournament(
+          state,
+          {
+            name: 'Rename Cup',
+            format: 'manual-schedule',
+            participants: roster,
+            thirdPlaceMatch: false,
+            seeded: true,
+            seedValue: null,
+            settings: null,
+            generateBracketNow: true,
+            fieldNames: ['Field 1', 'Field 2'],
+            manualMatches: [
+              { a: 0, b: 1, round: 'Round 1' },
+              { a: 2, b: 3, round: 'Round 1' },
+              { a: 0, b: 4, round: 'Final' },
+            ],
+          },
+          c,
+          mut,
+        );
+      });
+      const ids = [...env.store.state.matchOrder];
+      const mut = run(env.store, ctx, (s, c, m) => {
+        setManualMatchRoundName(s, ids[0], 'Group Stage', c, m);
+      });
+      // Group Stage -> round 0, the remaining Round 1 fixture -> 1, the
+      // Final -> 2: every match's `round` changed, so all three are on the
+      // delta.
+      expect(mut.matches.size).toBe(ids.length);
+      for (const id of ids) expect(mut.matches.has(id)).toBe(true);
+    } finally {
+      await env.dispose();
     }
   });
 });

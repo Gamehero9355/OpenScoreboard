@@ -880,4 +880,49 @@ describe('websocket api', () => {
 
     await host.close();
   }, 20000);
+
+  it('releases a field when its operator disconnects', async () => {
+    const links = (await (await fetch(`${baseUrl}/api/links`)).json()) as {
+      links: { purpose: string; token?: string }[];
+    };
+    const fieldOneToken = links.links.find((link) => link.purpose === 'field-1')?.token;
+    expect(fieldOneToken).toBeTruthy();
+    const operator = await connect({ token: fieldOneToken, label: 'Phone 1' });
+    await operator.waitFor((message) => message.t === 'hello');
+    expect(server.store.state.fields['1'].controlledBy).toBeTruthy();
+    // A phone locking its screen mid-match is the normal case. The claim has
+    // to travel with the socket -- the release runs in the close handler, so
+    // it lands a moment after the close event.
+    await operator.close();
+    for (let attempt = 0; attempt < 60; attempt += 1) {
+      if (!server.store.state.fields['1'].controlledBy) break;
+      await new Promise((done) => setTimeout(done, 50));
+    }
+    expect(server.store.state.fields['1'].controlledBy).toBeNull();
+  }, 20000);
+
+  it('rate-limits a flood of commands on one socket and recovers', async () => {
+    const client = await connect({ label: 'Flood' });
+    // Fresh request ids: a retried id is answered from the de-dup cache
+    // without costing a token, so only new commands drain the bucket. The
+    // payload is deliberately invalid -- validation refuses it after the
+    // token is spent, which is exactly the accounting under test.
+    const ids = Array.from({ length: 130 }, (_, index) => `flood-${index}`);
+    for (const requestId of ids) {
+      client.socket.send(JSON.stringify({ t: 'cmd', requestId, action: 'match.score', payload: {} }));
+    }
+    const acks = [];
+    for (const requestId of ids) {
+      acks.push(await client.waitFor((message) => message.t === 'ack' && message.requestId === requestId, 8000));
+    }
+    expect(acks.every((message) => message.t === 'ack')).toBe(true);
+    expect(acks.some((message) => message.t === 'ack' && message.code === 'TOO_MANY_REQUESTS')).toBe(true);
+    // The bucket refills continuously: the same socket is welcome again
+    // without a reconnect.
+    await new Promise((done) => setTimeout(done, 1200));
+    const after = await client.command('match.score', {});
+    expect(after.ok).toBe(false);
+    expect(after.code).toBe('BAD_REQUEST');
+    await client.close();
+  }, 20000);
 });

@@ -38,13 +38,18 @@ export function OperatorPage({ fieldId }: { fieldId: FieldId }) {
   useWakeLock(Boolean(match && match.state === 'RUNNING'));
 
   /* ---------------- claim the field so two phones cannot fight ---------------- */
+  // `t` changes whenever the locale does, and the claim effect re-runs whenever
+  // `claim` does -- a hall-wide language switch would release and re-claim the
+  // field in front of the audience. The mirror keeps `claim` locale-stable.
+  const tRef = useRef(t);
+  tRef.current = t;
   const claim = useCallback(
     async (force: boolean) => {
       const result = await live.command('field.claim', { fieldId, force }, { silent: true });
-      setLockError(result.ok ? null : result.error ?? t('op.controlledByOther'));
+      setLockError(result.ok ? null : result.error ?? tRef.current('op.controlledByOther'));
       return result.ok;
     },
-    [fieldId, t],
+    [fieldId],
   );
 
   useEffect(() => {
@@ -417,7 +422,10 @@ export function OperatorPage({ fieldId }: { fieldId: FieldId }) {
                 <button
                   type="button"
                   className="op-btn op-btn--ghost"
-                  onClick={() => live.command('match.setTimer', { matchId: match.id, fieldId, mode: match.timer.mode === 'down' ? 'up' : 'down' })}
+                  // Through `run` like every sibling: it carries the busy guard
+                  // and at least tells a locked-out operator why nothing moved,
+                  // which a bare fire-and-forget command never does.
+                  onClick={() => void run('match.setTimer', { mode: match.timer.mode === 'down' ? 'up' : 'down' })}
                   disabled={!canControl || busy}
                   title={t('op.switchClock')}
                 >

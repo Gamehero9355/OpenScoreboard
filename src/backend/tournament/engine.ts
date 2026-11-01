@@ -12,8 +12,9 @@ import type {
 } from '../../shared/types';
 import { parseLogoName, type ParticipantInput } from '../../shared/commands';
 import type { FieldId, RadballAgeCategory, Settings } from '../../shared/types';
-import { MAX_FIELDS, MAX_MANUAL_MATCHES, MIN_FIELDS, RADBALL_AGE_CATEGORIES, compareFieldIds } from '../../shared/types';
+import { MAX_FIELDS, MAX_MANUAL_MATCHES, MIN_FIELDS, RADBALL_AGE_CATEGORIES } from '../../shared/types';
 import { EngineError } from '../util/errors';
+import { fieldIds, isLiveMatchState } from '../../shared/matchUtils';
 import { RADBALL_MIN_GROUP_SIZE } from '../../shared/radball10Structure';
 import { mulberry32, shuffle } from '../util/ids';
 import {
@@ -37,7 +38,10 @@ import {
 import { rebuild, resolveBracket, finaliseTournament } from './resolve';
 import { createTimerState, type Ctx, type Mutation, participantName, pushEvent, touchMatch } from './state';
 
-export const MAX_PARTICIPANTS = 256;
+// The ceiling now lives in shared/ so the command validators refuse at the
+// same line the engine does; engine users keep the same name.
+import { MAX_PARTICIPANTS } from '../../shared/types';
+export { MAX_PARTICIPANTS };
 
 /**
  * A crest is a bare file name in the host's logos folder.
@@ -217,14 +221,32 @@ export function removeParticipant(
       `${participant.name} already has results in this bracket. Reset the tournament to remove them.`,
     );
   }
+  // A Radball group keeps its members in `groups[].teamIds` -- removing one
+  // silently would strand a phantom "Unknown" row in the table and, in the
+  // ten-team format, freeze final-phase slots on an id nobody can resolve.
+  const inGroup = state.radball
+    ? Object.values(state.radball.groups).some((group) => group.teamIds.includes(id))
+    : false;
+  if (inGroup) {
+    throw new EngineError(
+      'CONFLICT',
+      `${participant.name} plays in the Radball groups. Reset the tournament to remove them.`,
+    );
+  }
 
   delete state.participants[id];
   state.participantOrder = state.participantOrder.filter((pid) => pid !== id);
   mut.participantOrder = [...state.participantOrder];
   mut.removedParticipantIds.push(id);
   for (const match of Object.values(state.matches)) {
-    if (match.slotA.kind === 'participant' && match.slotA.participantId === id) match.slotA = { kind: 'bye' };
-    if (match.slotB.kind === 'participant' && match.slotB.participantId === id) match.slotB = { kind: 'bye' };
+    if (match.slotA.kind === 'participant' && match.slotA.participantId === id) {
+      match.slotA = { kind: 'bye' };
+      touchMatch(mut, match.id);
+    }
+    if (match.slotB.kind === 'participant' && match.slotB.participantId === id) {
+      match.slotB = { kind: 'bye' };
+      touchMatch(mut, match.id);
+    }
   }
   if (state.tournament) {
     resolveBracket(state, ctx, mut);
@@ -371,11 +393,6 @@ export interface CreateTournamentInput {
   } | null;
 }
 
-/** Ids of all playing fields in canonical numeric order. */
-export function fieldIdsOf(state: TournamentState): FieldId[] {
-  return Object.keys(state.fields).sort(compareFieldIds);
-}
-
 /**
  * Map the command-level Radball setup (team indexes) onto created team ids.
  * Teams were just added in input order, so participantOrder mirrors the input.
@@ -444,7 +461,7 @@ function buildRadballSetup(state: TournamentState, input: CreateTournamentInput)
   // it would be a second answer to a question the home field has already
   // answered, and the two could disagree.
   if (raw.preset === 'radball-10-team') {
-    const fields = fieldIdsOf(state);
+    const fields = fieldIds(state);
     if (fields.length < 2) {
       throw new EngineError(
         'BAD_REQUEST',
@@ -805,7 +822,7 @@ function seedSlotsForFields(
     else byField.set(fieldId, [id]);
   }
   const groups: SeedGroup[] = [];
-  for (const fieldId of Object.keys(state.fields).sort(compareFieldIds)) {
+  for (const fieldId of fieldIds(state)) {
     const ids = byField.get(fieldId);
     if (ids && ids.length > 0) groups.push({ participantIds: ids });
   }
@@ -823,19 +840,21 @@ export function generateBracketForTournament(
   // A manual schedule is typed, not drawn. Re-rolling a bracket over it would
   // throw away every fixture the host wrote down and replace them with ones
   // nobody asked for, so the command is refused rather than merely hidden from
-  // the dashboard.
-  if (tournament.format === 'manual-schedule') {
+  // the dashboard. Same for a Radball competition: its fixtures belong to the
+  // groups and phases, and a knockout overlay would leave the standings and
+  // final phase pointing at matches that no longer exist.
+  if (tournament.format === 'manual-schedule' || tournament.format === 'radball') {
     throw new EngineError(
       'BAD_REQUEST',
-      'A manual schedule has no draw to regenerate. Edit its fixtures instead.',
+      tournament.format === 'radball'
+        ? 'A Radball competition builds its own fixtures. Reset the tournament instead.'
+        : 'A manual schedule has no draw to regenerate. Edit its fixtures instead.',
     );
   }
 
-  for (const id of Object.keys(state.matches)) {
-    delete state.matches[id];
-    mut.removedMatchIds.push(id);
-  }
-  state.matchOrder = [];
+  // clearMatches also frees the fields: a stale `field.matchId` into a deleted
+  // match would make auto-assign skip the field for the whole opening round.
+  clearMatches(state, mut);
 
   const size = nextPowerOfTwo(Math.max(2, orderedParticipants(state).filter((p) => p.checkedIn).length));
   if (size < 2) {
@@ -949,7 +968,7 @@ function preloadManualSchedule(state: TournamentState, ctx: Ctx, mut: Mutation):
   const candidates = state.matchOrder
     .map((id) => state.matches[id])
     .filter((match): match is Match => Boolean(match));
-  for (const fieldId of fieldIdsOf(state)) {
+  for (const fieldId of fieldIds(state)) {
     const field = state.fields[fieldId];
     if (!field || field.matchId) continue;
     const next = candidates.find(
@@ -972,6 +991,10 @@ function matchTeamsBusy(state: TournamentState, match: Match, target: FieldId): 
       other.id !== match.id &&
       other.fieldId !== null &&
       other.fieldId !== target &&
+      // A finished match keeps its `fieldId` until the queue moves on, but it
+      // no longer occupies the team: only a live or already-assigned fixture
+      // does -- the same set `teamLiveMatches` guards live assignments with.
+      (other.state === 'ASSIGNED' || isLiveMatchState(other.state)) &&
       teams.some((team) => other.participantAId === team || other.participantBId === team),
   );
 }
@@ -1034,17 +1057,27 @@ export function createManualSchedule(
   mut.tournament = true;
 
   // A fixture the host pinned to a field is pinned on purpose, so the pin is
-  // honoured and only the still-free fields are filled from the queue.
+  // honoured and only the still-free fields are filled from the queue. A pin
+  // that cannot be honoured (the field is taken, or one of its teams is
+  // already pinned on another field) falls back to the queue instead of
+  // silently double-booking a field or a team.
   const pinned = new Set<FieldId>();
+  const pinnedTeams = new Set<string>();
   for (const match of Object.values(state.matches)) {
     const fieldId = match.fieldId;
-    if (!fieldId || pinned.has(fieldId)) continue;
+    if (!fieldId) continue;
     const field = state.fields[fieldId];
-    if (!field || field.matchId) continue;
+    const teams = [match.participantAId, match.participantBId].filter((id): id is string => Boolean(id));
+    if (!field || pinned.has(fieldId) || field.matchId || teams.some((team) => pinnedTeams.has(team))) {
+      match.fieldId = null;
+      touchMatch(mut, match.id);
+      continue;
+    }
     match.state = 'READY';
     field.matchId = match.id;
     mut.fields.add(fieldId);
     pinned.add(fieldId);
+    for (const team of teams) pinnedTeams.add(team);
     touchMatch(mut, match.id);
     pushEvent(
       mut,
@@ -1206,7 +1239,7 @@ export function removeManualMatch(
   }
   const match = state.matches[matchId];
   if (!match) throw new EngineError('MATCH_NOT_FOUND', 'That match no longer exists.');
-  if (match.state === 'RUNNING' || match.state === 'PAUSED' || match.state === 'HALFTIME') {
+  if (isLiveMatchState(match.state)) {
     throw new EngineError('INVALID_STATE', 'Reset the match before removing it from the schedule.');
   }
   const removed = {
@@ -1267,7 +1300,7 @@ export function setManualMatchRoundName(
   }
   const match = state.matches[matchId];
   if (!match) throw new EngineError('MATCH_NOT_FOUND', 'That match no longer exists.');
-  if (match.state === 'RUNNING' || match.state === 'PAUSED' || match.state === 'HALFTIME') {
+  if (isLiveMatchState(match.state)) {
     throw new EngineError('INVALID_STATE', 'Reset the match before renaming its round.');
   }
   const before = match.roundName;
@@ -1288,7 +1321,12 @@ export function setManualMatchRoundName(
       round = roundOf.size;
       roundOf.set(label, round);
     }
-    m.round = round;
+    if (m.round !== round) {
+      m.round = round;
+      // The renumber reaches matches the host never touched, so each of them
+      // has to be marked or the delta keeps their old `round` on the wire.
+      touchMatch(mut, id);
+    }
     highest = Math.max(highest, round + 1);
   }
   tournament.rounds = Math.max(1, highest);
@@ -1398,6 +1436,11 @@ export function setMatchParticipants(
   }
   match.participantAId = participantAId;
   match.participantBId = participantBId;
+  // The override replaces the slot sources too, exactly like `setBracketSlot`:
+  // a `winner-of` source left in place would let the next resolve re-fill the
+  // slots the admin just set or cleared by hand.
+  match.slotA = participantAId ? { kind: 'participant', participantId: participantAId } : { kind: 'bye' };
+  match.slotB = participantBId ? { kind: 'participant', participantId: participantBId } : { kind: 'bye' };
   match.locked = true;
   match.state = participantAId && participantBId ? 'READY' : 'WAITING';
   touchMatch(mut, matchId);

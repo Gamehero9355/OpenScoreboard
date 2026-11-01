@@ -35,6 +35,7 @@ import { IconCollapse, IconExpand } from './icons';
 import { Radball10Tree } from './Radball10Tree';
 import { useElementSize, useFullscreen, type FullscreenControls } from '../lib/hooks';
 import { decisionReasonLabel, shootoutScore, type Translate } from '../lib/radball';
+import { cx } from '../lib/util';
 import { asTranslate, useI18n } from '../lib/useI18n';
 import type { MessageKey } from '../lib/i18n';
 import { groupSizeOfState, isTenTeamFormat } from '../lib/radball10';
@@ -729,8 +730,4 @@ function TreeLegend({
       ) : null}
     </div>
   );
-}
-
-function cx(...values: (string | false | null | undefined)[]): string {
-  return values.filter(Boolean).join(' ');
 }

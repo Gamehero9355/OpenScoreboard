@@ -99,9 +99,25 @@ function report(label) {
 }
 
 async function main() {
-  await new Promise((r) => ws.on('open', r));
-  await new Promise((resolve) => {
-    greeted = resolve;
+  // A wrong URL, a dead server or a rejected token must fail loudly within
+  // seconds, not leave the script hanging with no output.
+  await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('connect timed out after 10s -- is the server reachable?')), 10_000);
+    ws.once('error', (error) => {
+      clearTimeout(timer);
+      reject(error);
+    });
+    ws.on('open', () => {
+      clearTimeout(timer);
+      resolve();
+    });
+  });
+  await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('hello timed out after 10s -- token or protocol mismatch?')), 10_000);
+    greeted = () => {
+      clearTimeout(timer);
+      resolve();
+    };
     ws.send(JSON.stringify({ t: 'hello', protocol: PROTOCOL_VERSION, token, clientLabel: 'queue-trace' }));
   });
   await refresh();

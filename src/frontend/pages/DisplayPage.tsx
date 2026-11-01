@@ -26,7 +26,7 @@ export function DisplayPage({ view }: { view: string }) {
   useWakeLock(true);
 
   const available = state ? fieldIds(state) : [];
-  const fields = view === 'both' ? available : available.includes(view) ? [view] : [view];
+  const fields = view === 'both' ? available : [view];
   /**
    * Which screen is up. Each field display (`/display/1`, ...) follows its own
    * per-field value and falls back to the hall-wide one, so Field 1 can show

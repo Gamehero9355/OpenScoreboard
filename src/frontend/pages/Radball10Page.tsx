@@ -188,8 +188,7 @@ export function Radball10Page() {
           <span className="grow">
             <strong>{t('results.champion')}: {champion.name}</strong>
             {champion.team ? <span className="dim"> · {champion.team}</span> : null}
-            {/* "all ten places assigned" has no catalogue entry. */}
-            <span className="dim"> · all ten places assigned</span>
+            <span className="dim">{t('radball10.placesAssigned', { n: teamCount })}</span>
           </span>
         </div>
       ) : null}
@@ -220,7 +219,7 @@ export function Radball10Page() {
           the position it came from, so a hall can read "Group A #3 vs Group B
           #3" and know exactly who has to walk on. */}
       <Panel title={t('nav.bracket')} flush>
-        <Radball10Tree state={state} structure={radball10FinalStructure(groupSize)} />
+        <Radball10Tree state={state} structure={structure} />
       </Panel>
 
       {/* --------------------------------------------- what to call next ---
@@ -262,11 +261,7 @@ export function Radball10Page() {
             </div>
           ))}
         </dl>
-        <p className="hint">
-          {t('radball10.positionsHint', { n: groupSize })}{' '}
-          <a href="/docs/ARCHITECTURE.md">{t('radball10.architectureNotes')}</a>{' '}
-          {t('radball10.dependencyChain')}
-        </p>
+        <p className="hint">{t('radball10.positionsHint', { n: groupSize })}</p>
       </Panel>
     </div>
   );

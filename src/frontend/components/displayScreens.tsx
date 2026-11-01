@@ -189,32 +189,75 @@ function LogoScreen({ state, message }: { state: TournamentState; message?: stri
 /**
  * The clock screen, in the style the host picked.
  *
- * The hall clock (the original) shows the wall time with the match clocks
- * under it. The digital and the wall clock are the same wall time in two
- * other dresses: a bare giant readout, or an analog face -- no games on
- * those two, they are clock screens, not schedule screens.
+ * The hall clock (the original) shows the wall time with the running games
+ * under it. The digital and the wall clock are the same wall time in two other
+ * dresses, and both carry the running games as well: listed under the digital
+ * readout, flanking the analog face on its left and right.
  */
 function ClockScreen({ state }: { state: TournamentState }) {
   const now = useNow(1000);
   const style = state.settings.clockStyle ?? 'classic';
-  if (style === 'digital') return <DigitalClock now={now} />;
-  if (style === 'analog') return <AnalogClock now={now} />;
+  if (style === 'digital') return <DigitalClock state={state} now={now} />;
+  if (style === 'analog') return <AnalogClock state={state} now={now} />;
   return <HallClock state={state} now={now} />;
+}
+
+/**
+ * The matches currently on a field, in field order. This is what makes a clock
+ * screen more than a bigger copy of the time already printed in the footer:
+ * every clock dress shows the hall what each field is playing and for how long.
+ */
+function runningMatches(state: TournamentState): Match[] {
+  return Object.values(state.fields)
+    .map((field) => (field.matchId ? state.matches[field.matchId] ?? null : null))
+    .filter(
+      (match): match is Match =>
+        match !== null && match.state !== 'FINISHED' && match.state !== 'CANCELLED',
+    );
+}
+
+/**
+ * One running game as a scoreboard duel: the two team names flank the live
+ * score, and the game's own clock sits centred under it. The field label
+ * travels above the box, so every clock style reads the same way.
+ */
+function ClockDuel({ state, match }: { state: TournamentState; match: Match }) {
+  return (
+    <div className="dsp__clocks-duel">
+      <span className="dsp__clocks-team">{nameOf(state, match.participantAId)}</span>
+      <span className="dsp__clocks-standing tnum">
+        <span className="dsp__clocks-score">
+          {match.scoreA} : {match.scoreB}
+        </span>
+        <MatchClock match={match} className="dsp__clocks-time" />
+      </span>
+      <span className="dsp__clocks-team">{nameOf(state, match.participantBId)}</span>
+    </div>
+  );
+}
+
+/** The running games as a row list -- the field named over its duel box. */
+function RunningMatchList({ state }: { state: TournamentState }) {
+  const { t } = useI18n();
+  const running = runningMatches(state);
+  if (running.length === 0) return null;
+  return (
+    <ul className="dsp__clocks">
+      {running.map((match) => (
+        <li className="dsp__clocks-row" key={match.id}>
+          <span className="dsp__clocks-field">
+            {match.fieldId ? fieldDisplayName(state.fields[match.fieldId]?.name, match.fieldId, asTranslate(t)) : ''}
+          </span>
+          <ClockDuel state={state} match={match} />
+        </li>
+      ))}
+    </ul>
+  );
 }
 
 /** The original clock screen: wall time, date, and the match clocks under it. */
 function HallClock({ state, now }: { state: TournamentState; now: number }) {
-  const { locale, t } = useI18n();
-  const running = useMemo(
-    () =>
-      Object.values(state.fields)
-        .map((field) => (field.matchId ? state.matches[field.matchId] ?? null : null))
-        .filter(
-          (match): match is Match =>
-            match !== null && match.state !== 'FINISHED' && match.state !== 'CANCELLED',
-        ),
-    [state],
-  );
+  const { locale } = useI18n();
   const date = new Intl.DateTimeFormat(intlTag(locale, 'date'), {
     weekday: 'long',
     day: 'numeric',
@@ -226,22 +269,7 @@ function HallClock({ state, now }: { state: TournamentState; now: number }) {
         {formatTime(now, locale)}
       </time>
       <span className="dsp__clock-date">{date}</span>
-      {running.length > 0 ? (
-        <ul className="dsp__clocks">
-          {running.map((match) => (
-            <li className="dsp__clocks-row" key={match.id}>
-              <span className="dsp__clocks-field">
-                {match.fieldId ? fieldDisplayName(state.fields[match.fieldId]?.name, match.fieldId, asTranslate(t)) : ''}
-              </span>
-              <span className="dsp__clocks-match">
-                {nameOf(state, match.participantAId)} <span className="faint">vs</span>{' '}
-                {nameOf(state, match.participantBId)}
-              </span>
-              <MatchClock match={match} className="dsp__clocks-time" />
-            </li>
-          ))}
-        </ul>
-      ) : null}
+      <RunningMatchList state={state} />
     </div>
   );
 }
@@ -249,9 +277,10 @@ function HallClock({ state, now }: { state: TournamentState; now: number }) {
 /**
  * The digital clock: the score boards' own seven-segment counter, showing the
  * wall time. Amber digits like the points counter, seconds included, with the
- * date beneath.
+ * date and the running games beneath -- the hall clock's rows in the digital
+ * dress.
  */
-function DigitalClock({ now }: { now: number }) {
+function DigitalClock({ state, now }: { state: TournamentState; now: number }) {
   const { locale, t } = useI18n();
   const date = new Intl.DateTimeFormat(intlTag(locale, 'date'), {
     weekday: 'long',
@@ -269,12 +298,22 @@ function DigitalClock({ now }: { now: number }) {
         label={`${t('display.screen.clock')}: ${value}`}
       />
       <span className="dsp__clock-date">{date}</span>
+      <RunningMatchList state={state} />
     </div>
   );
 }
 
-/** The analog wall clock: a face with hour marks and three hands. */
-function AnalogClock({ now }: { now: number }) {
+/**
+ * The analog wall clock: numerals, a minute track and three hands, flanked by
+ * the running games -- the first field's game on the left, the second's on the
+ * right, whatever the host has running.
+ *
+ * Drawn rather than photographed so it scales to any projector, but composed
+ * like a real hall clock: the hours read as numbers, a thin tick per minute
+ * sits on the rim, and every hand carries a short tail on the far side of the
+ * pin -- a stick from the centre outwards alone reads as a mockup, not a clock.
+ */
+function AnalogClock({ state, now }: { state: TournamentState; now: number }) {
   const { locale } = useI18n();
   const date = new Intl.DateTimeFormat(intlTag(locale, 'date'), {
     weekday: 'long',
@@ -285,50 +324,110 @@ function AnalogClock({ now }: { now: number }) {
   const second = time.getSeconds();
   const minute = time.getMinutes() + second / 60;
   const hour = (time.getHours() % 12) + minute / 60;
-  // A hand's endpoint from the face's centre: angles run clockwise from
-  // twelve, the way a clock is read.
-  const hand = (angleDeg: number, length: number) => {
+  // A point on the face from its centre: angles run clockwise from twelve,
+  // the way a clock is read. A negative radius lands on the far side, which is
+  // how a hand's tail is drawn without a second geometry helper.
+  const point = (angleDeg: number, radius: number) => {
     const rad = (angleDeg * Math.PI) / 180;
-    return { x: 100 + Math.sin(rad) * length, y: 100 - Math.cos(rad) * length };
+    return { x: 100 + Math.sin(rad) * radius, y: 100 - Math.cos(rad) * radius };
   };
-  const hourEnd = hand(hour * 30, 46);
-  const minuteEnd = hand(minute * 6, 70);
-  const secondEnd = hand(second * 6, 80);
+  const hourEnd = point(hour * 30, 41);
+  const hourTail = point(hour * 30, -9);
+  const minuteEnd = point(minute * 6, 67);
+  const minuteTail = point(minute * 6, -10);
+  const secondEnd = point(second * 6, 76);
+  const secondTail = point(second * 6, -18);
+  const running = runningMatches(state);
   return (
     <div className="dsp dsp--analog">
-      <svg
-        className="dsp__analog"
-        viewBox="0 0 200 200"
-        role="presentation"
-        aria-hidden="true"
-        focusable="false"
-      >
-        <circle cx="100" cy="100" r="95" className="dsp__analog-face" />
-        {Array.from({ length: 12 }, (_, i) => {
-          const start = hand(i * 30, 81);
-          const end = hand(i * 30, 90);
-          return (
-            <line key={i} x1={start.x} y1={start.y} x2={end.x} y2={end.y} className="dsp__analog-tick" />
-          );
-        })}
-        <line x1="100" y1="100" x2={hourEnd.x} y2={hourEnd.y} className="dsp__analog-hand dsp__analog-hand--hour" />
-        <line
-          x1="100"
-          y1="100"
-          x2={minuteEnd.x}
-          y2={minuteEnd.y}
-          className="dsp__analog-hand dsp__analog-hand--minute"
-        />
-        <line
-          x1="100"
-          y1="100"
-          x2={secondEnd.x}
-          y2={secondEnd.y}
-          className="dsp__analog-hand dsp__analog-hand--second"
-        />
-        <circle cx="100" cy="100" r="4.5" className="dsp__analog-pin" />
-      </svg>
-      <span className="dsp__clock-date">{date}</span>
+      <div className="dsp__analog-row">
+        {running[0] ? <AnalogSideMatch state={state} match={running[0]} side="left" /> : null}
+        <div className="dsp__analog-face-col">
+          <svg
+            className="dsp__analog"
+            viewBox="0 0 200 200"
+            role="presentation"
+            aria-hidden="true"
+            focusable="false"
+          >
+            <circle cx="100" cy="100" r="95" className="dsp__analog-face" />
+            <circle cx="100" cy="100" r="90.5" className="dsp__analog-inner" />
+            {/* The minute track: one thin tick per minute, the hour marks bolder. */}
+            {Array.from({ length: 60 }, (_, i) => {
+              const start = point(i * 6, i % 5 === 0 ? 78.5 : 84);
+              const end = point(i * 6, 89);
+              return (
+                <line
+                  key={i}
+                  x1={start.x}
+                  y1={start.y}
+                  x2={end.x}
+                  y2={end.y}
+                  className={i % 5 === 0 ? 'dsp__analog-tick' : 'dsp__analog-tick dsp__analog-tick--minor'}
+                />
+              );
+            })}
+            {/* The hours, as numbers: twelve sits at the top, then one to eleven. */}
+            {Array.from({ length: 12 }, (_, i) => {
+              const pos = point(i * 30, 65);
+              return (
+                <text key={i} x={pos.x} y={pos.y} className="dsp__analog-numeral">
+                  {i === 0 ? '12' : i}
+                </text>
+              );
+            })}
+            <line
+              x1={hourTail.x}
+              y1={hourTail.y}
+              x2={hourEnd.x}
+              y2={hourEnd.y}
+              className="dsp__analog-hand dsp__analog-hand--hour"
+            />
+            <line
+              x1={minuteTail.x}
+              y1={minuteTail.y}
+              x2={minuteEnd.x}
+              y2={minuteEnd.y}
+              className="dsp__analog-hand dsp__analog-hand--minute"
+            />
+            <line
+              x1={secondTail.x}
+              y1={secondTail.y}
+              x2={secondEnd.x}
+              y2={secondEnd.y}
+              className="dsp__analog-hand dsp__analog-hand--second"
+            />
+            <circle cx="100" cy="100" r="4.8" className="dsp__analog-pin" />
+            <circle cx="100" cy="100" r="1.8" className="dsp__analog-pin-dot" />
+          </svg>
+          <span className="dsp__clock-date">{date}</span>
+        </div>
+        {running[1] ? <AnalogSideMatch state={state} match={running[1]} side="right" /> : null}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * One running game beside the wall clock: the field named over its duel box --
+ * the same standing the row styles show, sized for the wall.
+ */
+function AnalogSideMatch({
+  state,
+  match,
+  side,
+}: {
+  state: TournamentState;
+  match: Match;
+  side: 'left' | 'right';
+}) {
+  const { t } = useI18n();
+  return (
+    <div className={`dsp__analog-side dsp__analog-side--${side}`}>
+      <span className="dsp__analog-side-field">
+        {match.fieldId ? fieldDisplayName(state.fields[match.fieldId]?.name, match.fieldId, asTranslate(t)) : ''}
+      </span>
+      <ClockDuel state={state} match={match} />
     </div>
   );
 }

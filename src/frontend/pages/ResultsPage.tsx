@@ -245,7 +245,7 @@ export function ResultsPage() {
                   {rows.length === 0 ? (
                     <tr>
                       <td colSpan={12} className="empty">
-                        No participant matches that filter.
+                        {t('results.filterEmpty')}
                       </td>
                     </tr>
                   ) : null}
@@ -344,6 +344,13 @@ export function ResultsPage() {
  */
 function GamesTable({ state, games }: { state: TournamentState; games: Match[] }) {
   const { locale, t } = useI18n();
+  // One map instead of a full fixture-list rebuild per row: `competitionFixtures`
+  // sorts every match, so calling it inside the row loop was O(n²) per render.
+  const gameNumber = useMemo(() => {
+    const numbers = new Map<string, number>();
+    competitionFixtures(state).forEach((m, index) => numbers.set(m.id, index + 1));
+    return numbers;
+  }, [state]);
   if (games.length === 0) return <Empty>{t('results.noMatches')}</Empty>;
   return (
     <div className="scroll" style={{ maxHeight: '46vh' }}>
@@ -372,7 +379,7 @@ function GamesTable({ state, games }: { state: TournamentState; games: Match[] }
             // keeps the number it was given when the draw was made. A row
             // index would read "1" on the first game played and "20" on the
             // last one, as if the last game were the first.
-            const number = competitionFixtures(state).findIndex((m) => m.id === match.id) + 1;
+            const number = gameNumber.get(match.id) ?? 0;
             return (
               <tr key={match.id}>
                 <td className="num faint tnum">{number}</td>

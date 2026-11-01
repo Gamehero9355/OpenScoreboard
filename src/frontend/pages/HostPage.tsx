@@ -98,6 +98,11 @@ export function HostPage() {
     setTreeFullscreen(false);
   }, []);
 
+  // Radball: tie / decision guidance right at the top of the desk. Computed
+  // once -- the banner needs the list twice (guard and names) -- and before the
+  // guard, like every hook in this component.
+  const openDecisions = useMemo(() => (state ? openDecisionMatches(state) : []), [state]);
+
   if (!state) {
     return (
       <div className="empty stack g3" style={{ margin: 'auto' }}>
@@ -155,27 +160,26 @@ export function HostPage() {
         <p className="banner banner--info">
           <IconUsers size={15} />
           <span className="grow">
-            No tournament is loaded. Create one, or start the demo to see the fields, the bracket and the QR join
-            links working immediately.
+            {t('host.noTournamentBanner')}
           </span>
           <Button size="sm" tone="primary" onClick={() => navigate('/setup')}>
             {t('setup.title')}
           </Button>
-          <Button size="sm" disabled={!isAdmin} onClick={() => live.command('system.demo')}>
+          <Button size="sm" disabled={!isAdmin} onClick={() => void live.commandLoud('system.demo', {}, 'error')}>
             {t('setup.demo')}
           </Button>
         </p>
       ) : null}
 
       {/* Radball: tie / decision guidance right at the top of the desk. */}
-      {state.radball && openDecisionMatches(state).length > 0 ? (
+      {state.radball && openDecisions.length > 0 ? (
         <p className="banner banner--warn">
           <strong>{t('radball.tieTitle')}</strong>
           <span className="grow small">
-            {openDecisionMatches(state)
+            {openDecisions
               .map((match) => `${nameOf(state, match.participantAId)} vs ${nameOf(state, match.participantBId)}`)
               .join(' · ')}{' '}
-            — play it on any free field, then confirm the result.
+            {t('host.decisionHint')}
           </span>
           <Button size="sm" onClick={() => navigate('/radball')}>
             {t('nav.radball')}
@@ -242,7 +246,7 @@ export function HostPage() {
                     size="sm"
                     tone="ghost"
                     disabled={!isAdmin}
-                    onClick={() => live.command('radball.qualify', {})}
+                    onClick={() => void live.commandLoud('radball.qualify', {})}
                     title={t('host.qualifyHint')}
                   >
                     {t('round.qualification')}
@@ -266,7 +270,7 @@ export function HostPage() {
                     size="sm"
                     tone="ghost"
                     disabled={!isAdmin}
-                    onClick={() => live.command('bracket.generate', { seeded: true, thirdPlaceMatch: state.tournament?.thirdPlaceMatch ?? true })}
+                    onClick={() => void live.commandLoud('bracket.generate', { seeded: true, thirdPlaceMatch: state.tournament?.thirdPlaceMatch ?? true })}
                     title={t('host.regenerateHint')}
                   >
                     {t('action.replace')}
@@ -307,7 +311,7 @@ export function HostPage() {
                 disabled={!isAdmin}
                 onClick={() => {
                   const ids = fieldIds(state);
-                  if (ids.length === 2) void live.command('match.swapFields');
+                  if (ids.length === 2) void live.commandLoud('match.swapFields');
                   else setDialog({ kind: 'swap' });
                 }}
                 title={t('dialog.swapHint')}
@@ -327,7 +331,7 @@ export function HostPage() {
                     className={cx('compact-list__row', 'compact-list__row--pick', fieldId === activeField && 'compact-list__row--active')}
                     key={fieldId}
                     onClick={() => selectField(fieldId)}
-                    title={`Control ${fieldDisplayName(field.name, fieldId, asTranslate(t))}`}
+                    title={t('host.controlField', { field: fieldDisplayName(field.name, fieldId, asTranslate(t)) })}
                   >
                     <span className="tiny faint nowrap">{fieldDisplayName(field.name, fieldId, asTranslate(t))}</span>
                     <span className="grow nowrap">
@@ -356,7 +360,7 @@ export function HostPage() {
               })}
             </div>
             <div className="panel__foot">
-              <Button size="sm" tone="primary" disabled={!isAdmin} onClick={() => live.command('match.autoAssign')}>
+              <Button size="sm" tone="primary" disabled={!isAdmin} onClick={() => void live.commandLoud('match.autoAssign')}>
                 {t('action.autoAssign')}
               </Button>
               <Button size="sm" tone="ghost" onClick={() => setDialog({ kind: 'qr' })}>
@@ -419,11 +423,11 @@ export function HostPage() {
           <SaveIndicator lastSaveAt={system?.lastSaveAt ?? null} pending={snapshot.pending} />
           <span className="statusbar__item tiny">
             <span className={cx('dot', system?.databaseOk === false && 'dot--error', system?.databaseOk && 'dot--live')} />
-            {system ? `${system.database} · ${system.eventsStored} ${t('diag.events')}` : 'database'}
+            {system ? `${system.database} · ${system.eventsStored} ${t('diag.events')}` : t('diag.database')}
           </span>
           <span className="statusbar__item tiny">
             <span className="dot dot--live" />
-            {system ? `${system.clients} ${t('diag.clients')}` : 'clients'}
+            {system ? `${system.clients} ${t('diag.clients')}` : t('diag.clients')}
           </span>
         </span>
         {/* The faint diagnostics are their own group so they move to the next
@@ -492,8 +496,7 @@ export function HostPage() {
             </header>
             <div className="modal__body">
               <p className="hint">
-                Print these and stick them to the table. Spectator codes are read-only; each field's operator
-                code lives on its own field tab and is renewed with every tournament.
+                {t('host.qrHint')}
               </p>
               <QrGallery links={snapshot.links.filter((link) => !link.purpose.startsWith('field-'))} />
             </div>
@@ -557,19 +560,6 @@ function TreeFullscreen({
     </div>
   );
 }
-
-/**
- * The queue of the field you have open.
- *
- * It lists that field's own matches first, then -- under their own heading --
- * the pairings either field may host: the final, the bronze match and anything
- * that mixes two rosters. Another field's matches are never listed, so what is
- * under Field 1 is Field 1's queue and cannot be played from Field 2's tab.
- *
- * For a manual schedule the same question -- "what is coming up?" -- is answered
- * by the schedule panel below, which is the host's own fixture list rather than
- * a field's view of it.
- */
 
 /** True for the one format whose fixtures the host typed by hand. */
 function isManualSchedule(state: TournamentState): boolean {
@@ -697,7 +687,7 @@ function QueuePanel({
   return (
     <Panel title={`${fieldName} · ${t('field.queue')} (${total})`} flush>
       {total === 0 ? (
-        <Empty>No match belongs to {fieldName}.</Empty>
+        <Empty>{t('host.emptyQueue', { field: fieldName })}</Empty>
       ) : (
         <>
           <div className="queue scroll" style={{ maxHeight: '30vh' }}>
@@ -736,13 +726,12 @@ function QueuePanel({
           </div>
           {rosterless ? (
             <p className="hint" style={{ padding: 'var(--space-3) var(--space-4) 0' }}>
-              No player is registered on a field, so each field runs its own section of the draw.{' '}
-              {fieldName} has the matches that section feeds.
+              {t('host.rosterlessHint', { field: fieldName })}
             </p>
           ) : null}
           {total > shown ? (
             <p className="hint" style={{ padding: '0 var(--space-4) var(--space-3)' }}>
-              +{total - shown} more in this queue.
+              {t('host.moreInQueue', { n: total - shown })}
             </p>
           ) : null}
         </>
@@ -783,7 +772,11 @@ function QueueRow({
         <div className="queue__label">
           {match.roundName}
           {match.isThirdPlace ? ` · ${t('round.thirdPlace')}` : ''}
-          {placed ? ` · on ${state.fields[match.fieldId as FieldId].name}` : shared ? ` · ${t('field.shared')}` : ''}
+          {placed
+            ? t('host.onField', { field: state.fields[match.fieldId as FieldId].name })
+            : shared
+              ? ` · ${t('field.shared')}`
+              : ''}
           {reason ? ` · ${reason}` : ''}
         </div>
       </div>
@@ -793,7 +786,7 @@ function QueueRow({
           <Button
             size="sm"
             onClick={() => onAssign(match.id, fieldId)}
-            title={`Assign ${matchTitle(state, match)} to ${state.fields[fieldId].name}`}
+            title={t('host.assignMatchTo', { match: matchTitle(state, match), field: state.fields[fieldId].name })}
           >
             {t('field.assignTo', { field: state.fields[fieldId].name })}
           </Button>
@@ -866,7 +859,7 @@ function FieldTabs({
             ) : (
               <span className="field-tabs__meta faint">{t('field.free')}</span>
             )}
-            {field?.controlledBy ? <span className="field-tabs__lock" title={`Controlled by ${field.controlledBy}`}>●</span> : null}
+            {field?.controlledBy ? <span className="field-tabs__lock" title={t('host.controlledBy', { who: field.controlledBy })}>●</span> : null}
           </button>
         );
       })}

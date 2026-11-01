@@ -413,7 +413,7 @@ function DecisionCard({ state, match, isAdmin }: { state: TournamentState; match
       <header className="between">
         <div className="stack g1">
           <span className="tiny dim">
-            {matchKindLabel(meta?.kind, asTranslate(t))} · {decisionReasonLabel(meta?.decisionReason, asTranslate(t))} · 1×{Math.round(seconds / 60)} min · no side change
+            {matchKindLabel(meta?.kind, asTranslate(t))} · {decisionReasonLabel(meta?.decisionReason, asTranslate(t))} · 1×{Math.round(seconds / 60)} min · {t('radball.noSideChange')}
           </span>
           <strong className="rb-decision__title">
             {nameOf(state, match.participantAId)} <span className="faint">vs</span> {nameOf(state, match.participantBId)}

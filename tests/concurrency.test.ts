@@ -250,7 +250,10 @@ describe('field ownership', () => {
 });
 
 describe('operator permissions', () => {
-  it('lets an operator score on its own field only', () => {
+  // Engine-level: the operator context carries its field and the score lands
+  // there. Field-scope enforcement itself lives in dispatch and is tested over
+  // the wire in server.test.ts ("scopes an operator token to its own field").
+  it('scores with an operator context on its own field', () => {
     const ctx = adminCtx(env.store);
     const qf1 = round(0, 0);
     const qf2 = round(0, 1);

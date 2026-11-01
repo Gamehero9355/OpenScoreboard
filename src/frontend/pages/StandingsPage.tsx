@@ -61,8 +61,7 @@ export function StandingsPage() {
     return (
       <div className="empty stack g3" style={{ margin: 'auto' }}>
         <p>
-          {state.tournament.name} has no groups, so it has no standings. A
-          knockout is ranked by the bracket instead.
+          {t('standings.noGroups', { name: state.tournament.name })}
         </p>
         <Button tone="primary" onClick={() => navigate('/bracket')}>
           {t('nav.bracket')}

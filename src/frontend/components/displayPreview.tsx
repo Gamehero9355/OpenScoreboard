@@ -75,13 +75,27 @@ function shapes(screen: DisplayScreen) {
         />
       );
 
-    /* The wall clock: a face with two hands. */
+    /* The wall clock: a face with hour dots and hands at ten past ten, the
+       pose clock icons use so both hands are clear of the numbers. */
     case 'clock':
       return (
-        <g fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+        <g fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round">
           <circle cx="24" cy="16" r="12.5" />
-          <path d="M24 16v-7.5" />
-          <path d="m24 16 6 3" />
+          {[0, 3, 6, 9].map((i) => {
+            const rad = (i * Math.PI) / 6;
+            return (
+              <circle
+                key={i}
+                cx={24 + Math.sin(rad) * 9.2}
+                cy={16 - Math.cos(rad) * 9.2}
+                r="0.4"
+                fill="currentColor"
+                strokeWidth="1.9"
+              />
+            );
+          })}
+          <path d="M24 16 18.9 12.9" strokeWidth="2.2" />
+          <path d="m24 16 7.4-4.4" />
         </g>
       );
 

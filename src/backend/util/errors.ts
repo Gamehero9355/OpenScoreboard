@@ -38,7 +38,7 @@ export class EngineError extends Error {
   }
 }
 
-export function isEngineError(error: unknown): error is EngineError {
+function isEngineError(error: unknown): error is EngineError {
   return error instanceof EngineError;
 }
 

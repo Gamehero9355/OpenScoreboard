@@ -182,16 +182,9 @@ export function App() {
     return <div className="empty">{t('app.starting')}</div>;
   }
 
-  if (isOperator || route.path.startsWith('/print')) {
-    return (
-      <>
-        {page}
-        <Toasts />
-      </>
-    );
-  }
-
-  if (isDisplay) {
+  // Operator, display and print pages render without the app shell -- their
+  // own header (or none, for a TV) is the whole chrome they get.
+  if (isOperator || isDisplay || route.path.startsWith('/print')) {
     return (
       <>
         {page}

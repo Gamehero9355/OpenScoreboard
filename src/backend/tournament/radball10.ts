@@ -43,14 +43,23 @@ import {
   radballMatchSec,
 } from '../../shared/types';
 import {
-  RADBALL10_FINAL_STRUCTURE,
   RADBALL_MIN_GROUP_SIZE,
+  radball10FinalMatchId,
   radball10FinalStructure,
+  radball10GroupId,
+  radball10GroupIdOf,
+  radball10GroupSizeOf,
   radballFinalKeys,
   placementKeys,
   type Radball10SlotSpec,
   type Radball10StructureEntry,
 } from '../../shared/radball10Structure';
+
+// The id and group-size helpers now live in shared/ (the view imports the same
+// ones); the engine keeps the names its callers know.
+export { radball10FinalMatchId, radball10GroupId };
+export const groupSizeOf = radball10GroupSizeOf;
+export const groupIdOfKey = radball10GroupIdOf;
 import { ordinal } from '../../shared/matchUtils';
 import { EngineError } from '../util/errors';
 import { groupComplete, rankedGroupTable, roundRobinFixtures } from './radball';
@@ -83,11 +92,6 @@ export const RADBALL10_PRELIMINARY_MATCHES = RADBALL10_GROUP_MATCHES * RADBALL10
 export const RADBALL10_FINAL_MATCHES = RADBALL_FINAL_KEYS.length;
 export const RADBALL10_TOTAL_MATCHES = RADBALL10_PRELIMINARY_MATCHES + RADBALL10_FINAL_MATCHES;
 
-/** One group's single round robin: n * (n - 1) / 2 fixtures. */
-export function groupRoundRobinMatches(groupSize: number): number {
-  return (groupSize * (groupSize - 1)) / 2;
-}
-
 /**
  * The final-phase structure of a competition, from its own group size.
  *
@@ -100,13 +104,7 @@ export function structureFor(state: TournamentState): Radball10StructureEntry[] 
   return radball10FinalStructure(groupSizeOf(state));
 }
 
-/** Teams per group, read off the competition's first group. */
-export function groupSizeOf(state: TournamentState): number {
-  const competition = state.radball;
-  const first = competition?.groupOrder[0];
-  const group = first ? competition?.groups[first] : null;
-  return group?.teamIds.length ?? RADBALL10_GROUP_SIZE;
-}
+
 
 /** Teams in the whole competition: both groups, added up. */
 export function teamCountOf(state: TournamentState): number {
@@ -117,33 +115,6 @@ export function teamCountOf(state: TournamentState): number {
     0,
   );
 }
-
-const STRUCTURE_BY_KEY = new Map(RADBALL10_FINAL_STRUCTURE.map((entry) => [entry.key, entry]));
-
-/** Every stage name a UI needs to render, in flow order. */
-export const RADBALL10_STAGES: Radball10Stage[] = [
-  'SETUP',
-  'GROUP_PHASE',
-  'GROUP_PHASE_COMPLETE',
-  'FINAL_PHASE_READY',
-  'PLACEMENT_MATCHES',
-  'SEMIFINALS',
-  'THIRD_PLACE',
-  'FINAL',
-  'COMPLETED',
-];
-
-export const RADBALL10_STAGE_LABEL: Record<Radball10Stage, string> = {
-  SETUP: 'Setup',
-  GROUP_PHASE: 'Preliminary round',
-  GROUP_PHASE_COMPLETE: 'Preliminary round complete',
-  FINAL_PHASE_READY: 'Final phase ready',
-  PLACEMENT_MATCHES: 'Placement matches',
-  SEMIFINALS: 'Semifinals',
-  THIRD_PLACE: '3rd / 4th place match',
-  FINAL: 'Final',
-  COMPLETED: 'Completed',
-};
 
 /* ------------------------------------------------------------------ */
 /* Setup validation                                                     */
@@ -184,11 +155,6 @@ export function validateRadball10Setup(groupSizes: number[]): void {
 /* Ids and labels                                                       */
 /* ------------------------------------------------------------------ */
 
-/** Group ids are derived from the tournament so a reload finds them again. */
-export function radball10GroupId(tournamentId: string, index: number): string {
-  return `${tournamentId}:rgroup:10:${index}`;
-}
-
 export function radball10GroupMatchId(
   tournamentId: string,
   groupIndex: number,
@@ -200,17 +166,6 @@ export function radball10GroupMatchId(
 
 export function radball10FinalPhaseId(tournamentId: string): string {
   return `${tournamentId}:rphase:final10`;
-}
-
-export function radball10FinalMatchId(tournamentId: string, key: RadballFinalKey): string {
-  return `${tournamentId}:rf10:${key.toLowerCase()}`;
-}
-
-/** The structure entry behind a final-phase key. */
-export function structureEntry(key: RadballFinalKey): Radball10StructureEntry {
-  const entry = STRUCTURE_BY_KEY.get(key);
-  if (!entry) throw new EngineError('BAD_REQUEST', `Unknown final-phase match: ${key}`);
-  return entry;
 }
 
 /** The label the UI shows instead of a team name while the slot is empty. */
@@ -512,14 +467,6 @@ export function semifinalMatch(state: TournamentState, number: 1 | 2): Match | u
   return matchOfKey(state, number === 1 ? 'SEMIFINAL_1' : 'SEMIFINAL_2');
 }
 
-/** The group id a symbolic reference (`GROUP_A`) points at. */
-export function groupIdOfKey(state: TournamentState, key: 'GROUP_A' | 'GROUP_B'): string | null {
-  const competition = state.radball;
-  if (!competition) return null;
-  const index = key === 'GROUP_A' ? 0 : 1;
-  return competition.groupOrder[index] ?? radball10GroupId(state.tournament?.id ?? '', index);
-}
-
 /* ------------------------------------------------------------------ */
 /* Final phase generation                                               */
 /* ------------------------------------------------------------------ */
@@ -727,7 +674,7 @@ export function setFinalPhaseOrder(
   if (structure.status !== 'GENERATED') {
     throw new EngineError('INVALID_STATE', 'Generate the final phase before changing its order.');
   }
-  const order = normaliseFinalOrder(requested);
+  const order = normaliseFinalOrder(requested, groupSizeOf(state));
   structure.order = order;
   reorderQueueAround(state, order.map((key) => radball10FinalMatchId(tournament.id, key)));
   mut.matchOrder = [...state.matchOrder];
@@ -735,7 +682,13 @@ export function setFinalPhaseOrder(
   mut.urgency = 'immediate';
   pushEvent(mut, 'TOURNAMENT_PHASE_UPDATED', {
     key: 'event.finalPhaseOrder',
-    params: { rounds: order.map((key) => structureEntry(key).roundName).join(' → ') },
+    // The matches carry the labels, so a twelve-team order renders its own
+    // placement rounds without a ten-team lookup table in between.
+    params: {
+      rounds: order
+        .map((key) => state.matches[radball10FinalMatchId(tournament.id, key)]?.roundName ?? key)
+        .join(' → '),
+    },
   });
 }
 

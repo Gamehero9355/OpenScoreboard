@@ -37,7 +37,7 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const SIDES = {
   client: {
     output: 'dist/client',
-    inputs: ['src/frontend', 'src/shared', 'public', 'index.html', 'vite.config.mts', 'tsconfig.json', 'package.json'],
+    inputs: ['src/frontend', 'src/shared', 'public', 'src/frontend/index.html', 'vite.config.mts', 'tsconfig.json', 'package.json'],
   },
   server: {
     output: 'dist/server',

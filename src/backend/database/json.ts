@@ -156,21 +156,32 @@ export class JsonStorageAdapter implements StorageAdapter {
   }
 
   async pruneEvents(keepNewest: number): Promise<number> {
-    const events = await this.loadEvents(keepNewest);
-    const removed = Math.max(0, this.eventCount - events.length);
-    await writeFile(
-      this.eventsPath,
-      events.length
-        ? `${events
-            .slice()
-            .reverse()
-            .map((event) => JSON.stringify(event))
-            .join('\n')}\n`
-        : '',
-      'utf8',
+    // Serialised through the same queue as the appends: a prune that ran
+    // alongside an in-flight append could truncate events that were just
+    // written and desynchronise `eventCount` from the file.
+    const run = async (): Promise<number> => {
+      const events = await this.loadEvents(keepNewest);
+      const removed = Math.max(0, this.eventCount - events.length);
+      await writeFile(
+        this.eventsPath,
+        events.length
+          ? `${events
+              .slice()
+              .reverse()
+              .map((event) => JSON.stringify(event))
+              .join('\n')}\n`
+          : '',
+        'utf8',
+      );
+      this.eventCount = events.length;
+      return removed;
+    };
+    const queued = this.writeQueue.then(run, run);
+    this.writeQueue = queued.then(
+      () => undefined,
+      () => undefined,
     );
-    this.eventCount = events.length;
-    return removed;
+    return queued;
   }
 
   private async compactIfNeeded(force = false): Promise<void> {

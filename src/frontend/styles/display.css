@@ -828,6 +828,14 @@
   gap: var(--space-5);
 }
 
+/* The two clock dresses that list the running games breathe wider: a wall
+   read from across the hall needs space between the readout, the date and the
+   games, not one packed block. */
+.dsp--clock,
+.dsp--digital {
+  gap: var(--space-7);
+}
+
 .dsp__headline {
   font-size: clamp(3rem, 15vw, 12rem);
   font-weight: 800;
@@ -1024,28 +1032,123 @@
   stroke: var(--line-strong);
   stroke-width: 2;
 }
+/* The quiet ring between rim and numerals, so the face reads as an instrument
+   rather than an empty circle. */
+.dsp__analog-inner {
+  fill: none;
+  stroke: var(--line);
+  stroke-width: 1;
+}
 .dsp__analog-tick {
   stroke: var(--text-dim);
-  stroke-width: 3.5;
+  stroke-width: 4.5;
   stroke-linecap: round;
+}
+.dsp__analog-tick--minor {
+  stroke-width: 1.6;
+  opacity: 0.6;
+}
+.dsp__analog-numeral {
+  fill: var(--text);
+  font-size: 17px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  text-anchor: middle;
+  dominant-baseline: central;
 }
 .dsp__analog-hand {
   stroke-linecap: round;
 }
 .dsp__analog-hand--hour {
   stroke: var(--text);
-  stroke-width: 8;
+  stroke-width: 7;
 }
 .dsp__analog-hand--minute {
   stroke: var(--text);
-  stroke-width: 5;
+  stroke-width: 4.5;
 }
 .dsp__analog-hand--second {
   stroke: var(--warn);
-  stroke-width: 2;
+  stroke-width: 1.8;
 }
 .dsp__analog-pin {
   fill: var(--text);
+}
+/* The centre dot picks the second hand's colour up, so the pin reads as the
+   hands' mount rather than a dot that happens to be there. */
+.dsp__analog-pin-dot {
+  fill: var(--warn);
+}
+
+/* The wall clock flanked by the running games: three columns, the face always
+   dead centre whichever sides hold a game. The cards claim their column by
+   side, so a missing game leaves its third empty instead of shifting the
+   clock off the middle of the wall. */
+.dsp__analog-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-6);
+  width: 100%;
+}
+.dsp__analog-face-col {
+  grid-column: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-5);
+}
+/* A transparent wrapper: the field name sits over its duel box. */
+.dsp__analog-side {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-3);
+  justify-self: center;
+  min-width: 0;
+  max-width: 100%;
+}
+.dsp__analog-side--left {
+  grid-column: 1;
+}
+.dsp__analog-side--right {
+  grid-column: 3;
+}
+.dsp__analog-side-field {
+  font-size: clamp(1rem, 1.8vw, 1.5rem);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+}
+/* On the wall the duel reads from across the hall, so its type scales past
+   what the row styles under the digital readout need. */
+.dsp__analog-side .dsp__clocks-duel {
+  padding: var(--space-4) var(--space-6);
+}
+.dsp__analog-side .dsp__clocks-team {
+  font-size: clamp(1.3rem, 2.8vw, 2.4rem);
+}
+.dsp__analog-side .dsp__clocks-score {
+  font-size: clamp(2.2rem, 5.5vw, 4.6rem);
+}
+.dsp__analog-side .dsp__clocks-time {
+  font-size: clamp(1.6rem, 3.4vw, 2.7rem);
+}
+/* A wall that is not wide enough for three columns stacks them: the clock on
+   top, the games under it. */
+@media (max-width: 900px) {
+  .dsp__analog-row {
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: center;
+  }
+  .dsp__analog-face-col {
+    grid-row: 1;
+  }
+  .dsp__analog-side--left,
+  .dsp__analog-side--right {
+    grid-column: 1;
+  }
 }
 
 /* The match clocks under the wall clock. This is what makes the clock screen
@@ -1054,37 +1157,62 @@
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: var(--space-3) var(--space-5);
+  gap: var(--space-4) var(--space-7);
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
+/* Each running game is a transparent wrapper: the field's name over its duel
+   box, so the label labels the box without living inside it. */
 .dsp__clocks-row {
   display: flex;
-  align-items: baseline;
+  flex-direction: column;
+  align-items: center;
   gap: var(--space-3);
-  padding: var(--space-2) var(--space-4);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-lg);
-  background: var(--surface);
-  box-shadow: var(--shadow-1);
 }
 
 .dsp__clocks-field {
-  font-size: var(--step--1);
+  font-size: clamp(0.95rem, 1.5vw, 1.25rem);
   font-weight: 750;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--text-faint);
 }
 
-.dsp__clocks-match {
-  font-weight: 650;
+/* The duel: one team name on each side, the live score between them with the
+   game's own clock centred under it. Baseline alignment puts the team names on
+   the score's line, where the standings are read, rather than floating them
+   between the two rows. */
+.dsp__clocks-duel {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-6);
+  padding: var(--space-3) var(--space-6);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-1);
+}
+.dsp__clocks-team {
+  font-size: clamp(1.35rem, 2.9vw, 2.5rem);
+  font-weight: 700;
 }
 
+/* The live score with the game's clock stacked under it, centred in the duel. */
+.dsp__clocks-standing {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  line-height: 1.05;
+}
+.dsp__clocks-score {
+  font-size: clamp(1.55rem, 3.3vw, 2.8rem);
+  font-weight: 800;
+}
 .dsp__clocks-time {
-  font-size: clamp(1.3rem, 2.6vw, 2.2rem);
+  font-size: clamp(1.25rem, 2.6vw, 2.2rem);
   font-weight: 800;
 }
 

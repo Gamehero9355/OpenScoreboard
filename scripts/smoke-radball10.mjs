@@ -11,7 +11,7 @@
 import WebSocket from 'ws';
 import { PROTOCOL_VERSION } from '../dist/server/shared/protocol.js';
 
-const base = process.argv[2] ?? 'ws://127.0.0.1:39411';
+const base = process.argv[2] ?? 'ws://127.0.0.1:3000';
 const token = process.argv[3];
 
 if (!token) {
@@ -51,13 +51,27 @@ const pause = () => new Promise((resolve) => setTimeout(resolve, THINK));
 
 function send(action, payload = {}) {
   const requestId = `r${++seq}`;
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     waiting.set(requestId, resolve);
+    // A server that stops acking must not wedge the run silently.
+    const timer = setTimeout(() => reject(new Error(`no ack for ${action} within 10s`)), 10_000);
+    waiting.set(requestId, (message) => {
+      clearTimeout(timer);
+      resolve(message);
+    });
     ws.send(JSON.stringify({ t: 'cmd', requestId, action, payload }));
   });
 }
 
-const OPEN = () => new Promise((resolve) => ws.on('open', resolve));
+const OPEN = () =>
+  new Promise((resolve, reject) => {
+    // A wrong URL or a dead server must fail loudly, not hang forever.
+    ws.once('error', reject);
+    ws.on('open', () => {
+      ws.off('error', reject);
+      resolve();
+    });
+  });
 
 const httpBase = base.replace(/^ws/, 'http');
 

@@ -3,8 +3,7 @@
  * starting, pausing, finishing, cancelling and the automatic next-match flow.
  */
 import type { FieldId, Match, TournamentState } from '../../shared/types';
-import { compareFieldIds } from '../../shared/types';
-import { homeFieldOf } from '../../shared/matchUtils';
+import { fieldIds, homeFieldOf, isLiveMatchState } from '../../shared/matchUtils';
 import { EngineError } from '../util/errors';
 import { recalculateRadball, schedulableOn, teamLiveMatches } from './radball';
 import { assertFinalPhaseDependency, requiresShootout } from './radball10';
@@ -24,26 +23,24 @@ import {
   touchMatch,
 } from './state';
 
-/** All playing-field ids in canonical numeric order. The tournament can be
- *  configured with 1..MAX_FIELDS fields, so nothing here may assume two. */
-export function fieldIds(state: TournamentState): FieldId[] {
-  return Object.keys(state.fields).sort(compareFieldIds);
-}
-
 /* ------------------------------------------------------------------ */
 /* Selectors                                                          */
 /* ------------------------------------------------------------------ */
 
-function queueRank(state: TournamentState, matchId: string): number {
-  const index = state.matchOrder.indexOf(matchId);
-  return index === -1 ? Number.MAX_SAFE_INTEGER : index;
-}
-
-/** Ready matches that are not on a field yet, in queue order. */
+/** Ready matches that are not on a field yet, in queue order. The rank map
+ *  keeps the sort from running an `indexOf` per comparison over every call --
+ *  this selector runs on each field's "next match" lookup and after every
+ *  finish. */
 function readyMatches(state: TournamentState): Match[] {
+  const rank = new Map(state.matchOrder.map((id, index) => [id, index]));
   return Object.values(state.matches)
     .filter((m) => m.state === 'READY' && !m.fieldId)
-    .sort((a, b) => queueRank(state, a.id) - queueRank(state, b.id) || a.round - b.round || a.position - b.position);
+    .sort(
+      (a, b) =>
+        (rank.get(a.id) ?? Number.MAX_SAFE_INTEGER) - (rank.get(b.id) ?? Number.MAX_SAFE_INTEGER) ||
+        a.round - b.round ||
+        a.position - b.position,
+    );
 }
 
 /**
@@ -109,7 +106,7 @@ export function assignMatchToField(
 
   const occupant = field.matchId ? state.matches[field.matchId] : null;
   if (occupant && occupant.id !== matchId) {
-    if (occupant.state === 'RUNNING' || occupant.state === 'PAUSED' || occupant.state === 'HALFTIME') {
+    if (isLiveMatchState(occupant.state)) {
       throw new EngineError(
         'FIELD_BUSY',
         `${field.name} is running ${occupant.roundName}. Finish or unassign it first.`,
@@ -160,7 +157,7 @@ export function unassignField(
   if (!field) throw new EngineError('FIELD_NOT_FOUND', `Field ${fieldId} does not exist.`);
   const match = field.matchId ? state.matches[field.matchId] : null;
   if (match) {
-    if (match.state === 'RUNNING' || match.state === 'PAUSED' || match.state === 'HALFTIME') {
+    if (isLiveMatchState(match.state)) {
       throw new EngineError('FIELD_BUSY', `Stop ${match.roundName} before clearing ${field.name}.`);
     }
     match.fieldId = null;
@@ -185,10 +182,10 @@ export function swapFields(state: TournamentState, mut: Mutation, fieldA: FieldI
   if (!a || !b) throw new EngineError('FIELD_NOT_FOUND', 'One of the selected fields does not exist.');
   const aMatch = a.matchId ? state.matches[a.matchId] : null;
   const bMatch = b.matchId ? state.matches[b.matchId] : null;
-  if (aMatch && (aMatch.state === 'RUNNING' || aMatch.state === 'PAUSED' || aMatch.state === 'HALFTIME')) {
+  if (aMatch && isLiveMatchState(aMatch.state)) {
     throw new EngineError('FIELD_BUSY', 'Stop the running match before swapping fields.');
   }
-  if (bMatch && (bMatch.state === 'RUNNING' || bMatch.state === 'PAUSED' || bMatch.state === 'HALFTIME')) {
+  if (bMatch && isLiveMatchState(bMatch.state)) {
     throw new EngineError('FIELD_BUSY', 'Stop the running match before swapping fields.');
   }
   a.matchId = bMatch?.id ?? null;
@@ -515,9 +512,15 @@ export function resetMatch(state: TournamentState, matchId: string, ctx: Ctx, mu
   if (!match) throw new EngineError('MATCH_NOT_FOUND', 'That match no longer exists.');
   if (match.state === 'CANCELLED') {
     match.state = match.fieldId ? 'ASSIGNED' : 'READY';
-    match.locked = false;
     touchMatch(mut, match.id);
     resolveBracket(state, ctx, mut);
+    // Reactivating a cancelled Radball fixture re-opens its group: the
+    // standings marks, qualification and dependent decisions have to follow,
+    // the same rollback a reset result gets below. `locked` is deliberately
+    // left as it was -- the fixtures that carry the flag (Radball groups,
+    // manual fixtures, the grand-final reset) are pinned so resolveBracket
+    // never re-derives their sides.
+    recalculateRadball(state, ctx, mut);
     pushEvent(mut, 'MATCH_RESET', { key: 'event.matchReactivated', params: { round: match.roundName } }, {
       matchId: match.id,
     });

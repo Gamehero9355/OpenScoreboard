@@ -51,6 +51,7 @@ export function applyDeltaToState(previous: TournamentState, delta: Delta): Tour
   if (delta.teamLibrary !== undefined) state.teamLibrary = delta.teamLibrary;
   if (delta.savedTournaments !== undefined) state.savedTournaments = delta.savedTournaments;
   if (delta.fields) for (const field of delta.fields) state.fields[field.id] = field;
+  if (delta.removedFieldIds) for (const id of delta.removedFieldIds) delete state.fields[id];
   if (delta.participants) for (const participant of delta.participants) state.participants[participant.id] = participant;
   if (delta.removedParticipantIds) {
     for (const id of delta.removedParticipantIds) delete state.participants[id];
@@ -188,6 +189,14 @@ export class LiveClient {
   private open(): void {
     if (this.disposed) return;
     this.clearReconnect();
+    // A superseded socket (StrictMode's double mount, connect() twice) is
+    // neutralised by the identity checks below, but it would still hold a
+    // server slot open until TCP gives up: close it before opening the new one.
+    try {
+      this.socket?.close();
+    } catch {
+      /* ignore */
+    }
     let socket: WebSocket;
     try {
       socket = new WebSocket(this.url());
@@ -461,6 +470,23 @@ export class LiveClient {
 
   resync(): void {
     this.sendRaw({ t: 'resync' });
+  }
+
+  /**
+   * Send a command and surface a refusal as a toast. For the buttons that do
+   * not otherwise handle the ack (generate, auto-assign, demo, complete, …):
+   * the server answers a refused action only through the ack -- no notify is
+   * broadcast -- so a call site that ignores the result leaves the host
+   * staring at an unchanged screen with no idea why.
+   */
+  async commandLoud(
+    action: string,
+    payload: Record<string, unknown> = {},
+    level: Toast['level'] = 'warn',
+  ): Promise<CommandResult> {
+    const result = await this.command(action, payload, { silent: true });
+    if (!result.ok) this.pushToast(level, result.error ?? tr('err.generic'));
+    return result;
   }
 
   /**

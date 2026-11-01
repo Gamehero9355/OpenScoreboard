@@ -207,8 +207,10 @@ export function PrintPage({ kind }: { kind: PrintKind }) {
       ) : null}
 
       <footer className="small dim">
-        Scores recorded on {state.settings.fieldNames.join(' and ')} · every change is kept in the local event log
-        ({state.events.length} recent entries shown in the app, full history exportable as CSV).
+        {t('print.footer', {
+          fields: state.settings.fieldNames.join(' and '),
+          count: state.events.length,
+        })}
       </footer>
     </div>
   );

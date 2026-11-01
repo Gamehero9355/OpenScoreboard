@@ -31,6 +31,25 @@ const BOOT_PAGE_URL = `data:text/html,${encodeURIComponent(
 )}`;
 
 /**
+ * Re-read the server's live network info, so the guard and the join address
+ * follow a LAN address that changed after startup. DHCP re-assigns and access
+ * points get switched -- routine at venues -- and the server re-detects both;
+ * an origin set frozen at boot would shunt every in-app navigation to the
+ * system browser and make "Copy join address" hand out a dead URL.
+ */
+function refreshOrigins() {
+  if (!server) return;
+  const url = server.network().url || server.url;
+  if (url && url !== baseUrl) baseUrl = url;
+  try {
+    ownOrigins.add(new URL(url).origin);
+  } catch {
+    /* an unreadable base URL still leaves the loopback fallback below */
+  }
+  ownOrigins.add(`http://127.0.0.1:${server.port}`);
+}
+
+/**
  * True when `url` points at the local server.
  *
  * Compared by origin, never by a string prefix: `'http://127.0.0.1'.startsWith`
@@ -38,6 +57,7 @@ const BOOT_PAGE_URL = `data:text/html,${encodeURIComponent(
  * machine entirely. A malformed URL belongs to nobody, so it is refused.
  */
 function isOwnUrl(url) {
+  refreshOrigins();
   try {
     return ownOrigins.has(new URL(url).origin);
   } catch {
@@ -77,6 +97,14 @@ async function start() {
   // Vite dev server is used and the backend is started separately by `npm run dev`.
   if (DEV_URL) {
     baseUrl = DEV_URL.replace(/\/$/, '');
+    // The dev server is ours too: without it in the set, the navigation guard
+    // would shunt in-app navigations (display routes, window.open) to the
+    // system browser because `isOwnUrl` knows no origin at all.
+    try {
+      ownOrigins.add(new URL(DEV_URL).origin);
+    } catch {
+      /* an unreadable DEV_URL falls back to loopback handling below */
+    }
     buildMenu(dataDir);
     openWindow('host', '/host', { width: 1500, height: 940 });
     focusMeetingDisplay();
@@ -107,7 +135,15 @@ async function start() {
   ownOrigins.add(`http://127.0.0.1:${server.port}`);
 
   buildMenu(dataDir);
-  hostWin.loadURL(adminUrl);
+  // A failed load (server died between listen and load, a hardening tool
+  // blocking loopback) must not leave the boot page up forever with no error.
+  hostWin.loadURL(adminUrl).catch(() => {
+    hostWin.loadURL(
+      `data:text/html,${encodeURIComponent(
+        '<!doctype html><html><body style="margin:0;height:100vh;display:grid;place-items:center;background:#0b0d10;color:#8b93a1;font:15px system-ui,sans-serif"><p>The local server did not answer. Restart the app.</p></body></html>',
+      )}`,
+    ).catch(() => undefined);
+  });
   focusMeetingDisplay();
 }
 
@@ -291,6 +327,7 @@ function buildMenu(dataDir) {
           label: 'Copy join address',
           click: async () => {
             const { clipboard } = require('electron');
+            refreshOrigins();
             clipboard.writeText(baseUrl);
             const win = windows.get('host');
             if (win) win.focus();
@@ -321,7 +358,7 @@ function buildMenu(dataDir) {
               type: 'info',
               title: 'Tournament Scoreboard',
               message: `Tournament Scoreboard ${app.getVersion()}`,
-              detail: `Local server: ${baseUrl}\nData folder: ${dataDir}\n\nRuns entirely offline on your own network.`,
+              detail: `Local server: ${(server && server.network().url) || baseUrl}\nData folder: ${dataDir}\n\nRuns entirely offline on your own network.`,
             }),
         },
       ],

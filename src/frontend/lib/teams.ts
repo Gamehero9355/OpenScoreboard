@@ -118,8 +118,9 @@ const COLUMN_HEADERS = new Set([
   'elite',
 ]);
 
-/** Split one line on `,` or `;`, honouring double-quoted cells. */
-function splitCsvLine(line: string): string[] {
+/** Split one line on `,` or `;`, honouring double-quoted cells. Shared with the
+ * setup wizard, which parses the same paste formats. */
+export function splitCsvLine(line: string): string[] {
   const separator = line.includes(';') && !line.includes(',') ? ';' : ',';
   const cells: string[] = [];
   let current = '';

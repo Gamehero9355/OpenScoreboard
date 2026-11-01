@@ -260,6 +260,28 @@ third-party action is trusted with a token that can write to the repository.
 
 ### Changed
 
+- **All three clock styles show what is on the fields.** The hall clock listed
+  the running games under the time, but the other two dresses dropped them —
+  a clock screen that said nothing about the hall it hangs in. The digital
+  clock prints the same running-game rows under its readout as the hall clock
+  does, and the wall clock stands them beside it: the first field's game in a
+  card on the left, the second's on the right, the face staying dead centre
+  whichever sides are empty. Every game reads the same way in all three styles:
+  the field's name sits over its box, one team name flanks each side of the
+  live score, and the game's own clock runs centred under it — and on a wall
+  too narrow for three columns the wall clock's games stack under the face
+  instead.
+
+- **The wall clock is drawn like a wall clock.** The analog clock screen was a
+  circle with twelve dashes and three sticks through the middle — no numbers, no
+  minute track, nothing for the eye to anchor on — so at projector size it read
+  as a sketch rather than a clock. The face now carries the hours as numerals, a
+  thin tick per minute on the rim with the hour marks bolder, and hands with the
+  short tails a real clock's hands have on the far side of the pin; the centre
+  pin picks the second hand's amber up. The clock tile in the display screen
+  picker shows the same idea in miniature, hands at ten past ten so both are
+  clear of the numbers.
+
 - **Filing a team in the library needs only a name.** The two players were
   required everywhere a squad could be entered — the add form, the edit form and
   every row of a pasted list — so a host who wanted to file a squad before its
@@ -389,7 +411,158 @@ third-party action is trusted with a token that can write to the repository.
   the one place the count lives, and everything else reads the ceiling from it,
   so a format gaining a step is one change rather than seven.
 
+- **`PORT` now reaches the backend, not only the dev proxy.** `npm run dev` binds
+  the backend to the port persisted in the settings while `vite.config.mts`
+  proxied `/api`, `/logos` and `/ws` to `PORT` or 3000 — on a checkout whose
+  settings say 3051, every dev-client request went nowhere until `PORT=3051` was
+  set by hand and silently ignored anyway. The backend now honours `PORT` for
+  the dev session (never writing it back into the persisted settings), so
+  `PORT=3051 npm run dev` points both halves of the stack at the same server.
+
+- **Roughly one hundred interface strings that nothing could ever show are
+  gone.** The catalogue carried 97 English keys — and their German lines — that
+  no code references: leftovers from removed screens and renamed features
+  ("Firewall & connection check", "Back to the host dashboard", print
+  navigation, …). TypeScript derives the key set from the English catalogue, so
+  a key that *is* used somewhere is a compile error, and the catalogue came
+  through the sweep at 3075 lines.
+
 ### Fixed
+
+- **Correcting a finished knockout match re-derives the bracket.** `match.correct`
+  on a FINISHED match un-finished it — cleared the winner, reopened the state —
+  but never walked the tree afterwards, so a corrected semifinal left the final
+  holding the team that had *lost*. The host could then start the final with the
+  wrong side in it, and correcting a decided final left a COMPLETED tournament
+  with no champion until some unrelated event happened to re-run completion.
+  The correction path now resolves the bracket and re-evaluates the tournament
+  the same way `match.reset` always has. A regression test replays exactly that
+  semifinal.
+
+- **Removing a playing field now reaches every connected screen.** The engine
+  marked the field as changed, but a removed field has no live entry to send, so
+  `buildDelta` dropped it silently and the delta protocol had no way to say
+  "gone": every dashboard, display and operator page kept the ghost field —
+  tabs, queues, dead links — until the browser happened to reload. `Delta`
+  carries `removedFieldIds` now, the client deletes on it, and restoring a
+  backup or wiping the tournament reports whatever vanished the same way, so
+  no wholesale replacement leaves ghosts behind.
+
+- **Adding a Radball team over the wire works.** `participant.add` validated
+  `players` and `logo` — and then the dispatcher built the engine call without
+  them, so every Radball add failed its own two-players rule and a crest was
+  silently dropped on every other format. `participant.update` strips `logo` no
+  more: the engine has always applied it, the validator just threw it away
+  first. The roster validators also refuse at the engine's own ceiling
+  (256 participants) instead of letting 512 through to a mid-apply error.
+
+- **A manual schedule keeps preloading after a team's first game.** The busy
+  check that keeps a team off two fields at once counted *finished* fixtures —
+  which keep their field — as still occupying the team, so once Team A had
+  played on Field 1, no later A fixture was ever auto-preloaded again, for the
+  rest of the event. Only live and assigned fixtures occupy a team now, the
+  same set the live assignment guard has always used.
+
+- **Renaming a manual-schedule round moves the whole queue with it.** The
+  rename renumbered every match after the new boundary, but only the renamed
+  one was marked on the mutation — the delta kept the old `round` values on
+  the wire and clients sorted their queues by numbers the server no longer
+  had, until a full reload quietly fixed it.
+
+- **A qualification final round produces a fixture for every pair.** The
+  ranking-matches mode drew its round names from a fixed four-entry list, so
+  an event with more than eight qualifiers silently stopped generating
+  matches — five teams qualified, four fixtures. Names are generated from the
+  pair index now (5th, 7th, 9th, …), so any qualifier count works.
+
+- **Reactivating a cancelled Radball fixture reopens its group.** The
+  CANCELLED branch of `match.reset` re-derived the bracket and stopped there,
+  leaving the standings marks and qualification stale until the next
+  unrelated recalculation — and it unlocked the fixture, discarding the pin
+  that keeps Radball groups from being re-derived. It recalculates now and
+  leaves the pin alone.
+
+- **The standings no longer re-announce themselves.** `recalculateRadball`
+  captured each team's previous standing *after* it had already replaced the
+  tables with fresh, unmarked rows, so every recompute of a completed group
+  read "open" as the before-state: one goal anywhere re-fired the other
+  group's TEAM_ADVANCED and TEAM_ELIMINATED lines into the audit log and the
+  activity feed. The previous marks are read before the replacement now, so
+  only genuine transitions are announced.
+
+- **A refused command no longer fails silently.** The server answers a refused
+  action only through the command's ack — no notification is broadcast — so
+  the buttons that never looked at the result left the host staring at an
+  unchanged screen: generate bracket, auto-assign, demo, complete tournament,
+  the backup switch, the operator's clock toggle. They all surface the refusal
+  now, and the reset dialog stays open with the typed text when the
+  confirmation is mistyped instead of closing on a no-op.
+
+- **The setup wizard parses each roster once per keystroke instead of three
+  times.** The effective setup, the field badges and the library picker each
+  re-split every CSV blob on every character typed. The parsed rows now feed
+  all three, and the one CSV splitter the two files shared lives in one place.
+
+- **The hall reads German where the pages hardcoded English.** About twenty
+  strings across the host dashboard, the print sheet, the standings, results,
+  the Radball decision card, the World Cup page, the QR panel and the
+  shootout panel are in the catalogue now, with proper German — including the
+  10-team page's champion banner, which claimed "all ten places assigned"
+  even for a twelve-team event and now names the real count.
+
+- **The WebSocket sends to a stalled client are bounded.** A phone whose TCP
+  window wedges keeps answering pings at the OS level, so nothing reaped it —
+  but its send buffer grew for the whole event. A socket holding more than a
+  megabyte of undrained deltas is dropped, and its own reconnect + resync
+  does the repair.
+
+- **A retried tap no longer pays twice.** The de-duplication lookup ran after
+  the rate token was spent, so a double-fired command over a flaky connection
+  both got its cached answer and pushed a burst of score taps closer to the
+  ceiling. Retries are answered first now, tokens spent on new commands only.
+
+- **The SQLite audit log prunes itself.** The JSON driver self-compacts, but
+  the SQLite driver — the one normally in use — kept every row of every past
+  event until someone clicked Prune. The retention policy runs at startup and
+  hourly now, for both drivers alike.
+
+- **The cross-site defence covers reading as well as writing.** The Host and
+  Origin anchor guarded only mutating methods, so a DNS-rebound page on the
+  host PC — same-origin for the browser by construction — could *read* the
+  admin side: `GET /api/links` answers with the admin token and every
+  operator token. The anchor now applies to every `/api` method, and the
+  WebSocket upgrade applies it too: a browser cannot open a socket without an
+  Origin, and one that names a host the server does not answer for is refused
+  before it can be greeted as admin. Reading a logo from the folder also
+  refuses symlinks now, the rule the listing already applied, so the served
+  set and the documented one agree.
+
+- **A damaged SQLite file falls back without holding it open.** The handle
+  stayed open across the fallback to JSON, which on Windows keeps the file
+  locked against a later repair or delete.
+
+- **A restore body is the only large one.** The 12 MB body limit sat on every
+  POST route; everything except the backup restore now stops at 256 KB, the
+  same cap WebSocket commands have, so one LAN peer cannot feed megabyte
+  bodies to the single event loop that also scores the hall.
+
+- **The desktop shell follows a network change.** The navigation guard and
+  "Copy join address" froze the LAN address at startup; an IP re-assigned
+  mid-event sent every in-app navigation to the system browser and copied a
+  dead URL. Both read the server's live network info now, and a host window
+  whose first load fails shows a readable error instead of the boot page
+  forever.
+
+- **The diagnostic scripts fail loudly instead of hanging.** `smoke-radball10`
+  and `queue-trace` waited on `open` with no error handler, so a wrong URL
+  meant a silent hang; both time out with a readable message, and
+  `queue-check` names a missing build or an error response instead of
+  throwing a stack.
+
+- **Empty states say what they are.** The World Cup page's explainer counted
+  an empty group as one team; a failed logo fetch is no longer cached as "no
+  logos" for the whole session; and the one test whose title claimed more
+  than its assertions now says what it does.
 
 - **The host dashboard's status bar keeps its rows together.** The bar at the
   bottom of the host page was one long queue of items that wrapped wherever the
@@ -716,6 +889,114 @@ third-party action is trusted with a token that can write to the repository.
   its ink back to 75% at 80% zoom (and from 23% to 74% at 67%), on the software
   raster and on ANGLE alike. At 100% and above the query is false and the row's
   paint is byte-for-byte what it was.
+
+- **Group standings now break points ties by goal difference.** The table
+  computed goal difference *after* sorting by it — every row still carried its
+  initial 0 when the comparator ran, so the effective order was points, goals
+  scored, draw order, and a team with +2 never ranked above a team with +1 on
+  the same points. The same backwards cascade sat inside the head-to-head
+  table, so it silently disagreed with the documented §9/§10 rules everywhere
+  the ranking mattered: qualification cuts, decision-match demands and the
+  champion of a lone group.
+
+- **A team that plays in a Radball group can no longer be removed from the
+  roster.** Nothing stopped it: the group kept the removed team in its member
+  list, the table grew a permanent "Unknown" row, and in the ten-team format
+  the frozen group ranking resolved final-phase slots onto an id that could
+  never be filled again — the tournament could not complete. The engine now
+  refuses with the same wording as the "already has results" guard: reset the
+  tournament to remove them.
+
+- **Regenerating a bracket can no longer leave stale field pointers behind it.**
+  The draw rebuild deleted every match without freeing the fields, so every
+  field that had been showing a match skipped the documented "pick up the first
+  match you own" opening-round assignment — silently, until someone assigned by
+  hand. And the command is refused for a Radball competition now, where it used
+  to lay a knockout over the group stage and leave standings and final phase
+  pointing at matches that no longer existed.
+
+- **A manual schedule cannot be double-booked through a pinned fixture any
+  more.** The fixtures a host pinned to fields were assigned without the
+  "team already on another field" check every other path enforces, so a payload
+  with one team pinned to two fields started both matches. A pin that cannot be
+  honoured now falls back to the queue instead of quietly breaking the rule.
+
+- **Correcting a finished score keeps the match where the engine can see it.**
+  The correction reset the match to READY but kept its old field link, which
+  dropped it out of every queue (they all require an empty field) while the
+  operator screens still listed it there — invisible to auto-assign forever. It
+  follows the same field handling as a reset now.
+
+- **Resetting a match clears a decided shootout.** A reset left the 4-metre
+  decision in place, the next attempt was refused ("already decided") and a
+  level re-finish silently re-applied the old winner.
+
+- **Hand-set participants on a bracket match stay hand-set.** Setting the two
+  sides overwrote only the names; the slot sources underneath kept pointing at
+  the feeders, and the next resolve re-filled the slots the host had just
+  cleared. The override rewrites the sources, exactly as editing a single slot
+  always did.
+
+- **A twelve-team league's final-phase order is accepted.** The payload
+  validators only knew the ten-team keys, so the wizard's own
+  "11th / 12th place" order was refused at creation and at every reorder — and
+  the reorder engine normalised against a five-team group, dropping the match
+  from the queue. The validators accept the generalised shape now and the
+  engine normalises against the competition's real group size.
+
+- **Qualification reliably refuses an unresolved tie.** The guard filtered for
+  a status that freshly built rows never carry, so it could never fire;
+  protection now comes from the same tie detection the table screen uses.
+
+- **A shootout decision is stamped from the engine's clock, not the wall** — a
+  purity fix that also makes the timestamp testable.
+
+- **The host diagnostics show real CPU usage.** The "cpu" figure was the
+  process's cumulative CPU-seconds mislabelled as a percentage — after an hour
+  at half load it read 1800%. It is a delta over wall time now.
+
+- **The audit log can no longer lose events to a concurrent prune.** The prune
+  rewrote the event file outside the write queue the appends are serialised
+  through, so a prune racing a debounced save could truncate events that were
+  just appended and desynchronise the line counter that drives compaction. It
+  queues through the same chain now.
+
+- **The operator PIN survives a refused settings patch untouched.** The PIN was
+  written to disk *before* the settings were applied; if the engine refused the
+  patch (a field still in use, say), the settings rolled back but the PIN had
+  already changed. It is written after the apply now.
+
+- **A cleared tournament reaches the connected screens immediately.** The wipe
+  saved and emitted nothing, so every open display kept rendering the old
+  competition until it happened to resync. It broadcasts the same full snapshot
+  a restore does.
+
+- **The last field releases are persisted before the storage closes.** Quitting
+  closed the WebSocket server and the database without waiting for the sockets'
+  close events — the field-release each client's disconnect triggers — so a
+  release could land in a closed database and surface as a spurious "snapshot
+  save failed". Shutdown now waits (capped at a fraction of a second per
+  client) before the final flush.
+
+- **A mid-response error no longer leaves a browser hanging.** The last-resort
+  error handler returned without ending the response when the headers had
+  already gone out, so the request sat open until the client's own timeout.
+
+- **The results table's game numbers stopped rebuilding the whole fixture list
+  per row** — an O(n²) sort per render on a page that repaints on every delta.
+  The numbers now come from one map per render, as the wall display already
+  did.
+
+- **The Electron shell's navigation guard works in development.** Under a dev
+  URL the guard's origin set was never populated, so in-app navigations
+  (display routes, `window.open` popups) were pushed to the system browser
+  instead of opening inside the app.
+
+- **The protocol smoke scripts dial the real default port.** Their fallback was
+  `127.0.0.1:39411`, a port that matches nothing in this repository since the
+  beginning; bare `node scripts/queue-check.mjs` now talks to the documented
+  :3000, and `needs-build.mjs` no longer lists a root `index.html` that has not
+  existed since the Vite root moved into `src/frontend`.
 
 ### Added (1.0.0)
 

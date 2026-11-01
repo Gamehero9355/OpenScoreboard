@@ -42,7 +42,7 @@ export function recentLogs(limit = 200): LogLine[] {
   return lines.slice(-limit);
 }
 
-export function logSystem(level: LogLine['level'], scope: string, message: string): void {
+function logSystem(level: LogLine['level'], scope: string, message: string): void {
   push(level, scope, message);
 }
 

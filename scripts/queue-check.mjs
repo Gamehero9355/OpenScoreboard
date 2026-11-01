@@ -8,14 +8,29 @@
  *
  *   node scripts/queue-check.mjs <http-url>
  */
-const base = process.argv[2] ?? 'http://127.0.0.1:39411';
+import { existsSync } from 'node:fs';
 
+const base = process.argv[2] ?? 'http://127.0.0.1:3000';
+
+const selectorsPath = new URL('../dist/server/shared/matchUtils.js', import.meta.url);
+if (!existsSync(selectorsPath)) {
+  console.error('No build found. Run "npm run build" first (the script reads its selectors from dist/).');
+  process.exit(1);
+}
 const { fieldQueue, homeFieldOf, isOnField, isPlayable, openMatches, sharedQueue } = await import(
   '../dist/server/shared/matchUtils.js'
 );
 
 const response = await fetch(`${base}/api/state`);
+if (!response.ok) {
+  console.error(`${base}/api/state answered ${response.status} -- is a scoreboard server running there?`);
+  process.exit(1);
+}
 const state = (await response.json()).state;
+if (!state) {
+  console.error('The server answered, but the document carries no state. Wrong URL or wrong server?');
+  process.exit(1);
+}
 
 const label = (match) => {
   const name = (id) => (id ? (state.participants[id]?.name ?? id) : '—');

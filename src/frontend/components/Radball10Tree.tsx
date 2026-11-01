@@ -481,7 +481,7 @@ function FinalPhaseList({ state, rows }: { state: TournamentState; rows: FinalPh
             </span>
             <span className="rbt__row-status">
               {row.blockedBy ? (
-                <span className="rbt__row-blocked tiny">waiting: {row.blockedBy}</span>
+                <span className="rbt__row-blocked tiny">{t('radball10.waitingFor', { names: row.blockedBy })}</span>
               ) : row.fieldId ? (
                 <span className="tiny dim">
                   {fieldDisplayName(state.fields[row.fieldId]?.name, row.fieldId, asTranslate(t))}

@@ -6,7 +6,7 @@
  * copyable, and it has a QR code next to it so a phone can join in one scan
  * without anyone typing an IP address.
  */
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { JoinLink } from '../../shared/types';
 import { fieldIds, isRealMatch, nameOf } from '../../shared/matchUtils';
 import { computeResults } from '../../shared/stats';
@@ -45,7 +45,8 @@ export function HomePage() {
     }
   };
 
-  const results = state ? computeResults(state) : null;
+  // Every sibling page memoises this; the home screen re-renders on each delta.
+  const results = useMemo(() => (state ? computeResults(state) : null), [state]);
   // Read the fields rather than the matches: a finished match keeps the field
   // it was played on for the history, so only the field knows what is live now.
   const liveMatches = state

@@ -6,7 +6,6 @@
  * to the WebSocket hub. There is exactly one writer, which is what lets the
  * server be authoritative without any locking.
  */
-import { EventEmitter } from 'node:events';
 import type {
   AppEvent,
   Delta,
@@ -63,7 +62,6 @@ export interface StoreOptions {
 export type DeltaListener = (delta: Delta, event: Mutation) => void;
 
 export class TournamentStore {
-  readonly events = new EventEmitter();
   state: TournamentState;
   adapter!: StorageAdapter;
   adapterNote = '';
@@ -81,6 +79,9 @@ export class TournamentStore {
   private appendQueue: Promise<void> = Promise.resolve();
   private newId = createIdGenerator();
   private startedAt = Date.now();
+  /** Last sample for the `/api/system` CPU reading (deltas, not a counter). */
+  private lastCpuUsage = process.cpuUsage();
+  private lastCpuSampledAt = Date.now();
 
   private constructor(dataDir: string, state: TournamentState) {
     this.dataDir = dataDir;
@@ -216,10 +217,10 @@ export class TournamentStore {
           if (!match.timer.running || match.timer.mode !== 'down') continue;
           if (timerPeriodElapsed(match.timer, transitionAt) < match.timer.periodDurationSec * 1000) continue;
           const boundary = match.timer.periodStartElapsedMs + match.timer.periodDurationSec * 1000;
+          // stopTimer folds the elapsed time and clears the anchor; only the
+          // exact boundary is new information on top of it.
           stopTimer(match.timer, transitionAt);
           match.timer.elapsedMs = boundary;
-          match.timer.running = false;
-          match.timer.anchorAt = null;
           if (match.timer.period === 1 && match.timer.periodCount === 2) {
             // The same place the host's "End 1st half" goes through, so the
             // break looks the same whichever way it came.
@@ -244,11 +245,19 @@ export class TournamentStore {
     if (mut.tournament) delta.tournament = this.state.tournament;
     if (mut.settings) delta.settings = this.state.settings;
     if (mut.fields.size > 0) {
-      // A field can be marked changed and removed in the same operation, so an
-      // id with no live entry is dropped rather than sent as `undefined`.
-      delta.fields = [...mut.fields]
-        .map((id) => this.state.fields[id])
-        .filter((field): field is FieldState => Boolean(field));
+      // A field can be marked changed and removed in the same operation. The
+      // ones with no live entry have to travel as an explicit removal list --
+      // sending nothing would leave every connected screen rendering the dead
+      // field until it happened to reload.
+      const removedFieldIds: string[] = [];
+      const fields: FieldState[] = [];
+      for (const id of mut.fields) {
+        const field = this.state.fields[id];
+        if (field) fields.push(field);
+        else removedFieldIds.push(id);
+      }
+      if (fields.length > 0) delta.fields = fields;
+      if (removedFieldIds.length > 0) delta.removedFieldIds = removedFieldIds;
     }
     if (mut.matches.size > 0) {
       delta.matches = [...mut.matches]
@@ -359,13 +368,11 @@ export class TournamentStore {
         this.lastSaveAt = snapshot.savedAt;
         this.saveCount += 1;
         this.savedCleanly = true;
-        this.events.emit('saved', this.lastSaveAt);
       })
       .catch((error: unknown) => {
         this.savedCleanly = false;
         // eslint-disable-next-line no-console
         console.error('[store] snapshot save failed', error);
-        this.events.emit('save-error', error);
       })
       .finally(() => {
         this.saveInFlight = null;
@@ -388,7 +395,7 @@ export class TournamentStore {
   /* Events                                                           */
   /* ---------------------------------------------------------------- */
 
-  pushEvent(type: AppEvent['type'], sentence: EventSentence, extra?: Partial<AppEvent>): AppEvent {
+  private pushEvent(type: AppEvent['type'], sentence: EventSentence, extra?: Partial<AppEvent>): AppEvent {
     this.counter += 1;
     const event: AppEvent = {
       seq: this.counter,
@@ -444,6 +451,7 @@ export class TournamentStore {
     // object (the hub, dispatch and the HTTP layer all re-read `store.state`
     // per call), the whole document is `sanitiseState`d before it lands, and a
     // rollback pre-image would be meaningless for a wholesale replacement.
+    const previous = this.state;
     this.state = sanitiseState(state);
     // The audit log is keyed by `seq`, so the counter must never travel
     // backwards: restoring a typical older backup would otherwise re-use
@@ -455,6 +463,18 @@ export class TournamentStore {
     this.counter = this.state.seq;
     this.pushEvent('TOURNAMENT_LOADED', { key: 'event.restoredFromBackup' });
     await this.save();
+    this.emit(this.fullDelta(this.removedSince(previous)), createMutation());
+  }
+
+  /**
+   * A delta that carries every state slice, so a client that missed any number
+   * of individual deltas lands back on the live state with one message. The
+   * `removed` lists carry what the client may still be holding from before the
+   * wholesale replacement -- a restore or a wipe can make matches, participants
+   * and fields vanish, and a delta that only re-sends the survivors would
+   * leave the ghosts standing on every connected screen.
+   */
+  private fullDelta(removed?: { fieldIds: string[]; matchIds: string[]; participantIds: string[] }): Delta {
     const delta: Delta = {
       seq: this.counter,
       updatedAt: Date.now(),
@@ -470,7 +490,28 @@ export class TournamentStore {
       savedTournaments: this.state.savedTournaments,
       events: this.state.events.slice(-20),
     };
-    this.emit(delta, createMutation());
+    if (removed) {
+      if (removed.fieldIds.length > 0) delta.removedFieldIds = removed.fieldIds;
+      if (removed.matchIds.length > 0) delta.removedMatchIds = removed.matchIds;
+      if (removed.participantIds.length > 0) delta.removedParticipantIds = removed.participantIds;
+    }
+    return delta;
+  }
+
+  /** Ids the previous state held that the current one no longer does. */
+  private removedSince(previous: TournamentState): {
+    fieldIds: string[];
+    matchIds: string[];
+    participantIds: string[];
+  } {
+    const live = this.state;
+    const missing = (before: Record<string, unknown>, after: Record<string, unknown>): string[] =>
+      Object.keys(before).filter((id) => !(id in after));
+    return {
+      fieldIds: missing(previous.fields, live.fields),
+      matchIds: missing(previous.matches, live.matches),
+      participantIds: missing(previous.participants, live.participants),
+    };
   }
 
   /**
@@ -480,6 +521,7 @@ export class TournamentStore {
   async clear(): Promise<void> {
     // Same reasoning as `restore()`: a whole-object swap, safe because every
     // consumer re-reads `store.state` and the replacement is built, not edited.
+    const previous = this.state;
     const teamLibrary = this.state.teamLibrary;
     this.state = createEmptyState(this.state.settings);
     this.state.teamLibrary = teamLibrary;
@@ -488,6 +530,9 @@ export class TournamentStore {
     this.state.seq = this.counter;
     this.pushEvent('SYSTEM', { key: 'event.stateCleared' });
     await this.save();
+    // Connected screens must see the wipe, or they keep rendering the old
+    // tournament until they happen to resync.
+    this.emit(this.fullDelta(this.removedSince(previous)), createMutation());
   }
 
   /* ---------------------------------------------------------------- */
@@ -502,18 +547,27 @@ export class TournamentStore {
   systemStatus(): SystemStatus {
     const memory = process.memoryUsage();
     const stats = this.adapter.stats();
+    const clients = this.clientCounter();
+    // `process.cpuUsage()` is a cumulative counter; a percentage needs the
+    // delta against the previous sample over the wall time in between.
+    const nowCpu = process.cpuUsage();
+    const nowMs = Date.now();
+    const elapsedMs = Math.max(1, nowMs - this.lastCpuSampledAt);
+    const cpuMs = (nowCpu.user - this.lastCpuUsage.user + (nowCpu.system - this.lastCpuUsage.system)) / 1000;
+    this.lastCpuUsage = nowCpu;
+    this.lastCpuSampledAt = nowMs;
     return {
       database: stats.kind,
       databasePath: stats.path,
       databaseOk: stats.healthy,
       lastSaveAt: this.lastSaveAt,
       savedCleanly: this.savedCleanly,
-      clients: this.clientCounter().total,
-      clientsByTopic: this.clientCounter().byTopic,
+      clients: clients.total,
+      clientsByTopic: clients.byTopic,
       messageCount: this.saveCount,
       eventsStored: stats.eventCount,
       memoryMb: Math.round((memory.rss / 1024 / 1024) * 10) / 10,
-      cpuPercent: Math.round(process.cpuUsage().user / 10000) / 100,
+      cpuPercent: Math.round((cpuMs / elapsedMs) * 1000) / 10,
       version: APP_VERSION,
       uptimeSec: this.uptimeSec(),
     };

@@ -9,12 +9,13 @@ import {
   DISPLAY_SCREENS,
   MAX_FIELDS,
   MAX_MANUAL_MATCHES,
+  MAX_PARTICIPANTS,
   MIN_FIELDS,
-  RADBALL_FINAL_KEYS,
   isDisplayScreen,
   isFieldId,
   isRadballAgeCategory,
 } from './types';
+import { RADBALL_FINAL_KEY_UNIVERSE } from './radball10Structure';
 import {
   asBool,
   asFieldId,
@@ -215,7 +216,7 @@ const RADBALL_PRESETS = ['bdr-elite-2025', 'radball-standard-2025', 'radball-10-
 function parseFinalKeyOrder(
   raw: unknown,
   max: number,
-  allowed: readonly string[] = RADBALL_FINAL_KEYS,
+  allowed: readonly string[] = RADBALL_FINAL_KEY_UNIVERSE,
 ): ValidationResult<string[] | null> {
   if (raw === undefined || raw === null) return valid(null);
   if (!Array.isArray(raw)) return invalid('finalOrder must be an array');
@@ -412,7 +413,7 @@ function parseRadballCreate(raw: unknown, teamCount: number): ValidationResult<R
     }
     out.preset = preset;
   }
-  const finalOrder = parseFinalKeyOrder(raw.finalOrder, RADBALL_FINAL_KEYS.length);
+  const finalOrder = parseFinalKeyOrder(raw.finalOrder, RADBALL_FINAL_KEY_UNIVERSE.length);
   if (!finalOrder.ok) return finalOrder;
   if (finalOrder.value) out.finalOrder = finalOrder.value;
   return valid(out);
@@ -902,6 +903,10 @@ export const COMMANDS = {
           out.players = [first, second];
         }
       }
+      // The engine applies a logo patch, so it has to survive validation: a
+      // logo-only update would otherwise die with "No changes supplied" and a
+      // mixed patch would silently drop the crest.
+      if (p.logo !== undefined) out.logo = parseLogoName(p.logo);
       if (Object.keys(out).length < 2) return invalid('No changes supplied');
       return valid(out);
     },
@@ -920,7 +925,7 @@ export const COMMANDS = {
     fieldScoped: false,
     validate: (payload) => {
       const p = obj(payload);
-      const parsed = parseParticipantList(p.participants, 512);
+      const parsed = parseParticipantList(p.participants, MAX_PARTICIPANTS);
       if (!parsed.ok) return parsed;
       const mode = p.mode === undefined ? 'append' : asString(p.mode, 16);
       if (mode !== 'append' && mode !== 'replace') return invalid('mode must be append or replace');
@@ -961,7 +966,7 @@ export const COMMANDS = {
       ) {
         return invalid('format must be single-elimination, double-elimination, radball or manual-schedule');
       }
-      const parsed = parseParticipantList(p.participants, 512);
+      const parsed = parseParticipantList(p.participants, MAX_PARTICIPANTS);
       if (!parsed.ok) return parsed;
       if (format === 'radball' && parsed.value.length < 3) {
         return invalid('A Radball competition needs at least 3 teams. Enter one team per line: team name, player 1, player 2.');
@@ -1274,15 +1279,10 @@ export const COMMANDS = {
         seedValue = asInt(p.seedValue, 0, 2 ** 31);
         if (seedValue === null) return invalid('seedValue must be a non-negative integer');
       }
-      const manualOrder =
-        p.order === undefined || p.order === null || Array.isArray(p.order) ? p.order ?? null : null;
       if (p.order !== undefined && p.order !== null && !Array.isArray(p.order)) {
         return invalid('order must be an array');
       }
-      if (manualOrder !== null && !Array.isArray(manualOrder)) {
-        return invalid('order must be an array');
-      }
-      const order = (manualOrder as (string | null)[] | null) ?? null;
+      const order = (p.order as (string | null)[] | null) ?? null;
       if (order) {
         if (order.length > 512) return invalid('Too many bracket slots');
         for (const entry of order) {
@@ -1369,7 +1369,7 @@ export const COMMANDS = {
       const p = obj(payload);
       const confirm = p.confirm === undefined ? true : asBool(p.confirm);
       if (confirm === null) return invalid('confirm must be a boolean');
-      const order = parseFinalKeyOrder(p.order, RADBALL_FINAL_KEYS.length);
+      const order = parseFinalKeyOrder(p.order, RADBALL_FINAL_KEY_UNIVERSE.length);
       if (!order.ok) return order;
       return valid({ confirm, order: order.value ?? null });
     },
@@ -1382,7 +1382,7 @@ export const COMMANDS = {
     permission: 'admin',
     fieldScoped: false,
     validate: (payload) => {
-      const order = parseFinalKeyOrder(obj(payload).order, RADBALL_FINAL_KEYS.length);
+      const order = parseFinalKeyOrder(obj(payload).order, RADBALL_FINAL_KEY_UNIVERSE.length);
       if (!order.ok) return order;
       if (!order.value) return invalid('order must list the final-phase matches');
       return valid({ order: order.value });

@@ -15,7 +15,7 @@ export interface OpenStorageOptions {
   driver?: StorageDriver;
 }
 
-export function resolveDriver(requested?: StorageDriver): StorageDriver {
+function resolveDriver(requested?: StorageDriver): StorageDriver {
   if (requested && requested !== 'auto') return requested;
   const fromEnv = process.env.TOURNAMENT_STORAGE;
   if (fromEnv === 'json' || fromEnv === 'sqlite') return fromEnv;
@@ -49,6 +49,10 @@ export async function openStorage(
         sqliteRejected = true;
         // eslint-disable-next-line no-console
         console.warn(`[storage] SQLite unavailable (${reason}); falling back to the JSON event log.`);
+        // Release the handle before the JSON adapter takes over: a still-open
+        // file keeps its lock, which on Windows can block a later attempt to
+        // move, repair or delete the damaged database.
+        await sqlite.close().catch(() => undefined);
       }
     } else if (driver === 'sqlite') {
       throw new Error('This runtime does not provide node:sqlite.');

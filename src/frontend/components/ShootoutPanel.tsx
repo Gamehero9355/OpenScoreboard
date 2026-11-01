@@ -8,6 +8,7 @@
  */
 import type { Match, ShootoutState, TournamentState } from '../../shared/types';
 import { cx } from '../lib/util';
+import { nameOf } from '../../shared/matchUtils';
 import { useI18n } from '../lib/useI18n';
 import { Badge, Button } from './primitives';
 
@@ -119,11 +120,13 @@ export function ShootoutPanel({
   const nextSide: 'A' | 'B' = attempts.length % 2 === 0 ? 'A' : 'B';
   const nextShooter = Math.floor(attempts.length / 2) % 2;
   const suddenDeath = attempts.length >= attemptsPerTeam * 2;
-  const nameOf = (id: string | null) => (id ? (state.participants[id]?.name ?? 'Unknown') : 'Unknown');
-  const teamA = nameOf(match.participantAId);
-  const teamB = nameOf(match.participantBId);
+  // The shared helper's 'TBD' fallback, so a placeholder reads the same on
+  // every screen.
+  const participantName = (id: string | null) => nameOf(state, id);
+  const teamA = participantName(match.participantAId);
+  const teamB = participantName(match.participantBId);
   const decided = shootout?.decided ?? false;
-  const winner = shootout?.winnerId ? nameOf(shootout.winnerId) : null;
+  const winner = shootout?.winnerId ? participantName(shootout.winnerId) : null;
 
   const perSide = (side: 'A' | 'B') =>
     attempts.filter((attempt) => attempt.side === side).map((attempt) => ({ hit: attempt.hit, suddenDeath: attempt.suddenDeath }));

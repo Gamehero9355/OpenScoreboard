@@ -93,11 +93,13 @@ describe('client delta application', () => {
       updatedAt: 3,
       removedMatchIds: ['m1'],
       removedParticipantIds: ['p1'],
+      removedFieldIds: ['1'],
       matchOrder: [],
       participantOrder: [],
     });
     expect(pruned.matches.m1).toBeUndefined();
     expect(pruned.participants.p1).toBeUndefined();
+    expect(pruned.fields['1']).toBeUndefined();
     expect(pruned.matchOrder).toEqual([]);
     expect(pruned.participantOrder).toEqual([]);
   });

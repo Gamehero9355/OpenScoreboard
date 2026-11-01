@@ -3,7 +3,7 @@
  * so plain history navigation is enough -- no router library needed for nine
  * routes, and nothing to load from a CDN.
  */
-import { useCallback, useEffect, useState, type AnchorHTMLAttributes, type ReactNode } from 'react';
+import { useEffect, useState, type AnchorHTMLAttributes, type ReactNode } from 'react';
 
 export interface RouteInfo {
   path: string;
@@ -37,10 +37,6 @@ export function navigate(path: string, options: { replace?: boolean } = {}): voi
   window.dispatchEvent(new PopStateEvent('popstate'));
 }
 
-export function useNavigate(): (path: string, options?: { replace?: boolean }) => void {
-  return useCallback((path: string, options?: { replace?: boolean }) => navigate(path, options), []);
-}
-
 interface LinkProps extends AnchorHTMLAttributes<HTMLAnchorElement> {
   to: string;
   children: ReactNode;
@@ -62,9 +58,4 @@ export function Link({ to, children, onClick, ...rest }: LinkProps) {
       {children}
     </a>
   );
-}
-
-/** Build a display URL, opening it in a new tab when asked. */
-export function openWindow(path: string, features = 'width=1280,height=800'): void {
-  window.open(path, '_blank', features);
 }

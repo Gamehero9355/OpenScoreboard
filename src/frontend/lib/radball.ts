@@ -259,11 +259,6 @@ export function groupMatches(state: TournamentState, groupId: string): Match[] {
     );
 }
 
-/** Every Radball match inside a phase (group fixtures, decisions, finals). */
-export function phaseMatches(state: TournamentState, phaseId: string): Match[] {
-  return Object.values(state.matches).filter((match) => match.radball?.phaseId === phaseId);
-}
-
 /**
  * True when a match is on a field right now.
  *
@@ -427,7 +422,7 @@ export function fixtureRole(state: TournamentState, match: Match, callId: string
 }
 
 /** Decision matches across the whole competition, newest first. */
-export function decisionMatches(state: TournamentState): Match[] {
+function decisionMatches(state: TournamentState): Match[] {
   return Object.values(state.matches)
     .filter((match) => match.radball?.kind === 'decision')
     .sort((a, b) => (b.radball?.decisionReason ? 1 : 0) - (a.radball?.decisionReason ? 1 : 0) || a.id.localeCompare(b.id));
@@ -438,24 +433,6 @@ export function openDecisionMatches(state: TournamentState): Match[] {
   return decisionMatches(state).filter(
     (match) => match.state !== 'FINISHED' && match.state !== 'CANCELLED',
   );
-}
-
-/** True when the group stage (every entry-phase group) is fully played. */
-export function groupStageComplete(state: TournamentState): boolean {
-  const competition = state.radball;
-  if (!competition) return false;
-  const entryPhases = competition.phaseOrder
-    .map((id) => competition.phases[id])
-    .filter((phase) => phase?.kind === 'group-stage' || phase?.kind === 'round-robin');
-  for (const phase of entryPhases) {
-    for (const groupId of phase?.groupIds ?? []) {
-      const done = Object.values(state.matches)
-        .filter((match) => match.radball?.groupId === groupId && match.radball.kind === 'group')
-        .every((match) => match.state === 'FINISHED' || match.state === 'CANCELLED');
-      if (!done) return false;
-    }
-  }
-  return entryPhases.length > 0;
 }
 
 /**
@@ -496,18 +473,6 @@ export function shootoutScore(
   return tally;
 }
 
-/** Which side throws the next shootout attempt (A always opens). */
-export function nextShootoutSide(shootout: ShootoutState | null | undefined): 'A' | 'B' {
-  if (!shootout) return 'A';
-  return shootout.attempts.length % 2 === 0 ? 'A' : 'B';
-}
-
-/** True when regulation (attemptsPerTeam per side) is fully thrown. */
-export function shootoutRegulationDone(shootout: ShootoutState): boolean {
-  const score = shootoutScore(shootout);
-  return score.a.thrown >= shootout.attemptsPerTeam && score.b.thrown >= shootout.attemptsPerTeam;
-}
-
 /**
  * Status text for a standings row, colour-independent (mark plus label).
  *
@@ -530,28 +495,4 @@ export function standingStatusLabel(row: StandingRow, t?: Translate): string {
     default:
       return '';
   }
-}
-
-/**
- * The overall competition status line for the overview page:
- * what phase is running and what the operators should look at next.
- */
-export function competitionHint(state: TournamentState): string | null {
-  const competition = state.radball;
-  if (!competition) return null;
-  const openDecisions = openDecisionMatches(state);
-  if (openDecisions.length > 0) {
-    return `Decision match required: ${openDecisions
-      .map((match) => `${nameOf(state, match.participantAId)} vs ${nameOf(state, match.participantBId)}`)
-      .join(', ')}`;
-  }
-  if (competition.championId) {
-    return `Champion: ${nameOf(state, competition.championId)}`;
-  }
-  return null;
-}
-
-function nameOf(state: TournamentState, id: string | null): string {
-  if (!id) return 'TBD';
-  return state.participants[id]?.name ?? 'Unknown';
 }

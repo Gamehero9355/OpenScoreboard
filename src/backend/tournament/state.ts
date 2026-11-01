@@ -13,8 +13,7 @@ import type {
   TournamentState,
 } from '../../shared/types';
 import { sentenceMessage, type EventSentence, type EventText } from '../../shared/eventMessages';
-import { isOnField, ordinal } from '../../shared/matchUtils';
-import { EngineError } from '../util/errors';
+import { isOnField } from '../../shared/matchUtils';
 
 /* ------------------------------------------------------------------ */
 /* Mutation accumulator                                               */
@@ -122,12 +121,6 @@ export interface Ctx {
   newId: (prefix: string) => string;
 }
 
-export function assertAdmin(ctx: Ctx): void {
-  if (ctx.role !== 'admin') {
-    throw new EngineError('FORBIDDEN', 'This action requires the host/admin interface.');
-  }
-}
-
 /* ------------------------------------------------------------------ */
 /* Timer (server authoritative)                                       */
 /* ------------------------------------------------------------------ */
@@ -202,11 +195,6 @@ export function timerPeriodElapsed(timer: TimerState, now: number): number {
 
 export function timerRemaining(timer: TimerState, now: number): number {
   return Math.max(0, timer.periodDurationSec * 1000 - timerPeriodElapsed(timer, now));
-}
-
-/** The number a scoreboard should print right now. */
-export function timerDisplay(timer: TimerState, now: number): number {
-  return timer.mode === 'down' ? timerRemaining(timer, now) : timerElapsed(timer, now);
 }
 
 export function startTimer(timer: TimerState, now: number): void {
@@ -355,41 +343,8 @@ export function resolveSlot(state: TournamentState, match: Match, slot: 'A' | 'B
  */
 export { isOnField };
 
-/** Matches that only exist to pass someone through (byes). */
-export function isByeMatch(match: Match): boolean {
-  const a = match.slotA.kind === 'bye';
-  const b = match.slotB.kind === 'bye';
-  if (!a && !b) return false;
-  // A bye only counts for the scoreboard if the match never really happened.
-  return match.history.length === 0;
-}
-
 export function participantName(state: TournamentState, id: string | null): string {
   if (!id) return 'TBD';
   const p = state.participants[id];
   return p ? p.name : 'Unknown';
-}
-
-export function matchLabel(match: Match): string {
-  return `${match.roundName} · match ${match.position + 1}`;
-}
-
-/**
- * Human sentence for what a slot is still waiting on. A `group-rank` slot waits
- * for its group's table, which the host reads far better as "Group A 1st place"
- * than as "a feeder match".
- */
-export function slotSourceLabel(state: TournamentState, match: Match, slot: 'A' | 'B'): string {
-  const source = slotSource(match, slot);
-  if (source.kind === 'group-rank') {
-    const group = state.radball?.groups[source.groupId];
-    return `${group?.name ?? 'Group'} ${ordinal(source.rank)} place`;
-  }
-  if (source.kind === 'winner-of' || source.kind === 'loser-of') {
-    const feeder = state.matches[source.matchId];
-    const what = source.kind === 'winner-of' ? 'winner' : 'loser';
-    return feeder ? `${what} of ${feeder.roundName}` : 'a feeder match';
-  }
-  if (source.kind === 'participant') return 'a participant';
-  return 'nobody';
 }

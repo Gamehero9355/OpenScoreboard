@@ -105,8 +105,12 @@ export function SavedTournamentsPanel({
                   <span className="setup-shelf__meta">
                     <Badge tone="accent">{t('saved.exampleBadge')}</Badge>
                     <span className="small dim">
-                      {savedSetupSummary(example.setup, asTranslate(t)).format} · {savedSetupSummary(example.setup, asTranslate(t)).roster} ·{' '}
-                      {savedSetupSummary(example.setup, asTranslate(t)).rule} · {t('saved.shipsWithApp')}
+                      {(() => {
+                        // One summary per example, not three translations of
+                        // the same sentence per render.
+                        const summary = savedSetupSummary(example.setup, asTranslate(t));
+                        return `${summary.format} · ${summary.roster} · ${summary.rule} · ${t('saved.shipsWithApp')}`;
+                      })()}
                     </span>
                   </span>
                 </div>
