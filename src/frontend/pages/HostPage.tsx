@@ -12,6 +12,7 @@ import {
   fieldDisplayName,
   fieldIds,
   fieldQueue,
+  fieldName,
   hasHomeRosters,
   homeFieldOf,
   isOnField,
@@ -408,7 +409,11 @@ export function HostPage() {
                     {/* The server writes English and sends the key with it, so the
                         feed reads in the language of whoever is looking at it. */}
                     <span className="grow">{eventLine(event)}</span>
-                    <span className="tiny faint nowrap">{event.fieldId ? state.fields[event.fieldId].name : ''}</span>
+                    {/* `fieldName` is null-safe: events outlive the fields they
+                        name, and a removed field must not take the desk down. */}
+                    <span className="tiny faint nowrap">
+                      {event.fieldId ? fieldName(state, event.fieldId) : ''}
+                    </span>
                   </div>
                 ))}
               </div>
@@ -460,7 +465,10 @@ export function HostPage() {
         />
       ) : null}
 
-      {dialog?.kind === 'assign' && dialog.fieldId ? (
+      {/* Field-scoped dialogs refuse to render once their field is gone
+          (removed on another device mid-dialog); the dialog state itself is
+          left alone so nothing reappears half-closed. */}
+      {dialog?.kind === 'assign' && dialog.fieldId && state.fields[dialog.fieldId] ? (
         <AssignMatchDialog state={state} fieldId={dialog.fieldId} onClose={closeDialog} />
       ) : null}
       {dialog?.kind === 'end' && dialog.match ? (

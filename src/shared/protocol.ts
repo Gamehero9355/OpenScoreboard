@@ -41,6 +41,18 @@ export function asString(value: unknown, max = 200): string | null {
   return trimmed;
 }
 
+/**
+ * The one key that plain assignment cannot store: `record[key] = value` with
+ * key `"__proto__"` moves the record's prototype instead of adding a property,
+ * so a host-supplied id could make a library record poison every object in the
+ * process. Every id that ends up as a record key must pass this check --
+ * `reqId` applies it centrally, and the engine's own-property lookups are the
+ * second belt behind it (a hand-edited backup does not go through validators).
+ */
+export function isRecordKeySafe(key: string): boolean {
+  return key !== '__proto__';
+}
+
 export function asInt(value: unknown, min: number, max: number): number | null {
   const num = typeof value === 'number' ? value : typeof value === 'string' ? Number(value) : NaN;
   if (!Number.isFinite(num)) return null;

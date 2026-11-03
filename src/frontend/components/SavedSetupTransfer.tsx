@@ -31,6 +31,12 @@ export function SavedSetupTransfer({ bulk = true }: { bulk?: boolean }) {
   const setups = orderedSavedTournaments(snapshot.state?.savedTournaments);
 
   const readFile = async (file: File): Promise<void> => {
+    // The file is read whole into a string before anything is checked; a cap
+    // here keeps a mis-picked huge file from strangling a low-RAM tablet.
+    if (file.size > 5 * 1024 * 1024) {
+      live.pushToast('error', t('settings.fileTooLarge', { n: 5 }));
+      return;
+    }
     const entries: ImportEntry[] = [];
     try {
       const doc = JSON.parse(await file.text()) as { kind?: unknown; entries?: unknown };

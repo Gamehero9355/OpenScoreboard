@@ -17,6 +17,7 @@ import {
   type TournamentState,
 } from '../../shared/types';
 import { EngineError } from '../util/errors';
+import { isRecordKeySafe } from '../../shared/protocol';
 import type { Ctx, Mutation } from './state';
 import { pushEvent } from './state';
 
@@ -149,6 +150,16 @@ export function addLibraryTeam(
   return entry;
 }
 
+/**
+ * Same belt as the shelf's `ownEntry`: a team id from a hand-edited file must
+ * not resolve through the prototype chain, or an existence check passes and
+ * the following writes land on `Object.prototype` itself.
+ */
+function ownTeam(library: TeamLibrary, id: string): TeamLibraryEntry | undefined {
+  if (!Object.prototype.hasOwnProperty.call(library.teams, id)) return undefined;
+  return library.teams[id];
+}
+
 export function updateLibraryTeam(
   state: TournamentState,
   id: string,
@@ -157,7 +168,7 @@ export function updateLibraryTeam(
   mut: Mutation,
 ): TeamLibraryEntry {
   const library = state.teamLibrary;
-  const entry = library.teams[id];
+  const entry = ownTeam(library, id);
   if (!entry) throw new EngineError('NOT_FOUND', 'That team is no longer in the library.');
 
   const next: LibraryTeamInput = {
@@ -184,7 +195,7 @@ export function updateLibraryTeam(
 
 export function removeLibraryTeam(state: TournamentState, id: string, mut: Mutation): TeamLibraryEntry {
   const library = state.teamLibrary;
-  const entry = library.teams[id];
+  const entry = ownTeam(library, id);
   if (!entry) throw new EngineError('NOT_FOUND', 'That team is no longer in the library.');
   delete library.teams[id];
   library.order = library.order.filter((teamId) => teamId !== id);
@@ -198,7 +209,7 @@ export function removeLibraryTeam(state: TournamentState, id: string, mut: Mutat
 /** Reorder within the whole library; ids the host did not send keep their place. */
 export function reorderLibraryTeams(state: TournamentState, ids: string[], mut: Mutation): void {
   const library = state.teamLibrary;
-  const known = ids.filter((id) => Boolean(library.teams[id]));
+  const known = ids.filter((id) => Boolean(ownTeam(library, id)));
   const seen = new Set(known);
   const missing = library.order.filter((id) => !seen.has(id));
   library.order = [...known, ...missing];
@@ -270,6 +281,7 @@ export function sanitiseTeamLibrary(input: unknown): TeamLibrary {
   const source = raw.teams && typeof raw.teams === 'object' ? raw.teams : {};
   const teams: Record<string, TeamLibraryEntry> = {};
   for (const [id, value] of Object.entries(source)) {
+    if (!isRecordKeySafe(id)) continue;
     if (!value || typeof value !== 'object' || Array.isArray(value)) continue;
     const entry = value as Partial<TeamLibraryEntry>;
     const name = typeof entry.name === 'string' ? entry.name.trim() : '';

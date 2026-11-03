@@ -29,6 +29,7 @@ import {
   type TournamentState,
 } from '../../shared/types';
 import { EngineError } from '../util/errors';
+import { isRecordKeySafe } from '../../shared/protocol';
 import type { Ctx, Mutation } from './state';
 import { pushEvent } from './state';
 
@@ -61,6 +62,18 @@ export interface SaveTournamentSetupInput {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Library records are plain objects, so a lookup of `entries["__proto__"]`
+ * resolves through the prototype chain and comes back truthy -- an id from a
+ * hand-edited file (the wire validators refuse it) could otherwise pass every
+ * existence check and then be *written* through the same resolution. Every
+ * lookup that decides existence asks for an own property.
+ */
+function ownEntry(library: SavedTournamentLibrary, id: string): SavedTournamentEntry | undefined {
+  if (!Object.prototype.hasOwnProperty.call(library.entries, id)) return undefined;
+  return library.entries[id];
 }
 
 function bool(value: unknown, fallback: boolean): boolean {
@@ -294,7 +307,7 @@ export function saveTournamentSetup(
 ): SavedTournamentEntry {
   const library = state.savedTournaments;
   const setup = sanitiseSavedTournamentSetup(input.setup);
-  const existing = input.id ? library.entries[input.id] : undefined;
+  const existing = input.id ? ownEntry(library, input.id) : undefined;
   if (input.id && !existing) {
     throw new EngineError('NOT_FOUND', 'That saved setup is no longer on the shelf.');
   }
@@ -340,7 +353,7 @@ export function renameTournamentSetup(
   mut: Mutation,
 ): SavedTournamentEntry {
   const library = state.savedTournaments;
-  const entry = library.entries[id];
+  const entry = ownEntry(library, id);
   if (!entry) throw new EngineError('NOT_FOUND', 'That saved setup is no longer on the shelf.');
   const name = rawName.trim();
   assertUsable({ name, setup: entry.setup });
@@ -365,7 +378,7 @@ export function removeTournamentSetup(
   mut: Mutation,
 ): SavedTournamentEntry {
   const library = state.savedTournaments;
-  const entry = library.entries[id];
+  const entry = ownEntry(library, id);
   if (!entry) throw new EngineError('NOT_FOUND', 'That saved setup is no longer on the shelf.');
   delete library.entries[id];
   library.order = library.order.filter((entryId) => entryId !== id);
@@ -427,7 +440,11 @@ export function importTournamentSetups(
     }
     const setup = sanitiseSavedTournamentSetup(raw.setup);
     const name = (raw.name ?? '').trim().slice(0, MAX_LABEL) || setup.name.trim().slice(0, MAX_LABEL);
-    const existing = raw.id ? library.entries[raw.id] : undefined;
+    // An incoming id is ADOPTED when it is free, so it becomes a record key:
+    // an unsafe one (only possible from a hand-edited file -- the command
+    // validator refuses it) is ignored and the entry files under a fresh id.
+    const adoptId = raw.id && isRecordKeySafe(raw.id) ? raw.id : null;
+    const existing = adoptId ? ownEntry(library, adoptId) : undefined;
     if (
       existing &&
       existing.name === name &&
@@ -445,7 +462,7 @@ export function importTournamentSetups(
     const entry: SavedTournamentEntry = {
       // A known id with different content gets a fresh identity, so importing
       // never overwrites a shelf entry the host already has.
-      id: existing ? ctx.newId('s') : (raw.id ?? ctx.newId('s')),
+      id: existing ? ctx.newId('s') : (adoptId ?? ctx.newId('s')),
       name: uniqueName(name),
       setup,
       createdAt: stamp(raw.createdAt),
@@ -485,7 +502,7 @@ export function sanitiseSavedTournamentLibrary(input: unknown): SavedTournamentL
   const source = isRecord(input.entries) ? input.entries : {};
   const entries: Record<string, SavedTournamentEntry> = {};
   for (const [id, value] of Object.entries(source)) {
-    if (!id || !isRecord(value)) continue;
+    if (!id || !isRecordKeySafe(id) || !isRecord(value)) continue;
     const name = typeof value.name === 'string' ? value.name.trim().slice(0, MAX_LABEL) : '';
     if (!name) continue;
     const setup = sanitiseSavedTournamentSetup(value.setup);

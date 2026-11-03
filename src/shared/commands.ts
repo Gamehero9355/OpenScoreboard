@@ -24,6 +24,7 @@ import {
   asString,
   invalid,
   isRecord,
+  isRecordKeySafe,
   valid,
   type ValidationResult,
 } from './protocol';
@@ -142,7 +143,10 @@ function obj(payload: unknown): Record<string, unknown> {
 }
 
 function reqId(payload: Record<string, unknown>, key: string, max = 64): string | null {
-  return asString(payload[key], max);
+  const id = asString(payload[key], max);
+  // Ids become record keys (participants, matches, library entries); the one
+  // key plain assignment cannot store is refused here, centrally.
+  return id && isRecordKeySafe(id) ? id : null;
 }
 
 function parseParticipantInput(raw: unknown): ValidationResult<ParticipantInput> {
@@ -1193,7 +1197,7 @@ export const COMMANDS = {
       let id: string | null = null;
       if (p.id !== undefined && p.id !== null && p.id !== '') {
         id = asString(p.id, 64);
-        if (!id) return invalid('id must be a saved-setup id');
+        if (!id || !isRecordKeySafe(id)) return invalid('id must be a saved-setup id');
       }
       let name: string | null = null;
       if (p.name !== undefined && p.name !== null) {
@@ -1256,7 +1260,8 @@ export const COMMANDS = {
         let id: string | null = null;
         if (raw.id !== undefined && raw.id !== null && raw.id !== '') {
           id = asString(raw.id, 64);
-          if (!id) return invalid('id must be a saved-setup id');
+          // Import ADOPTS a free id, so it becomes a record key like any other.
+          if (!id || !isRecordKeySafe(id)) return invalid('id must be a saved-setup id');
         }
         const stamp = (value: unknown): number | null =>
           typeof value === 'number' && Number.isFinite(value) ? value : null;

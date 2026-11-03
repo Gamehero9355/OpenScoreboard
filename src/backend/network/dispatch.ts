@@ -54,6 +54,7 @@ import {
 import { correctScore, redoScore, requireMatch, undoScore, updateScore } from '../tournament/scoring';
 import {
   createDecisionMatch,
+  pendingDecisions,
   recordShootoutAttempt,
   resetShootout,
   runQualification,
@@ -686,6 +687,19 @@ export async function dispatchCommand(
       case 'tournament.complete': {
         execute((s, _c, m) => {
           if (!s.tournament) throw new EngineError('NO_TOURNAMENT', 'No tournament is loaded.');
+          // Completing over an unresolved tie would publish a results sheet
+          // with no champion -- and the next result change would flip the
+          // status right back to RUNNING, oscillating on every screen. The
+          // ties are the one thing the host must answer first.
+          if (s.radball) {
+            const openTies = s.radball.phaseOrder.some((phaseId) => pendingDecisions(s, phaseId).length > 0);
+            if (openTies) {
+              throw new EngineError(
+                'INVALID_STATE',
+                'There are unresolved tie decisions. Decide them before completing the tournament.',
+              );
+            }
+          }
           s.tournament.status = 'COMPLETED';
           s.tournament.completedAt = Date.now();
           m.tournament = true;

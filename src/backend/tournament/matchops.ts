@@ -8,7 +8,7 @@ import { EngineError } from '../util/errors';
 import { recalculateRadball, schedulableOn, teamLiveMatches } from './radball';
 import { assertFinalPhaseDependency, requiresShootout } from './radball10';
 import { completeMatch, finaliseTournament, releaseField, resolveBracket } from './resolve';
-import { resetScores } from './scoring';
+import { assertNoDownstreamProgress, resetScores } from './scoring';
 import {
   type Ctx,
   type Mutation,
@@ -492,6 +492,11 @@ export function cancelMatch(
   const match = state.matches[matchId];
   if (!match) throw new EngineError('MATCH_NOT_FOUND', 'That match no longer exists.');
   if (match.state === 'CANCELLED') throw new EngineError('INVALID_STATE', 'That match is already cancelled.');
+  // Same guard as reset and correction: a cancelled fixture changes what feeds
+  // the next round (or the Radball group ranking), and a downstream match that
+  // already ran would keep its stale teams while the bracket re-derives around
+  // it -- the "holds both 1st and 4th place" class of silent corruption.
+  assertNoDownstreamProgress(state, match);
   stopTimer(match.timer, ctx.now);
   match.state = 'CANCELLED';
   match.winnerId = null;

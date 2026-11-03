@@ -455,6 +455,61 @@ third-party action is trusted with a token that can write to the repository.
 
 ### Fixed
 
+- **A crash on one screen no longer blanks the whole screen.** There was no
+  error boundary: a single render error took the entire page down to a white
+  wall, with no way back except a reload nobody was there to perform. Every
+  screen now falls back to a bilingual "display error / reload" panel instead.
+  Alongside it, the three dereferences a weird state could reach were made
+  null-safe: the host dashboard's activity feed and a dialog standing open on
+  a field another device removed, and the landing page's field names when a
+  restored backup carries a match naming a field no state has (the restore
+  now drops that ghost at the source, too).
+- **An app update no longer risks blanking the spectator walls.** The new
+  build's service worker forced every open screen to reload immediately — and
+  if the backend was restarting at that moment, the fresh page could not load
+  its assets, replacing a gracefully reconnecting wall with a blank one. The
+  reload now waits until the server answers before switching over.
+- **A failed save is no longer silent.** Snapshot writes that fail (disk
+  full, drive removed, file locked) kept the event running with the failure
+  visible only in a console. The host now gets a toast the first time a
+  streak of failed saves begins, and a restore whose snapshot cannot be
+  written is refused outright — swapping the previous state back — instead of
+  answering "ok" while the disk keeps the old tournament.
+- **One scoreboard per data directory.** Starting the app twice on the same
+  data (double-clicking the bat twice looks exactly like "it didn't open")
+  silently produced two working scoreboards on :3000 and :3001 fighting over
+  one database. A lock file now refuses the second start with a readable
+  error (`--allow-multiple` for the deliberate exception), and a dead
+  holder's stale lock is taken over rather than blocking forever.
+- **Closing the bat's console window with ✕ now saves.** The window close
+  (and Windows logoff) killed the process inside the save debounce, losing
+  the last seconds of score changes. SIGHUP now flushes like Ctrl+C does.
+- **Prototype-keyed ids can no longer corrupt the process.** A legal command
+  such as `team.update` or `setup.save` with id `"__proto__"` used to write
+  onto `Object.prototype` itself or file a phantom, undeletable shelf entry
+  whose label then blocked its name forever. Ids are refused at the wire, the
+  engines look entries up as own properties, and a hand-edited backup file
+  loses its ghost keys on restore instead of poisoning the records.
+- **Bracket and competition guards for out-of-order admin actions.** Re-pairing
+  a Radball fixture by hand (or un-pairing it into a silent cancellation) is
+  refused — the competition owns those pairings; cancelling a fixture that
+  already feeds a played round is refused like reset and correction always
+  were; shrinking the fields under a pinned Radball group is refused instead
+  of quietly dissolving the one-group-per-field structure; a bracket draw
+  order is treated as an instruction (unknown ids, duplicates and wrong
+  lengths are refused rather than becoming silent byes or a fresh draw); a
+  shootout can only be recorded while its match is actually running; and
+  completing a tournament with unresolved tie decisions is refused instead of
+  publishing a championless sheet that flips back to RUNNING on the next
+  result.
+- **Smaller robustness fixes.** A non-number `autoBackupIntervalMin` in a
+  hand-edited state file used to arm the backup timer every millisecond; 200
+  idle WebSocket sockets from one device could hold every slot against real
+  screens (per-IP cap of 16 now applies, host PC exempt); two manual backups
+  written in the same second shared one filename and could tear each other's
+  file; and the client-side file pickers cap what they read into memory so a
+  mis-picked huge file cannot strangle a low-RAM tablet.
+
 - **Correcting a finished knockout match re-derives the bracket.** `match.correct`
   on a FINISHED match un-finished it — cleared the winner, reopened the state —
   but never walked the tree afterwards, so a corrected semifinal left the final

@@ -1069,6 +1069,14 @@ function BackupTab() {
                 onChange={(event) => {
                   const file = event.target.files?.[0];
                   if (!file) return;
+                  // Read whole into a string before anything is checked; the
+                  // server accepts at most 12 MB on /api/restore, so a bigger
+                  // pick can only be a mis-chosen file or a strangling one.
+                  if (file.size > 12 * 1024 * 1024) {
+                    live.pushToast('error', t('settings.fileTooLarge', { n: 12 }));
+                    event.target.value = '';
+                    return;
+                  }
                   setRestoreFile(file);
                   void file.text().then((text) => {
                     try {

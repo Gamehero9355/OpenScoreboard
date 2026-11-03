@@ -8,7 +8,7 @@
  */
 import { useMemo, useState } from 'react';
 import type { JoinLink } from '../../shared/types';
-import { fieldIds, isRealMatch, nameOf } from '../../shared/matchUtils';
+import { fieldIds, fieldName, isRealMatch, nameOf } from '../../shared/matchUtils';
 import { computeResults } from '../../shared/stats';
 import { live } from '../lib/live';
 import { useLive, useNow } from '../lib/hooks';
@@ -152,7 +152,7 @@ export function HomePage() {
                           {nameOf(state!, match.participantBId)}
                         </span>
                         <span className="tiny faint">
-                          {match.fieldId ? state!.fields[match.fieldId].name : t('home.queued')}
+                          {match.fieldId ? fieldName(state!, match.fieldId) : t('home.queued')}
                         </span>
                         <span className="tnum">
                           <strong>{match.scoreA}</strong> : <strong>{match.scoreB}</strong>

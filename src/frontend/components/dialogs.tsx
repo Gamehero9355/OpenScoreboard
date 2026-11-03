@@ -54,6 +54,11 @@ export function EndMatchDialog({
     if (result.ok) {
       onFinished?.(side === 'A' ? match.participantAId : side === 'B' ? match.participantBId : null);
       onClose();
+    } else {
+      // A refused finish used to leave this dialog standing without a word --
+      // exactly what a frozen desk looks like after a restore replaced the
+      // tournament under it.
+      live.pushToast('error', result.error ?? t('err.generic'));
     }
   };
 
@@ -68,6 +73,8 @@ export function EndMatchDialog({
     if (result.ok) {
       onFinished?.(null);
       onClose();
+    } else {
+      live.pushToast('error', result.error ?? t('err.generic'));
     }
   };
 
@@ -217,7 +224,9 @@ export function AssignMatchDialog({
 
   return (
     <Modal
-      title={t('field.assignTo', { field: state.fields[fieldId].name })}
+      // The field can be removed on another device while this dialog stands
+      // open; a null-safe name keeps that from blanking the whole host desk.
+      title={t('field.assignTo', { field: state.fields[fieldId]?.name ?? '' })}
       onClose={onClose}
       wide
       footer={

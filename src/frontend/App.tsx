@@ -90,7 +90,29 @@ export function App() {
       reloaded = true;
       // One reload is enough and cannot loop: the page it loads is already the
       // current build, so its worker is the active one and `activate` is over.
-      window.location.reload();
+      // But the reload lands on the NEW index.html, whose hashed assets are in
+      // no cache yet -- so a reload fired while the backend is restarting (the
+      // usual way a build reaches the host mid-event) would blank the very wall
+      // the shell exists to protect. Probe the server first and reload only
+      // once it answers; until then the old cached build keeps rendering.
+      const probe = async (): Promise<boolean> => {
+        try {
+          const response = await fetch('/api/health', { cache: 'no-store' });
+          return response.ok;
+        } catch {
+          return false;
+        }
+      };
+      const reloadWhenUp = async (): Promise<void> => {
+        for (;;) {
+          if (await probe()) {
+            window.location.reload();
+            return;
+          }
+          await new Promise((resolve) => setTimeout(resolve, 2000));
+        }
+      };
+      void reloadWhenUp();
     };
     navigator.serviceWorker.addEventListener('message', onMessage);
     const id = window.setTimeout(() => {

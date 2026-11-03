@@ -24,6 +24,13 @@ import { actorLabel, dispatchCommand, type DispatchDeps, type DispatchOutcome } 
 import { claimField } from '../tournament/matchops';
 
 export const MAX_CLIENTS = 200;
+/**
+ * Sockets one non-loopback address may hold. A hall's devices each have their
+ * own WLAN address; sixteen covers host, two operators, two displays, the
+ * join-QR phones of one table -- and stops one client from quietly owning all
+ * 200 global slots. Loopback is exempt (see the upgrade check).
+ */
+export const MAX_CLIENTS_PER_IP = 16;
 const MAX_MESSAGE_BYTES = 256 * 1024;
 /** Undrained bytes a client socket may hold before it is treated as wedged. */
 const MAX_BUFFERED_BYTES = 1024 * 1024;
@@ -109,6 +116,15 @@ export class WsHub {
 
   constructor(private readonly options: HubOptions) {}
 
+  /** Live sockets from one non-loopback address (the per-IP upgrade cap). */
+  private countRemote(remote: string): number {
+    let count = 0;
+    for (const client of this.clients.values()) {
+      if (client.remote === remote && !isLoopback(client.remote)) count += 1;
+    }
+    return count;
+  }
+
   attach(server: Server, path = '/ws'): void {
     const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_MESSAGE_BYTES, perMessageDeflate: false });
     this.wss = wss;
@@ -138,6 +154,16 @@ export class WsHub {
       }
       if (this.clients.size >= MAX_CLIENTS) {
         socket.write('HTTP/1.1 503 Service Unavailable\r\n\r\n');
+        socket.destroy();
+        return;
+      }
+      // One device can hold every slot with idle sockets: a single hello keeps
+      // a connection alive for good (the protocol auto-pongs), so the global
+      // cap alone does not bound one misbehaving client. Per-IP instead, with
+      // the host PC exempt -- loopback tooling and tests open sockets freely.
+      const remote = normaliseRemoteAddress(request.socket.remoteAddress ?? '');
+      if (!isLoopback(remote) && this.countRemote(remote) >= MAX_CLIENTS_PER_IP) {
+        socket.write('HTTP/1.1 429 Too Many Requests\r\n\r\n');
         socket.destroy();
         return;
       }
@@ -622,6 +648,26 @@ export class WsHub {
           client.socket.send(notify);
           this.messages += 1;
         }
+      } catch {
+        client.socket.terminate();
+      }
+    }
+  }
+
+  /**
+   * A toast to the host, for conditions that live outside the mutation path --
+   * a persistence failure has no delta to carry a notify, and the only person
+   * who can act on it is the one at the host PC.
+   */
+  broadcastNotify(level: 'info' | 'warn' | 'error', message: string): void {
+    if (this.clients.size === 0) return;
+    const payload = JSON.stringify({ t: 'notify', level, message } satisfies ServerMessage);
+    for (const client of this.clients.values()) {
+      if (!client.greetingSent || client.scope.role !== 'admin') continue;
+      if (client.socket.readyState !== WebSocket.OPEN) continue;
+      try {
+        client.socket.send(payload);
+        this.messages += 1;
       } catch {
         client.socket.terminate();
       }

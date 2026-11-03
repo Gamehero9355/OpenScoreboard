@@ -25,6 +25,7 @@ import {
   MIN_BREAK_DURATION_SEC,
 } from '../../shared/types';
 import { sentenceMessage, type EventSentence } from '../../shared/eventMessages';
+import { isRecordKeySafe } from '../../shared/protocol';
 import { EngineError } from '../util/errors';
 import { createIdGenerator } from '../util/ids';
 import {
@@ -69,12 +70,21 @@ export class TournamentStore {
   lastSaveAt: number | null = null;
   savedCleanly = false;
   saveCount = 0;
+  /**
+   * Called on the FIRST failed write of a failure streak (and again if a later
+   * streak begins). Snapshot saves swallow their errors so the tournament can
+   * go on, which is exactly why the host must be told some other way: without
+   * this hook the screens and the disk diverge silently until a lossy restart.
+   */
+  onSaveFailure: ((error: unknown) => void) | null = null;
 
   private counter = 0;
   private listeners = new Set<DeltaListener>();
   private saveTimer: NodeJS.Timeout | null = null;
   private saveInFlight: Promise<void> | null = null;
   private saveAgain = false;
+  /** Whether the host has already been told about the current failure streak. */
+  private persistenceNotified = false;
   /** Audit-log writes that have been started but not finished yet. */
   private appendQueue: Promise<void> = Promise.resolve();
   private newId = createIdGenerator();
@@ -368,9 +378,14 @@ export class TournamentStore {
         this.lastSaveAt = snapshot.savedAt;
         this.saveCount += 1;
         this.savedCleanly = true;
+        this.persistenceNotified = false;
       })
       .catch((error: unknown) => {
         this.savedCleanly = false;
+        if (!this.persistenceNotified) {
+          this.persistenceNotified = true;
+          this.onSaveFailure?.(error);
+        }
         // eslint-disable-next-line no-console
         console.error('[store] snapshot save failed', error);
       })
@@ -452,6 +467,7 @@ export class TournamentStore {
     // per call), the whole document is `sanitiseState`d before it lands, and a
     // rollback pre-image would be meaningless for a wholesale replacement.
     const previous = this.state;
+    const previousCounter = this.counter;
     this.state = sanitiseState(state);
     // The audit log is keyed by `seq`, so the counter must never travel
     // backwards: restoring a typical older backup would otherwise re-use
@@ -463,6 +479,15 @@ export class TournamentStore {
     this.counter = this.state.seq;
     this.pushEvent('TOURNAMENT_LOADED', { key: 'event.restoredFromBackup' });
     await this.save();
+    // `save()` deliberately swallows write errors so the tournament can go on,
+    // which means "restored" has to be checked against the disk, not the ack:
+    // if the snapshot did not land, the screens would show a tournament the
+    // next restart resurrects right over. Swap back and refuse instead.
+    if (!this.savedCleanly) {
+      this.state = previous;
+      this.counter = previousCounter;
+      throw new Error('the restored state could not be written to disk -- the running tournament was kept');
+    }
     this.emit(this.fullDelta(this.removedSince(previous)), createMutation());
   }
 
@@ -506,7 +531,9 @@ export class TournamentStore {
   } {
     const live = this.state;
     const missing = (before: Record<string, unknown>, after: Record<string, unknown>): string[] =>
-      Object.keys(before).filter((id) => !(id in after));
+      // Own-property, not `in`: the prototype chain must never make a key look
+      // still-present (or a removal go unreported) because of a ghost id.
+      Object.keys(before).filter((id) => !Object.prototype.hasOwnProperty.call(after, id));
     return {
       fieldIds: missing(previous.fields, live.fields),
       matchIds: missing(previous.matches, live.matches),
@@ -616,7 +643,12 @@ function objectRecord<K extends string, V>(input: unknown): Record<K, V> {
   const out = {} as Record<K, V>;
   if (typeof input !== 'object' || input === null || Array.isArray(input)) return out;
   for (const [key, value] of Object.entries(input)) {
-    if (typeof value === 'object' && value !== null && !Array.isArray(value)) out[key as K] = value as V;
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) continue;
+    // A hand-edited file can carry an own "__proto__" key; assigning it would
+    // move this record's prototype instead of adding an entry. An id no legal
+    // path can produce is garbage, so it is dropped rather than stored.
+    if (!isRecordKeySafe(key)) continue;
+    out[key as K] = value as V;
   }
   return out;
 }
@@ -704,6 +736,11 @@ function sanitiseState(input: Partial<TournamentState>): TournamentState {
   for (const match of Object.values(state.matches)) {
     if (match.participantAId && !state.participants[match.participantAId]) match.participantAId = null;
     if (match.participantBId && !state.participants[match.participantBId]) match.participantBId = null;
+    // A match naming a field the state does not have would run "invisibly":
+    // startable only from the shared queue, invisible on every field surface.
+    // Client pages dereference field records by this id, so a ghost here is a
+    // blank screen waiting for a bad restore -- dropped like the other ghosts.
+    if (match.fieldId && !state.fields[match.fieldId]) match.fieldId = null;
   }
   for (const id of Object.keys(state.fields)) {
     const field = state.fields[id];
@@ -747,6 +784,14 @@ function sanitiseState(input: Partial<TournamentState>): TournamentState {
     state.settings.breakDurationSec > MAX_BREAK_DURATION_SEC
   ) {
     state.settings.breakDurationSec = DEFAULT_BREAK_DURATION_SEC;
+  }
+  // The auto-backup interval gets the same treatment: the wire validator
+  // bounds it 1..1440, but this path is a text editor's, and a non-number here
+  // would reach the backup scheduler as NaN -- setInterval(NaN) re-arms every
+  // millisecond.
+  const backupInterval = state.settings.autoBackupIntervalMin;
+  if (!Number.isFinite(backupInterval) || backupInterval < 1 || backupInterval > 1440) {
+    state.settings.autoBackupIntervalMin = 30;
   }
   // Snapshots written before per-field displays existed carry only the global
   // screen. Unknown values fall back to the board so a hand-edited file never

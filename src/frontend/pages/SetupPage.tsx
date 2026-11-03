@@ -1244,6 +1244,13 @@ const [editing, setEditing] = useState<SavedTournamentEntry | null>(null);
   };
 
   const onFile = async (file: File, target: number) => {
+    // A roster is text a host pastes; anything near this cap is a wrong pick,
+    // and reading it whole would both freeze the wizard and push the draft
+    // past what localStorage is allowed to hold.
+    if (file.size > 2 * 1024 * 1024) {
+      setStepError(tr('settings.fileTooLarge', { n: 2 }));
+      return;
+    }
     const text = await file.text();
     const radball = draft.format === 'radball';
     const parsed = radball ? parseRadballTeams(text) : parseParticipants(text);

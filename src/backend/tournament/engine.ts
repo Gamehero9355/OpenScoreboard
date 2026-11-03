@@ -631,6 +631,24 @@ export function setFieldNames(state: TournamentState, names: string[], mut: Muta
       mut.fields.add(id);
     }
   }
+  // A Radball competition pins its groups to fields ("Group A on field 1"),
+  // and nothing else re-derives those pins: shrinking past a pinned field
+  // would silently dissolve the one-group-per-field structure and leave
+  // `groups[].fieldId` naming a field no state has (pinnedFieldOfGroup would
+  // degrade to null and auto-assign would scatter the group). Refuse, the same
+  // way a busy field is refused.
+  const pinnedGroupFields = new Set<string>();
+  for (const group of Object.values(state.radball?.groups ?? {})) {
+    if (group.fieldId) pinnedGroupFields.add(group.fieldId);
+  }
+  for (const fieldId of pinnedGroupFields) {
+    if (!next[fieldId]) {
+      throw new EngineError(
+        'FIELD_BUSY',
+        `A Radball group is pinned to field ${fieldId}. The competition owns that pinning -- remove the tournament or finish it before shrinking the fields.`,
+      );
+    }
+  }
   state.fields = next;
   state.settings.fieldNames = [...trimmed];
   mut.settings = true;
@@ -865,7 +883,30 @@ export function generateBracketForTournament(
   }
 
   let slots: (string | null)[];
-  if (options.order && options.order.length === size) {
+  if (options.order) {
+    // A host-supplied order is an instruction, not a suggestion: an id from a
+    // stale page whose participant was since removed used to become a silent
+    // bye, and walkover chains from there could crown a champion nobody beat.
+    // The create path refuses such orders; this path now does too. A wrong
+    // length is refused as well rather than being quietly replaced by a fresh
+    // seeded draw the host never asked for. Byes (null) stay legal.
+    if (options.order.length !== size) {
+      throw new EngineError('BAD_REQUEST', `The draw order needs ${size} slots (got ${options.order.length}).`);
+    }
+    const seen = new Set<string>();
+    for (const id of options.order) {
+      if (!id) continue;
+      if (!Object.prototype.hasOwnProperty.call(state.participants, id)) {
+        throw new EngineError(
+          'PARTICIPANT_NOT_FOUND',
+          'The draw order names a participant that no longer exists. Reload the page and draw again.',
+        );
+      }
+      if (seen.has(id)) {
+        throw new EngineError('BAD_REQUEST', 'The draw order names the same participant twice.');
+      }
+      seen.add(id);
+    }
     slots = options.order.map((id) => (id && state.participants[id] ? id : null));
   } else {
     const seeded = seedParticipantList(state, { seeded: options.seeded, seedValue: options.seedValue });
@@ -1423,6 +1464,18 @@ export function setMatchParticipants(
 ): void {
   const match = state.matches[matchId];
   if (!match) throw new EngineError('MATCH_NOT_FOUND', 'That match no longer exists.');
+  // A Radball fixture is not an admin's to re-pair: group fixtures feed the
+  // group table and the frozen final phase, and un-pairing one (both sides
+  // null) would even cancel it outright -- silently fabricating results, the
+  // same corruption class the reset/correct guards close. The competition's
+  // own flows (tie decisions, qualification, the final phase) own these
+  // pairings.
+  if (match.radball) {
+    throw new EngineError(
+      'INVALID_STATE',
+      'Radball fixtures are managed by the competition and cannot be re-paired by hand.',
+    );
+  }
   if (match.state === 'RUNNING' || match.state === 'PAUSED' || match.state === 'HALFTIME' || match.state === 'FINISHED') {
     throw new EngineError('INVALID_STATE', 'Reset the match before changing its participants.');
   }

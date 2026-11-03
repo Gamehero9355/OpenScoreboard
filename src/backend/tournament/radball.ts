@@ -1088,6 +1088,12 @@ export function recordShootoutAttempt(
   if (match.state === 'FINISHED' || match.state === 'CANCELLED') {
     throw new EngineError('INVALID_STATE', 'This decision match is already closed.');
   }
+  // A shootout is the referee's record of a match that is being played: on a
+  // match that never started (WAITING/READY/ASSIGNED), attempts could decide a
+  // level pairing 0:0 without a ball having been thrown.
+  if (match.state !== 'RUNNING' && match.state !== 'PAUSED' && match.state !== 'HALFTIME') {
+    throw new EngineError('INVALID_STATE', 'Start the match before recording a shootout.');
+  }
   if (!meta.shootout) {
     meta.shootout = {
       attemptsPerTeam: state.radball?.config.shootoutAttempts ?? 4,

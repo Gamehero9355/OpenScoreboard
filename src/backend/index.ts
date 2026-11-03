@@ -22,6 +22,7 @@ import { createHttpServer } from './http/server';
 import { resolveLogoFolder } from './net/logos';
 import { buildDemoTournament, buildRadball10Demo, buildRadballDemo } from './tournament/demo';
 import { createLogger, installProcessLogCapture } from './util/log';
+import { acquireInstanceLock, type InstanceLock } from './util/instanceLock';
 import type { Ctx, Mutation } from './tournament/state';
 
 /** Which demo a `--demo` start builds. */
@@ -52,6 +53,12 @@ export interface StartOptions {
   open?: boolean;
   /** Try the next free port when the requested one is taken. */
   autoPort?: boolean;
+  /**
+   * Skip the one-instance-per-data-directory lock. The lock exists because two
+   * instances on one data directory corrupt each other's data silently; only
+   * set this when you know the second instance points somewhere else.
+   */
+  allowMultiple?: boolean;
   quiet?: boolean;
   /** Called once the server is listening (used by the Electron shell). */
   onReady?: (info: ReadyInfo) => void;
@@ -118,6 +125,13 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
   );
 
   await mkdir(join(dataDir, 'backups'), { recursive: true });
+
+  // Before the store opens the database: a second instance must be refused
+  // while it can still do no harm, not after it has already loaded a snapshot
+  // it will then fight over.
+  const instanceLock: InstanceLock | null = options.allowMultiple
+    ? null
+    : await acquireInstanceLock(dataDir);
 
   const store = await TournamentStore.open(dataDir);
   const access = new AccessControl(dataDir);
@@ -190,6 +204,17 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
   // The single wire between the tournament engine and every connected screen:
   // one subscription, deltas only, no polling anywhere.
   store.subscribe((delta, mut) => hub.broadcastDelta(delta, mut));
+
+  // Snapshot saves swallow their errors so the event can go on -- which makes
+  // it the host's problem instead, and the only way they can know is being
+  // told. Once per failure streak, not once per failed save.
+  store.onSaveFailure = (error: unknown) => {
+    log.error(`persistence failure: ${error instanceof Error ? error.message : String(error)}`);
+    hub.broadcastNotify(
+      'error',
+      'Saving to disk failed -- scores are only in memory until this is fixed (check the drive / the data folder).',
+    );
+  };
 
   // Fresh field QR codes on tournament creation have to reach every screen.
   deps.resyncAll = () => hub.forceResync();
@@ -287,9 +312,11 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
     stopProcessCapture();
     process.off('SIGINT', onSigint);
     process.off('SIGTERM', onSigterm);
+    process.off('SIGHUP', onSighup);
     process.off('beforeExit', onBeforeExit);
     await store.flush();
     await store.adapter.close();
+    await instanceLock?.release();
     await new Promise<void>((done) => httpServer.close(() => done()));
   };
 
@@ -299,19 +326,33 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
   };
   const onSigint = (): void => shutdown('SIGINT');
   const onSigterm = (): void => shutdown('SIGTERM');
+  // Windows delivers a closed console window (the ✕ on the bat's black box) as
+  // CTRL_CLOSE_EVENT, which Node surfaces as SIGHUP: without this the process
+  // dies inside the save debounce and the last score changes never land.
+  const onSighup = (): void => shutdown('SIGHUP');
   const onBeforeExit = (): void => {
     void store.flush();
   };
   process.once('SIGINT', onSigint);
   process.once('SIGTERM', onSigterm);
+  process.once('SIGHUP', onSighup);
   process.once('beforeExit', onBeforeExit);
 
   async function createBackupFile(kind: 'manual' | 'auto' | 'pre-restore'): Promise<string> {
-    const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+    // Millisecond stamp plus an exclusive create: two manual backups within
+    // the same second used to share one filename and race the same file, so
+    // the backup you would reach for after a crash could be the torn one.
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
     const prefix = kind === 'auto' ? 'auto-backup' : kind === 'pre-restore' ? 'before-restore' : 'tournament-backup';
-    const file = join(dataDir, 'backups', `${prefix}-${stamp}.json`);
+    let file = join(dataDir, 'backups', `${prefix}-${stamp}.json`);
     await mkdir(dirname(file), { recursive: true });
-    await writeFile(file, JSON.stringify(store.createBackup(), null, 2), 'utf8');
+    try {
+      await writeFile(file, JSON.stringify(store.createBackup(), null, 2), { encoding: 'utf8', flag: 'wx' });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+      file = join(dataDir, 'backups', `${prefix}-${stamp}-${Math.random().toString(36).slice(2, 7)}.json`);
+      await writeFile(file, JSON.stringify(store.createBackup(), null, 2), 'utf8');
+    }
     log.info(`${kind} backup written to ${file}`);
     await pruneBackups(dataDir, log);
     return file;
@@ -447,7 +488,14 @@ function scheduleBackups(
   let timer: NodeJS.Timeout | null = null;
   /** The interval the running timer was armed with, so a changed setting is noticed. */
   let scheduledMinutes = 0;
-  const intervalMinutes = (): number => Math.max(1, store.state.settings.autoBackupIntervalMin || 15);
+  // `|| 15` covers 0 and undefined; the explicit finite check covers a
+  // non-number that arrived through a hand-edited state file or an older
+  // backup, where `Math.max(1, "abc")` would be NaN and `setInterval(NaN)`
+  // re-arms every millisecond.
+  const intervalMinutes = (): number => {
+    const raw = store.state.settings.autoBackupIntervalMin;
+    return Number.isFinite(raw) && raw >= 1 ? Math.min(raw, 1440) : 15;
+  };
   const schedule = (): void => {
     if (timer) clearInterval(timer);
     scheduledMinutes = intervalMinutes();
@@ -550,6 +598,9 @@ function parseArgs(argv: string[]): StartOptions {
         break;
       case '--demo':
         options.demo = true;
+        break;
+      case '--allow-multiple':
+        options.allowMultiple = true;
         break;
       case '--demo-kind': {
         const kind = argv[++i];
