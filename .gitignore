@@ -14,6 +14,7 @@ coverage/
 .opencode/
 .impeccable/
 .freebuff/
+.zcode/
 
 # Credentials. `access.json` holds the operator and admin tokens and the PIN
 # hash, and `data/` can be pointed anywhere with --data-dir, so this must not

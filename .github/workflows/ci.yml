@@ -23,7 +23,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       # Node 24, not the oldest release the app still starts on. The npm
       # bundled with Node 22.5 (10.8.2) dies part way through `npm ci` -- it
@@ -33,7 +33,7 @@ jobs:
       # points at the wrong thing entirely. 24 also has `node:sqlite` without a
       # flag, so CI exercises the driver that actually ships rather than the
       # JSON fallback.
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: 24
           cache: npm
@@ -87,7 +87,7 @@ jobs:
           Write-Host "client bundle is self-contained ($($found.Count) inert reference(s))"
 
       - name: Upload client bundle
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: client-bundle
           path: dist/client
@@ -100,11 +100,11 @@ jobs:
     if: github.ref == 'refs/heads/main'
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       # Same runtime as the verify job, for the same reason (see the comment
       # there): the npm bundled with Node 22.5 cannot install this project.
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: 24
           cache: npm
@@ -114,11 +114,14 @@ jobs:
 
       # Unsigned, so every download triggers a SmartScreen prompt. Signing needs
       # a purchased certificate and is deliberately out of scope for now.
+      # `dist:win` passes `--publish never`: electron-builder detects CI and
+      # would otherwise try to publish to GitHub Releases itself and abort
+      # without a GH_TOKEN. This job's output is the artifact below.
       - name: Build installer
         run: npm run dist:win
 
       - name: Upload installer
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: TournamentScoreboard-installer
           path: release/*.exe
