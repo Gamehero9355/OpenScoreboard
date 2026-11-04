@@ -134,14 +134,23 @@ export function tournamentJson(state: TournamentState): string {
  * it and files the entries onto that host's own shelf, leaving everything else
  * there untouched.
  */
-export function savedTournamentsJson(entries: SavedTournamentEntry[]): string {
+export function savedTournamentsJson(
+  entries: SavedTournamentEntry[],
+  exportedAt = Date.now(),
+  mirror = false,
+): string {
   return JSON.stringify(
     {
       app: 'tournament-scoreboard',
       kind: 'saved-tournaments',
       schema: 1,
       appVersion: '1.0.0',
-      exportedAt: Date.now(),
+      exportedAt,
+      // Set only on the files the server's shelf mirror writes into
+      // `<dataDir>/setups/`. It is how the mirror tells its own files -- which
+      // it may remove when the shelf changes -- from a document the host
+      // dropped in by hand, which only the host may remove.
+      ...(mirror ? { mirror: true } : {}),
       entries,
     },
     null,
@@ -155,12 +164,11 @@ export function backupFilename(prefix = 'tournament-backup', at = new Date()): s
 }
 
 /**
- * One shelf entry as its own file: `saved-tournament-<label>-<date>.json`. The
- * label becomes a file-safe slug; German umlauts transliterate rather than
+ * A shelf label as a file-safe slug. German umlauts transliterate rather than
  * vanish, so "Müllergasse" stays readable in the explorer.
  */
-export function savedSetupFilename(entry: SavedTournamentEntry, at = new Date()): string {
-  const slug = entry.name
+export function savedSetupSlug(name: string): string {
+  return name
     .toLowerCase()
     .replace(/ä/g, 'ae')
     .replace(/ö/g, 'oe')
@@ -168,5 +176,11 @@ export function savedSetupFilename(entry: SavedTournamentEntry, at = new Date())
     .replace(/ß/g, 'ss')
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '');
-  return `saved-tournament-${slug || 'setup'}-${at.toISOString().slice(0, 10)}.json`;
+}
+
+/**
+ * One shelf entry as its own file: `saved-tournament-<label>-<date>.json`.
+ */
+export function savedSetupFilename(entry: SavedTournamentEntry, at = new Date()): string {
+  return `saved-tournament-${savedSetupSlug(entry.name) || 'setup'}-${at.toISOString().slice(0, 10)}.json`;
 }

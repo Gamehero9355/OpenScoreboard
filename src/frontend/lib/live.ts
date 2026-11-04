@@ -77,6 +77,13 @@ export interface CommandResult {
   ok: boolean;
   code?: string;
   error?: string;
+  /**
+   * Structured per-command outcome, so the caller can word the feedback in the
+   * device's language (the server's own `message` notify is not rendered for
+   * info level). Set by `setup.importFolder`. Absent on an ok ack means the
+   * server is older than this client -- never read it as zeros.
+   */
+  detail?: { imported: number; skipped: number; unreadable: number; folder?: string };
 }
 
 export interface LiveSnapshot {
@@ -380,6 +387,7 @@ export class LiveClient {
             ok: message.ok,
             ...(message.error ? { error: message.error } : {}),
             ...(message.code ? { code: message.code } : {}),
+            ...(message.detail ? { detail: message.detail } : {}),
           });
           this.emit();
         }

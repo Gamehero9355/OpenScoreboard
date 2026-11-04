@@ -1259,7 +1259,21 @@ export type ServerMessage =
       /** Machine-readable reason, e.g. PIN_REQUIRED, so the client can react. */
       code?: string;
     }
-  | { t: 'ack'; requestId: string; ok: boolean; error?: string; code?: string }
+  | {
+      t: 'ack';
+      requestId: string;
+      ok: boolean;
+      error?: string;
+      code?: string;
+      /**
+       * Structured per-command outcome for the requesting client, so the UI can
+       * word the feedback in its own language (the human-readable `message`
+       * travels as a notify, which read-only surfaces may swallow). Set so far
+       * by `setup.importFolder`. A client that reads `detail` must treat an ok
+       * ack *without* it as a server older than the field -- never as zeros.
+       */
+      detail?: { imported: number; skipped: number; unreadable: number; folder?: string };
+    }
   | { t: 'pong'; serverTime: number };
 
 export interface ClientHelloMessage {

@@ -3,6 +3,7 @@
  * tournament engine. Everything is validated here: the command name, the
  * payload shape and the permission the session holds.
  */
+import { join } from 'node:path';
 import {
   COMMANDS,
   isCommandName,
@@ -73,6 +74,7 @@ import {
 } from '../tournament/saved';
 import type { RadballFinalKey } from '../../shared/types';
 import type { Ctx, Mutation } from '../tournament/state';
+import { readSetupFiles, removeSetupFiles, SETUP_FOLDER } from '../store/setupFiles';
 import {
   addLibraryTeam,
   importLibraryTeams,
@@ -96,6 +98,13 @@ export interface DispatchOutcome {
   code?: string;
   error?: string;
   message?: string;
+  /**
+   * Structured outcome for the requesting client's own toast, in its own
+   * language. The plain-text `message` is only sent as an info notify, which
+   * clients do not render as a toast -- anything the host must see has to
+   * travel here.
+   */
+  detail?: { imported: number; skipped: number; unreadable: number; folder?: string };
 }
 
 export interface ClientIdentity {
@@ -589,6 +598,70 @@ export async function dispatchCommand(
           importTournamentSetups(s, entries, c, m);
         });
         break;
+      }
+      case 'setup.importFolder': {
+        // The mirror folder the store keeps under `<dataDir>/setups`, plus any
+        // portable file the host copied in from another PC. One apply files
+        // everything; each file whose entry landed (or already sat) on the
+        // shelf is then consumed, so the folder returns to being the plain
+        // mirror of the shelf. Anything unreadable stays for the host to look
+        // at, and a shelf that could not take a single entry consumes nothing.
+        const folder = join(store.dataDir, SETUP_FOLDER);
+        const found = await readSetupFiles(store.dataDir);
+        if (found.files.length === 0) {
+          return {
+            ok: true,
+            message:
+              found.unreadable > 0
+                ? `No usable setup files in ${folder} (${found.unreadable} unreadable).`
+                : `No setup files found in ${folder}.`,
+            detail: { imported: 0, skipped: 0, unreadable: found.unreadable, folder },
+          };
+        }
+        const outcome = { added: 0, skipped: 0 };
+        execute((s, c, m) => {
+          const result = importTournamentSetups(
+            s,
+            found.files.map((file) => file.entry),
+            c,
+            m,
+          );
+          outcome.added = result.added;
+          outcome.skipped = result.skipped;
+        });
+        const parts: string[] = [];
+        if (outcome.added > 0) {
+          // Identity check against own properties: an entry id from a file is
+          // client-shaped input, and `shelf[id]` must not resolve through the
+          // prototype chain.
+          const shelf = store.state.savedTournaments.entries;
+          await removeSetupFiles(
+            found.files
+              .filter(
+                (file) =>
+                  typeof file.entry.id === 'string' &&
+                  Object.prototype.hasOwnProperty.call(shelf, file.entry.id),
+              )
+              .map((file) => file.path),
+          );
+          parts.push(`Imported ${outcome.added} setup${outcome.added === 1 ? '' : 's'} from ${folder}.`);
+        } else {
+          parts.push(`Nothing new to import from ${folder}.`);
+        }
+        if (outcome.skipped > 0) parts.push(`Skipped ${outcome.skipped}.`);
+        if (found.unreadable > 0) {
+          parts.push(`${found.unreadable} unreadable file${found.unreadable === 1 ? '' : 's'} left as is.`);
+        }
+        return {
+          ok: true,
+          message: parts.join(' '),
+          detail: {
+            imported: outcome.added,
+            skipped: outcome.skipped,
+            unreadable: found.unreadable,
+            folder,
+          },
+        };
       }
 
       /* ---------------- tournament / bracket ---------------- */

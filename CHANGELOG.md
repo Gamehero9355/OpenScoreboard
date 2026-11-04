@@ -40,6 +40,29 @@ claimed to do, not as a list of regressions that were shipped and later patched.
   that could never create a tournament are skipped rather than failing the
   whole file, and the shelf's own cap still applies.
 
+- **Every saved setup now also lives on disk as its own file.** The shelf's
+  export and import meant clicking through a browser download and a file
+  picker per setup; moving the shelf to another PC meant doing that for every
+  card. The server now mirrors the shelf to a `setups/` folder in the data
+  directory (reachable from the desktop app's *Help → Open data folder*):
+  each setup is `saved-tournament-<name>.json` there, in the exact same
+  portable format the per-card export produces. Every shelf change rewrites
+  the folder — a save, a rename or an import updates the file in place, a
+  removal takes the file with it, a restore or a wipe brings the folder back
+  in step, and a restart rebuilds anything missing — so setups filed before
+  this feature get their files on the first start, too. The file names are
+  stable, so re-saving a setup overwrites
+  its file instead of piling up dated copies. The mirror only ever removes
+  files it wrote itself (they carry a marker), so a file copied in by hand is
+  never destroyed. To move setups to another PC: copy the files into that
+  PC's `setups/` folder and press the shelf's new **From data folder** button
+  there — the import runs only on that press, files everything the folder
+  holds onto the shelf, consumes the copies once their setups are safely
+  filed, and reports what it found (imported, skipped, unreadable) as a toast
+  in the device's language, naming the folder it looked in; a server that
+  answers without a result is reported as an outdated server rather than
+  silently read as "nothing found".
+
 - **The pause notice on a field's screen shows that field's game.** "PAUSE" on its
   own told the hall that the game stopped and nothing else — and a hall waiting
   for the teams to come back is exactly the moment the people in it want to know

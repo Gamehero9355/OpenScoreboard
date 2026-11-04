@@ -554,6 +554,7 @@ export class WsHub {
         ok: outcome.ok,
         ...(outcome.error ? { error: outcome.error } : {}),
         ...(outcome.code ? { code: outcome.code } : {}),
+        ...(outcome.detail ? { detail: outcome.detail } : {}),
       });
       if (outcome.ok && outcome.message) {
         this.send(session, { t: 'notify', level: 'info', message: outcome.message });

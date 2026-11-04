@@ -679,6 +679,18 @@ const en = {
   'saved.importAction': 'Import saved setups',
   'saved.importHint':
     'Adds the setups from an exported file to this shelf. Nothing on the shelf is replaced, and no tournament or setting is touched.',
+  'saved.importFolderAction': 'From data folder',
+  'saved.importFolderHint':
+    'Every setup on the shelf is also written to the data folder ("setups") as its own file. Copy those files to another scoreboard and press the button there -- no file picker needed.',
+  'saved.importFolderDoneOne': 'Imported one saved setup from the data folder.',
+  'saved.importFolderDoneMany': 'Imported {n} saved setups from the data folder.',
+  'saved.importFolderSkipped': '{n} skipped.',
+  'saved.importFolderUnreadable': 'Unreadable files: {n}.',
+  'saved.importFolderShelfOnly': 'Everything in the data folder is already on the shelf.',
+  'saved.importFolderUnusable': 'No usable setup files in {path} ({n} unreadable).',
+  'saved.importFolderEmpty': 'No setup files in the data folder yet -- looked in {path}.',
+  'saved.importFolderStale':
+    'The server answered without a result. Restart the scoreboard so the app and its server are the same version.',
   'saved.importedToast': 'Saved setups imported.',
   'saved.importInvalid': 'That file is not a saved-setup export.',
   'saved.importConfirmTitle': 'Import saved setups',
@@ -2115,6 +2127,18 @@ const de: Record<MessageKey, string> = {
   'saved.importAction': 'Gespeicherte Vorlagen importieren',
   'saved.importHint':
     'Fügt die Vorlagen aus einer exportierten Datei dieser Ablage hinzu. Ersetzt wird nichts, und Turniere oder Einstellungen bleiben unberührt.',
+  'saved.importFolderAction': 'Aus Datenordner',
+  'saved.importFolderHint':
+    'Jede Vorlage der Ablage wird zusätzlich als eigene Datei im Datenordner („setups“) abgelegt. Diese Dateien auf eine andere Anzeigetafel kopieren und dort den Knopf drücken -- ohne Dateiauswahl.',
+  'saved.importFolderDoneOne': 'Eine gespeicherte Vorlage aus dem Datenordner übernommen.',
+  'saved.importFolderDoneMany': '{n} gespeicherte Vorlagen aus dem Datenordner übernommen.',
+  'saved.importFolderSkipped': '{n} übersprungen.',
+  'saved.importFolderUnreadable': 'Unlesbare Dateien: {n}.',
+  'saved.importFolderShelfOnly': 'Alles im Datenordner ist bereits in der Ablage.',
+  'saved.importFolderUnusable': 'Keine verwendbaren Vorlagen in {path} ({n} unlesbar).',
+  'saved.importFolderEmpty': 'Noch keine Vorlagen-Dateien im Datenordner -- gesucht in {path}.',
+  'saved.importFolderStale':
+    'Der Server hat ohne Ergebnis geantwortet. Die Anzeigetafel neu starten, damit App und Server dieselbe Version haben.',
   'saved.importedToast': 'Gespeicherte Vorlagen importiert.',
   'saved.importInvalid': 'Diese Datei ist kein Export gespeicherter Vorlagen.',
   'saved.importConfirmTitle': 'Gespeicherte Vorlagen importieren',

@@ -6,7 +6,11 @@
  * belongs, and under the shelf on the New tournament page, where each card
  * carries its own export button instead and only the import side is needed
  * (`bulk={false}`). The import is the admin `setup.import` command; the server
- * sanitises every entry and files them alongside what it already has.
+ * sanitises every entry and files them alongside what it already has. The
+ * second import button skips the file picker entirely: the server mirrors the
+ * shelf to one file per setup under `<dataDir>/setups/`, so copying those
+ * files to another PC and pressing "From data folder" there is the whole
+ * transfer (`setup.importFolder`).
  */
 import { useState } from 'react';
 import { backupFilename, savedTournamentsJson } from '../../shared/exports';
@@ -106,7 +110,51 @@ export function SavedSetupTransfer({ bulk = true }: { bulk?: boolean }) {
             }}
           />
         </label>
+        {/* Every setup is also written to the data folder as its own file, so a
+        transfer usually never needs the file picker: copy the files into the
+        other PC's `setups` folder and press this. The import only runs on this
+        press, and the outcome travels in the ack (as `detail`) so this device
+        can word the toast in its own language -- the server's info notify is
+        never rendered as a toast. */}
+        <Button
+          size="sm"
+          onClick={() => {
+            void live.command('setup.importFolder', {}).then((result) => {
+              if (!result.ok) {
+                live.pushToast('error', result.error ?? t('saved.importInvalid'));
+                return;
+              }
+              const detail = result.detail;
+              // An ok ack without a result means the server process is older
+              // than this page (it predates the detail field). Report that
+              // instead of silently reading it as "nothing found" -- a shelf
+              // the server did import must not be reported as an empty folder.
+              if (!detail) {
+                live.pushToast('error', t('saved.importFolderStale'));
+                return;
+              }
+              if (detail.imported > 0) {
+                let text =
+                  detail.imported === 1
+                    ? t('saved.importFolderDoneOne')
+                    : t('saved.importFolderDoneMany', { n: detail.imported });
+                if (detail.skipped > 0) text += ` ${t('saved.importFolderSkipped', { n: detail.skipped })}`;
+                if (detail.unreadable > 0) text += ` ${t('saved.importFolderUnreadable', { n: detail.unreadable })}`;
+                live.pushToast('success', text);
+              } else if (detail.skipped > 0) {
+                live.pushToast('info', t('saved.importFolderShelfOnly'));
+              } else if (detail.unreadable > 0) {
+                live.pushToast('warn', t('saved.importFolderUnusable', { n: detail.unreadable, path: detail.folder ?? '' }));
+              } else {
+                live.pushToast('info', t('saved.importFolderEmpty', { path: detail.folder ?? '' }));
+              }
+            });
+          }}
+        >
+          <IconUpload size={12} /> {t('saved.importFolderAction')}
+        </Button>
       </div>
+      <p className="hint">{t('saved.importFolderHint')}</p>
       {importEntries.length > 0 ? (
         <ConfirmDialog
           title={t('saved.importConfirmTitle')}

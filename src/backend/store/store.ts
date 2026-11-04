@@ -36,6 +36,7 @@ import {
   type StorageAdapter,
   type StoredEvent,
 } from '../database';
+import { reconcileSetupFiles } from './setupFiles';
 import { MAX_EVENTS, createEmptyState } from '../tournament/defaults';
 import { enterHalftime } from '../tournament/matchops';
 import { sanitiseSavedTournamentLibrary } from '../tournament/saved';
@@ -77,6 +78,13 @@ export class TournamentStore {
    * this hook the screens and the disk diverge silently until a lossy restart.
    */
   onSaveFailure: ((error: unknown) => void) | null = null;
+  /**
+   * The most recent write of the per-file setup mirror (`<dataDir>/setups/`),
+   * resolved once the folder is back in step with the shelf. Diagnostics and
+   * tests can await it; a failed mirror write is logged, not fatal -- the
+   * snapshot remains the authoritative copy.
+   */
+  setupMirror: Promise<void> = Promise.resolve();
 
   private counter = 0;
   private listeners = new Set<DeltaListener>();
@@ -114,6 +122,11 @@ export class TournamentStore {
         params: { time: new Date(snapshot.savedAt).toISOString() },
       });
     }
+    // Write-only mirror pass at boot: setups filed before the mirror existed
+    // (or on a folder someone emptied) get their files now, without pruning
+    // -- files the host may have dropped in while the app was off, waiting
+    // to be imported, must survive a restart.
+    store.mirrorSetups(false);
     return store;
   }
 
@@ -211,6 +224,7 @@ export class TournamentStore {
     const delta = this.buildDelta(mut, seq, now, created);
     this.emit(delta, mut);
     this.persist(mut, delta, ctx);
+    if (mut.savedTournaments) this.mirrorSetups();
     return mut;
   }
 
@@ -357,6 +371,23 @@ export class TournamentStore {
     if (typeof this.saveTimer.unref === 'function') this.saveTimer.unref();
   }
 
+  /**
+   * Rewrite the per-file setup mirror after a shelf change (`apply` with the
+   * shelf dirty, a restore or a clear), or -- with `prune` false -- as a
+   * write-only catch-up when the store opens. Fire-and-forget like the audit
+   * log: the mirror is a convenience copy, so a failed write is logged and
+   * the next shelf change retries, instead of failing the command that
+   * caused it.
+   */
+  private mirrorSetups(prune = true): void {
+    this.setupMirror = reconcileSetupFiles(this.dataDir, this.state.savedTournaments, { prune }).catch(
+      (error: unknown) => {
+        // eslint-disable-next-line no-console
+        console.error('[store] could not update the setup files', error);
+      },
+    );
+  }
+
   async save(): Promise<void> {
     if (this.saveTimer) {
       clearTimeout(this.saveTimer);
@@ -488,6 +519,8 @@ export class TournamentStore {
       this.counter = previousCounter;
       throw new Error('the restored state could not be written to disk -- the running tournament was kept');
     }
+    // A restore can swap the whole shelf; the mirror folder has to follow.
+    this.mirrorSetups();
     this.emit(this.fullDelta(this.removedSince(previous)), createMutation());
   }
 
@@ -557,6 +590,8 @@ export class TournamentStore {
     this.state.seq = this.counter;
     this.pushEvent('SYSTEM', { key: 'event.stateCleared' });
     await this.save();
+    // The shelf was emptied with the state, so its mirror folder empties too.
+    this.mirrorSetups();
     // Connected screens must see the wipe, or they keep rendering the old
     // tournament until they happen to resync.
     this.emit(this.fullDelta(this.removedSince(previous)), createMutation());

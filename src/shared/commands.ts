@@ -1279,6 +1279,17 @@ export const COMMANDS = {
       return valid({ entries });
     },
   },
+  'setup.importFolder': {
+    permission: 'admin',
+    fieldScoped: false,
+    // No payload: the server reads whatever portable setup files sit in its
+    // own `<dataDir>/setups` folder -- the shelf mirror's files plus anything
+    // the host copied in. The folder path is never taken from the client.
+    validate: (payload) => {
+      obj(payload);
+      return valid({});
+    },
+  },
   'tournament.update': {
     permission: 'admin',
     fieldScoped: false,
