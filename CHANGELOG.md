@@ -478,6 +478,16 @@ third-party action is trusted with a token that can write to the repository.
 
 ### Fixed
 
+- **The host desk now puts live work first.** The next ready match stays in
+  the side rail, QR links start collapsed, and both field tabs show their clock
+  and connected operator. The two finish actions now say whether the host is
+  choosing a winner or finishing from the score; dashboard scoring targets meet
+  the 44px touch floor, and the statusbar keeps routine health cues separate
+  from diagnostics. Display labels use the documented type step, and the error
+  fallback follows the selected theme.
+- **Tournament status highlights follow the scorer's-table borders.** Shootout,
+  standings, schedule and selected-row states no longer use thick one-sided
+  accent bars; their full borders, labels and fills preserve the state cues.
 - **A crash on one screen no longer blanks the whole screen.** There was no
   error boundary: a single render error took the entire page down to a white
   wall, with no way back except a reload nobody was there to perform. Every

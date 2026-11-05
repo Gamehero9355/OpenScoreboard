@@ -92,7 +92,10 @@ function FieldQrCodes({
   hasTournament: boolean;
   fieldName: string;
 }) {
-  const [open, setOpen] = useState(true);
+  // QR links are important during setup, but the field queue is the routine
+  // action during play. Keep the links available without letting them push the
+  // queue below the first screen by default.
+  const [open, setOpen] = useState(false);
   const { t } = useI18n();
   if (!operatorLink && !displayLink) return null;
   return (
@@ -329,7 +332,7 @@ function LiveMatch({
           </Button>
         ) : null}
         <Button tone="danger" disabled={finished || !playable} onClick={() => onEndMatch(match)}>
-          {t('action.finish')}
+          {t('action.chooseWinnerFinish')}
         </Button>
       </div>
 
@@ -358,7 +361,7 @@ function LiveMatch({
           disabled={finished || !playable}
           title={t('fc.finishFromScore')}
         >
-          {t('action.finish')}
+          {t('action.finishFromScore')}
         </Button>
       </div>
 

@@ -48,15 +48,15 @@ export class ErrorBoundary extends Component<Props, State> {
           flexDirection: 'column',
           alignItems: 'center',
           justifyContent: 'center',
-          gap: '1rem',
-          padding: '2rem',
+          gap: 'var(--space-4, 16px)',
+          padding: 'var(--space-6, 32px)',
           textAlign: 'center',
-          background: '#101418',
-          color: '#e8eaed',
-          fontFamily: 'system-ui, sans-serif',
+          background: 'var(--bg, #0e1216)',
+          color: 'var(--text, #f2f5f8)',
+          fontFamily: 'var(--font-ui, system-ui, sans-serif)',
         }}
       >
-        <strong style={{ fontSize: '1.2rem' }}>Anzeigefehler / Display error</strong>
+        <strong style={{ fontSize: 'var(--step-2, 1.25rem)' }}>Anzeigefehler / Display error</strong>
         <span style={{ opacity: 0.75, maxWidth: '36rem' }}>
           Diese Ansicht konnte nicht gezeichnet werden. Neu laden bringt sie meist zurück.
           <br />
@@ -66,12 +66,14 @@ export class ErrorBoundary extends Component<Props, State> {
           type="button"
           onClick={() => window.location.reload()}
           style={{
-            padding: '0.55rem 1.4rem',
-            fontSize: '1rem',
-            borderRadius: '8px',
-            border: '1px solid #3a4048',
-            background: '#1b2129',
-            color: '#e8eaed',
+            minHeight: 'var(--touch, 44px)',
+            padding: '0 var(--space-4, 16px)',
+            fontSize: 'var(--step-0, 0.875rem)',
+            borderRadius: 'var(--radius, 10px)',
+            border: '1px solid var(--line-strong, #566b83)',
+            background: 'var(--surface-2, #1d2832)',
+            color: 'var(--text, #f2f5f8)',
+            fontWeight: 700,
             cursor: 'pointer',
           }}
         >
