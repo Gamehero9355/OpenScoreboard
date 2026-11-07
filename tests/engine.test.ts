@@ -56,9 +56,12 @@ function expectEngineError(fn: () => void, code: string): void {
     fn();
   } catch (error) {
     expect(error).toBeInstanceOf(EngineError);
+    // SAFETY: the instance check above pins this to the engine's own error, whose `code` names the refusing rule
     expect((error as EngineError).code).toBe(code);
+
     return;
   }
+
   throw new Error(`Expected an EngineError with code ${code}`);
 }
 
@@ -125,9 +128,11 @@ describe('tournament creation', () => {
       );
     });
     expect(env.store.state.matchOrder).toHaveLength(0);
+
     for (const id of [...env.store.state.participantOrder].slice(1)) {
       run(env.store, ctx, (state, c, mut) => removeParticipant(state, id, c, mut));
     }
+
     expect(env.store.state.participantOrder).toHaveLength(1);
     expectEngineError(
       () =>
@@ -163,21 +168,25 @@ describe('tournament creation', () => {
       );
     });
     expect(env.store.state.tournament?.bracketSize).toBe(4);
+
     const inBracket = Object.values(env.store.state.matches).flatMap((m) => [
       m.participantAId,
       m.participantBId,
     ]);
+
     expect(inBracket).not.toContain(idOf(env.store, 'Checked 4'));
   });
 
   it('produces the identical random bracket for the same fixed seed', () => {
     createQuickTournament(env.store, { participants: 8 });
     const ctx = adminCtx(env.store);
+
     const layout = () =>
       Object.values(env.store.state.matches)
         .filter((m) => m.round === 0)
         .map((m) => `${m.position}:${nameOf(env.store, m.participantAId)}/${nameOf(env.store, m.participantBId)}`)
         .sort();
+
     run(env.store, ctx, (state, c, mut) => {
       generateBracketForTournament(state, { seeded: false, seedValue: 4242, thirdPlaceMatch: true, order: null }, c, mut);
     });
@@ -409,6 +418,7 @@ describe('match completion and advancement', () => {
     const semi = Object.values(env.store.state.matches).find(
       (m) => m.round === 1 && m.position === 0,
     );
+
     expect(semi).toBeTruthy();
     expect(semi?.participantAId).toBe(idOf(env.store, 'Player 01'));
     expect(semi?.participantBId).toBeNull();
@@ -441,9 +451,11 @@ describe('match completion and advancement', () => {
     const result = playOutTournament(env.store);
     expect(result.played).toBe(8); // 7 bracket matches plus the third-place match
     expect(nameOf(env.store, result.champion)).toBe('Player 01');
+
     const real = Object.values(env.store.state.matches).filter(
       (m) => m.state === 'FINISHED' && m.history.length > 0,
     );
+
     expect(real).toHaveLength(8);
   });
 
@@ -875,8 +887,8 @@ describe('queue and auto assignment', () => {
   it('pre-loads every free field when the bracket is generated', () => {
     createQuickTournament(env.store, { participants: 8 });
     const { fields, matches } = env.store.state;
-    const first = fields['1'].matchId as string;
-    const second = fields['2'].matchId as string;
+    const first = fields['1'].matchId!;
+    const second = fields['2'].matchId!;
     expect(first).toBeTruthy();
     expect(second).toBeTruthy();
     expect(first).not.toBe(second);
@@ -887,16 +899,18 @@ describe('queue and auto assignment', () => {
   it('fills a field that was cleared again from the queue', () => {
     createQuickTournament(env.store, { participants: 8 });
     const ctx = adminCtx(env.store);
-    const cleared = env.store.state.fields['1'].matchId as string;
+    const cleared = env.store.state.fields['1'].matchId!;
     run(env.store, ctx, (state, c, mut) => {
       unassignField(state, '1', c, mut);
     });
     // The freed field gets the first match the queue has for it -- the one that
     // was sitting there before is still first in line.
     expect(getNextAvailableMatch(env.store.state, '1')?.id).toBe(cleared);
+
     const assigned = run(env.store, ctx, (state, c, mut) => {
       autoAssign(state, c, mut);
     });
+
     expect(assigned.fields.size).toBe(1);
     expect(env.store.state.fields['1'].matchId).toBe(cleared);
     expect(env.store.state.matches[cleared].state).toBe('ASSIGNED');
@@ -936,9 +950,11 @@ describe('delta broadcasting', () => {
   it('only reports the match that actually changed', () => {
     createQuickTournament(env.store, { participants: 4 });
     const deltas: string[] = [];
+
     const unsubscribe = env.store.subscribe((delta) => {
       deltas.push(JSON.stringify(Object.keys(delta)));
     });
+
     const ctx = adminCtx(env.store);
     const matchId = matchOrderFirst(env.store);
     run(env.store, ctx, (state, c, mut) => {
@@ -952,11 +968,15 @@ describe('delta broadcasting', () => {
 
 function matchOrderFirst(store: { state: TournamentState }): string {
   const { state } = store;
+
   const id = state.matchOrder.find((mid) => {
     const match = state.matches[mid];
+
     return match && (match.state === 'READY' || match.state === 'ASSIGNED');
   });
+
   if (!id) throw new Error('no playable match');
+
   return id;
 }
 

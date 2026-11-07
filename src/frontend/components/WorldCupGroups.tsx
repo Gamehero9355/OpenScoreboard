@@ -33,6 +33,7 @@ export interface WorldCupGroupsProps {
 
 export function WorldCupGroups({ groups }: WorldCupGroupsProps) {
   const { t } = useI18n();
+
   return (
     <div className="wc-groups">
       <div className="wc-groups__cols">

@@ -1,8 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Ref } from 'react';
-import { parseLogoName, type ParticipantInput, type RadballCreateInput } from '../../shared/commands';
+import {
+  NullableSettings,
+  parseLogoName,
+  type ParticipantInput,
+  type RadballCreateInput,
+} from '../../shared/commands';
 import type { ExampleSetup } from '../../shared/examples';
 import type {
+  JsonValue,
   RadballAgeCategory,
   RadballSetupMode,
   SavedManualMatch,
@@ -12,6 +18,11 @@ import type {
   TournamentFormat,
 } from '../../shared/types';
 import {
+  isBoolean,
+  isNumber,
+  isOneOf,
+  isRecord,
+  isString,
   MAX_FIELDS,
   MAX_MANUAL_MATCHES,
   RADBALL_AGE_CATEGORIES,
@@ -23,7 +34,7 @@ import { dealKeysIntoPairs, reconcileSlots, shuffleKeys } from '../lib/draw';
 import { useLive, useSelectionPill } from '../lib/hooks';
 import { live } from '../lib/live';
 import { Link, navigate } from '../lib/router';
-import { draftToSetup, savedSetups, setupToDraft, type SetupDraftFields } from '../lib/saved';
+import { draftToSetup, savedSetups, setupForWire, setupToDraft, type SetupDraftFields } from '../lib/saved';
 import {
   ageGroupLabel,
   libraryParticipantLines,
@@ -49,8 +60,11 @@ import { WorldCupGroups, type WorldCupGroupView } from '../components/WorldCupGr
 import { CrestWithName } from '../components/TeamCrest';
 
 const SETUP_DRAFT_KEY = 'tsb.setup.draft.v1';
+
 const DURATION_PRESETS_MIN = [3, 5, 8, 10, 15];
+
 const DURATION_MAX_SEC = 120 * 60;
+
 const DURATION_MIN_SEC = 10;
 
 const GENERIC_EXAMPLE = [
@@ -101,7 +115,9 @@ const RADBALL_WORLD_CUP_EXAMPLE = [
  */
 function worldCupGroupSize(sizes: number[]): number {
   const [first, second] = sizes;
+
   if (first === undefined || second === undefined || first !== second) return 0;
+
   return first >= 2 ? first : 0;
 }
 
@@ -121,21 +137,30 @@ function worldCupFieldCounts(teams: ParsedRadballTeam[]): number[] {
 function worldCupGroups(teams: ParsedRadballTeam[], fieldNames: string[]): WorldCupGroupView[] {
   return (['A', 'B'] as const).map((letter, index) => {
     const fieldId = String(index + 1);
+
     return {
       letter,
       fieldName: fieldLabel(fieldNames, fieldId),
-      teams: teams.filter((team) => team.fieldId === fieldId).map((team) => team.name),
+      teams: teams.flatMap((team) => (team.fieldId === fieldId ? [team.name] : [])),
     };
   });
 }
 
 /** The same two groups, as named slots for the review step: "A1 Team A", "B3 Team H". */
 function worldCupSlots(teams: ParsedRadballTeam[]): { slot: string; name: string }[] {
-  return (['1', '2'] as const).flatMap((fieldId, groupIndex) =>
-    teams
-      .filter((team) => team.fieldId === fieldId)
-      .map((team, slot) => ({ slot: `${String.fromCharCode(65 + groupIndex)}${slot + 1}`, name: team.name })),
-  );
+  return (['1', '2'] as const).flatMap((fieldId, groupIndex) => {
+    const slots: { slot: string; name: string }[] = [];
+    let position = 0;
+
+    for (const team of teams) {
+      if (team.fieldId !== fieldId) continue;
+
+      position += 1;
+      slots.push({ slot: `${String.fromCharCode(65 + groupIndex)}${position}`, name: team.name });
+    }
+
+    return slots;
+  });
 }
 
 /**
@@ -149,6 +174,7 @@ function worldCupSlots(teams: ParsedRadballTeam[]): { slot: string; name: string
  */
 function worldCupRosterProblem(teams: ParsedRadballTeam[], fieldNames: string[]): string | null {
   const adrift = teams.find((team) => team.fieldId !== '1' && team.fieldId !== '2');
+
   if (adrift) {
     return tr('setup.err.wcAdrift', {
       team: adrift.name,
@@ -157,8 +183,10 @@ function worldCupRosterProblem(teams: ParsedRadballTeam[], fieldNames: string[])
       b: fieldLabel(fieldNames, '2'),
     });
   }
+
   const groupA = teams.filter((team) => team.fieldId === '1').length;
   const groupB = teams.filter((team) => team.fieldId === '2').length;
+
   if (groupA !== groupB) {
     return tr('setup.err.wcUneven', {
       a: fieldLabel(fieldNames, '1'),
@@ -167,9 +195,11 @@ function worldCupRosterProblem(teams: ParsedRadballTeam[], fieldNames: string[])
       bCount: groupB,
     });
   }
+
   if (groupA < 2) {
     return tr('setup.err.wcTooSmall', { count: groupA });
   }
+
   return null;
 }
 
@@ -217,24 +247,28 @@ interface RosterIssue {
   message: string;
 }
 
-interface TournamentCreatePayload {
+/** One fixture as the create command carries it: participant indexes plus the optional round name and field. */
+type ManualMatchPayload = { a: number; b: number; round?: string; fieldId?: string };
+
+/** A type alias, so the payload is a JsonValue on the wire like every command's. */
+type TournamentCreatePayload = {
   name: string;
   format: TournamentFormat;
   participants: ParticipantInput[];
   thirdPlaceMatch: boolean;
   seeded: boolean;
   seedValue: number | null;
-  settings: Record<string, unknown> | null;
+  settings: NullableSettings;
   generateBracket: boolean;
   fieldNames: string[];
   manualOrder?: (number | null)[];
-  manualMatches?: { a: number; b: number; round?: string; fieldId?: string }[];
+  manualMatches?: ManualMatchPayload[];
   radball?: RadballCreateInput | null;
-}
+};
 
 interface EffectiveSetup {
   payload: TournamentCreatePayload;
-  settings: Record<string, unknown>;
+  settings: Record<string, JsonValue>;
   durationSec: number;
   increments: number[];
   participants: ParticipantInput[];
@@ -247,6 +281,7 @@ function emptyBulk(count = MAX_FIELDS): string[] {
 
 export function createDraft(settings?: Settings): SetupDraft {
   const fieldNames = settings?.fieldNames?.length ? [...settings.fieldNames] : defaultFieldNames(2);
+
   return {
     version: 1,
     step: 0,
@@ -292,20 +327,19 @@ export function lastStepOf(format: TournamentFormat): number {
   return format === 'manual-schedule' ? 6 : 5;
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function stringList(value: unknown, fallback: string[], count = MAX_FIELDS): string[] {
+function stringList(value: JsonValue | undefined, fallback: string[], count = MAX_FIELDS): string[] {
   if (!Array.isArray(value)) return [...fallback];
-  const list = value.filter((entry): entry is string => typeof entry === 'string').slice(0, count);
+  const list = value.filter((entry): entry is string => isString(entry)).slice(0, count);
+
   while (list.length < count) list.push('');
+
   return list;
 }
 
-export function normaliseDraft(value: unknown, settings?: Settings): SetupDraft | null {
+export function normaliseDraft(value: JsonValue | undefined, settings?: Settings): SetupDraft | null {
   if (!isRecord(value) || value.version !== 1) return null;
   const base = createDraft(settings);
+
   const format =
     value.format === 'single-elimination' ||
     value.format === 'double-elimination' ||
@@ -313,72 +347,85 @@ export function normaliseDraft(value: unknown, settings?: Settings): SetupDraft 
     value.format === 'manual-schedule'
       ? value.format
       : base.format;
+
   // The manual schedule is one step longer, so a recovered draft of one has to be
   // allowed to sit on the step the others do not have. Reading the format first is
   // what makes the right ceiling available.
-  const step = typeof value.step === 'number' && Number.isInteger(value.step)
+  const step = isNumber(value.step) && Number.isInteger(value.step)
     ? Math.max(0, Math.min(lastStepOf(format), value.step))
     : 0;
+
   const fieldNames = Array.isArray(value.fieldNames)
-    ? value.fieldNames.filter((entry): entry is string => typeof entry === 'string').slice(0, MAX_FIELDS)
+    ? value.fieldNames.filter((entry): entry is string => isString(entry)).slice(0, MAX_FIELDS)
     : base.fieldNames;
+
   if (fieldNames.length < 1) return null;
+
   const manualSlots = Array.isArray(value.manualSlots)
-    ? value.manualSlots.slice(0, 512).map((entry) => (typeof entry === 'string' ? entry : null))
+    ? value.manualSlots.slice(0, 512).map((entry) => (isString(entry) ? entry : null))
     : [];
+
   const manualMatches = Array.isArray(value.manualMatches)
     ? value.manualMatches.slice(0, MAX_MANUAL_MATCHES).map((entry) => normaliseManualMatch(entry))
     : [];
+
   const radballSetupMode =
     value.radballSetupMode === 'advanced' || value.radballSetupMode === 'ten-team'
       ? value.radballSetupMode
       : 'standard';
+
   return {
     ...base,
     step,
-    name: typeof value.name === 'string' ? value.name.slice(0, 80) : '',
+    name: isString(value.name) ? value.name.slice(0, 80) : '',
     format,
     fieldNames,
     fieldBulk: stringList(value.fieldBulk, base.fieldBulk),
     radballBulk: stringList(value.radballBulk, base.radballBulk),
-    thirdPlace: typeof value.thirdPlace === 'boolean' ? value.thirdPlace : base.thirdPlace,
-    seeded: typeof value.seeded === 'boolean' ? value.seeded : base.seeded,
-    seedValue: typeof value.seedValue === 'string' ? value.seedValue.slice(0, 20) : base.seedValue,
+    thirdPlace: isBoolean(value.thirdPlace) ? value.thirdPlace : base.thirdPlace,
+    seeded: isBoolean(value.seeded) ? value.seeded : base.seeded,
+    seedValue: isString(value.seedValue) ? value.seedValue.slice(0, 20) : base.seedValue,
     drawMode: value.drawMode === 'manual' ? 'manual' : 'auto',
     manualSlots,
     manualMatches,
     durationInput:
-      typeof value.durationInput === 'string' ? value.durationInput.slice(0, 12) : base.durationInput,
+      isString(value.durationInput) ? value.durationInput.slice(0, 12) : base.durationInput,
     incrementsInput:
-      typeof value.incrementsInput === 'string' ? value.incrementsInput.slice(0, 40) : base.incrementsInput,
-    autoLoadNext: typeof value.autoLoadNext === 'boolean' ? value.autoLoadNext : base.autoLoadNext,
-    autoAssignNext: typeof value.autoAssignNext === 'boolean' ? value.autoAssignNext : base.autoAssignNext,
-    ageCategory: RADBALL_AGE_CATEGORIES.includes(value.ageCategory as RadballAgeCategory)
-      ? (value.ageCategory as RadballAgeCategory)
+      isString(value.incrementsInput) ? value.incrementsInput.slice(0, 40) : base.incrementsInput,
+    autoLoadNext: isBoolean(value.autoLoadNext) ? value.autoLoadNext : base.autoLoadNext,
+    autoAssignNext: isBoolean(value.autoAssignNext) ? value.autoAssignNext : base.autoAssignNext,
+    ageCategory: isString(value.ageCategory) && isOneOf(RADBALL_AGE_CATEGORIES, value.ageCategory)
+      ? value.ageCategory
       : base.ageCategory,
-    reducedTime: typeof value.reducedTime === 'boolean' ? value.reducedTime : base.reducedTime,
-    minRestInput: typeof value.minRestInput === 'string' ? value.minRestInput.slice(0, 3) : base.minRestInput,
+    reducedTime: isBoolean(value.reducedTime) ? value.reducedTime : base.reducedTime,
+    minRestInput: isString(value.minRestInput) ? value.minRestInput.slice(0, 3) : base.minRestInput,
     radballSetupMode,
     groupCount:
-      typeof value.groupCount === 'number' && Number.isInteger(value.groupCount)
+      isNumber(value.groupCount) && Number.isInteger(value.groupCount)
         ? Math.max(1, Math.min(4, value.groupCount))
         : base.groupCount,
-    doubleLeg: typeof value.doubleLeg === 'boolean' ? value.doubleLeg : base.doubleLeg,
+    doubleLeg: isBoolean(value.doubleLeg) ? value.doubleLeg : base.doubleLeg,
     rbFinalMode:
       value.rbFinalMode === 'round-robin' || value.rbFinalMode === 'ranking-matches'
         ? value.rbFinalMode
         : 'none',
-    bdrPreset: typeof value.bdrPreset === 'boolean' ? value.bdrPreset : false,
-    savedAt: typeof value.savedAt === 'number' ? value.savedAt : 0,
+    bdrPreset: isBoolean(value.bdrPreset) ? value.bdrPreset : false,
+    savedAt: isNumber(value.savedAt) ? value.savedAt : 0,
   };
 }
 
-function loadDraft(settings?: Settings): { draft: SetupDraft; recovered: boolean } {
+/** The draft the wizard opens with, and whether it was recovered from this device. */
+type LoadedDraft = { draft: SetupDraft; recovered: boolean };
+
+function loadDraft(settings?: Settings): LoadedDraft {
   try {
     const raw = window.localStorage.getItem(SETUP_DRAFT_KEY);
+
     if (!raw) return { draft: createDraft(settings), recovered: false };
     const parsed = normaliseDraft(JSON.parse(raw), settings);
+
     if (!parsed || parsed.savedAt === 0) return { draft: createDraft(settings), recovered: false };
+
     return { draft: parsed, recovered: true };
   } catch {
     return { draft: createDraft(settings), recovered: false };
@@ -397,15 +444,18 @@ export function parseRadballTeams(raw: string): ParsedRadballTeam[] {
   const out: ParsedRadballTeam[] = [];
   raw.replace(/^\uFEFF/, '').split(/\r?\n/).forEach((line, index) => {
     const trimmed = line.trim();
+
     if (!trimmed) return;
     const cells = splitCsvLine(trimmed);
     const name = (cells[0] ?? '').trim();
     const headerCells = cells.map((cell) => cell.trim().toLowerCase());
+
     const isHeader =
       /^(team|team name|name)$/.test(headerCells[0] ?? '') &&
       headerCells.slice(1).some((cell) =>
         /^(club|team name|player 1|player 2|player one|player two|name 1|name 2|rider 1|rider 2)$/.test(cell),
       );
+
     if (isHeader) return;
 const hasLegacyClubColumn = cells.length >= 4;
     // A fifth column carries the crest file name. It is optional and always
@@ -422,6 +472,7 @@ const hasLegacyClubColumn = cells.length >= 4;
       line: index + 1,
     });
   });
+
   return out;
 }
 
@@ -429,9 +480,11 @@ export function parseParticipants(raw: string): ParsedParticipant[] {
   const out: ParsedParticipant[] = [];
   raw.replace(/^\uFEFF/, '').split(/\r?\n/).forEach((line, index) => {
     const trimmed = line.trim();
+
     if (!trimmed) return;
     const cells = splitCsvLine(trimmed);
     const name = (cells[0] ?? '').trim();
+
     if (!name || /^(name|participant|player|team ?name)$/i.test(name)) return;
     const team = (cells[1] ?? '').trim();
     const seedRaw = (cells[2] ?? '').trim();
@@ -448,6 +501,7 @@ export function parseParticipants(raw: string): ParsedParticipant[] {
       line: index + 1,
     });
   });
+
   return out;
 }
 
@@ -466,21 +520,27 @@ export function exampleRosterFill(
 ): string[] {
   const radball = mode.format === 'radball';
   const worldCup = radball && mode.radballSetupMode === 'ten-team' && fieldCount >= 2;
+
   const source = radball
     ? worldCup
       ? RADBALL_WORLD_CUP_EXAMPLE
       : RADBALL_EXAMPLE
     : GENERIC_EXAMPLE;
+
   const next = emptyBulk();
+
   if (worldCup) {
     const half = Math.ceil(source.length / 2);
     next[0] = source.slice(0, half).join('\n');
     next[1] = source.slice(half).join('\n');
+
     return next;
   }
+
   for (let index = 0; index < fieldCount; index += 1) {
     next[index] = source.filter((_, row) => row % fieldCount === index).join('\n');
   }
+
   return next;
 }
 
@@ -504,16 +564,18 @@ function emptyManualMatch(): DraftManualMatch {
 }
 
 /** Clamp anything read back from storage or a saved setup into a usable row. */
-function normaliseManualMatch(value: unknown): DraftManualMatch {
+function normaliseManualMatch(value: JsonValue | undefined): DraftManualMatch {
   if (!isRecord(value)) return emptyManualMatch();
-  const round = typeof value.round === 'string' ? value.round.slice(0, 24) : '';
+  const round = isString(value.round) ? value.round.slice(0, 24) : '';
+
   const fieldIndex =
-    typeof value.fieldIndex === 'number' && Number.isInteger(value.fieldIndex) && value.fieldIndex >= 0
+    isNumber(value.fieldIndex) && Number.isInteger(value.fieldIndex) && value.fieldIndex >= 0
       ? value.fieldIndex
       : null;
+
   return {
-    a: typeof value.a === 'string' && value.a ? value.a.slice(0, 200) : null,
-    b: typeof value.b === 'string' && value.b ? value.b.slice(0, 200) : null,
+    a: isString(value.a) && value.a ? value.a.slice(0, 200) : null,
+    b: isString(value.b) && value.b ? value.b.slice(0, 200) : null,
     round,
     fieldIndex,
   };
@@ -538,6 +600,7 @@ export function rosterIssues(teams: ParsedRadballTeam[], fieldNames: string[] = 
   const teamNames = new Map<string, { name: string; line: number; fieldId?: string | null }[]>();
   const people = new Map<string, { name: string; line: number; fieldId?: string | null }[]>();
   const fieldScope = (fieldId: string | null | undefined): string => fieldId ?? '';
+
   const addOccurrence = (
     map: Map<string, { name: string; line: number; fieldId?: string | null }[]>,
     key: string,
@@ -549,6 +612,7 @@ export function rosterIssues(teams: ParsedRadballTeam[], fieldNames: string[] = 
     occurrences.push({ name, line, fieldId });
     map.set(key, occurrences);
   };
+
   const reportDuplicates = (
     map: Map<string, { name: string; line: number; fieldId?: string | null }[]>,
     format: (name: string) => string,
@@ -556,6 +620,7 @@ export function rosterIssues(teams: ParsedRadballTeam[], fieldNames: string[] = 
   ) => {
     for (const occurrences of map.values()) {
       const first = occurrences[0];
+
       for (let index = 1; index < occurrences.length; index += 1) {
         const current = occurrences[index];
         const firstField = first.fieldId ? fieldLabel(fieldNames, first.fieldId) : tr('setup.unassignedField');
@@ -568,47 +633,61 @@ export function rosterIssues(teams: ParsedRadballTeam[], fieldNames: string[] = 
       }
     }
   };
+
   for (const team of teams) {
     const line = team.line ?? 0;
     const fieldId = team.fieldId ?? null;
     const addIssue = (message: string) => issues.push({ line, fieldId, message });
+
     if (!team.name) {
       addIssue(tr('setup.err.teamName'));
     } else if (team.name.length > 60) {
       addIssue(tr('setup.err.teamNameLong'));
     }
+
     if (team.club && team.club.length > 60) {
       addIssue(tr('setup.err.clubLong'));
     }
+
     if (!team.players[0] || !team.players[1]) {
       addIssue(tr('setup.err.bothPlayers'));
     } else if (team.players[0].toLowerCase() === team.players[1].toLowerCase()) {
       addIssue(tr('setup.err.samePlayer'));
     }
+
     if (team.players.some((player) => player.length > 60)) {
       addIssue(tr('setup.err.playerLong'));
     }
+
     if (team.name) {
       addOccurrence(teamNames, `${fieldScope(fieldId)}|${team.name.toLowerCase()}`, team.name, line, fieldId);
     }
+
     const [firstPlayer, secondPlayer] = team.players;
+
     if (firstPlayer) {
       addOccurrence(people, `${fieldScope(fieldId)}|${firstPlayer.toLowerCase()}`, firstPlayer, line, fieldId);
     }
+
     if (secondPlayer && secondPlayer.toLowerCase() !== firstPlayer?.toLowerCase()) {
       addOccurrence(people, `${fieldScope(fieldId)}|${secondPlayer.toLowerCase()}`, secondPlayer, line, fieldId);
     }
   }
+
   reportDuplicates(teamNames, (name) => tr('setup.roster.teamNamed', { name }), tr('setup.err.teamUnique'));
   reportDuplicates(people, (name) => tr('setup.roster.playerNamed', { name }), tr('setup.err.playerUnique'));
+
   return issues;
 }
 
 function rosterIssueSummary(issues: RosterIssue[]): string {
   const count = issues.length;
+
   if (count === 0) return '';
   const first = issues[0];
+
   if (!first) return tr('setup.err.rosterSummaryMany', { count, message: '' });
+
   return tr(count === 1 ? 'setup.err.rosterSummaryOne' : 'setup.err.rosterSummaryMany', {
     count,
     message: first.message,
@@ -628,6 +707,7 @@ export function participantIssues(participants: ParsedParticipant[], fieldNames:
   const issues: RosterIssue[] = [];
   /** participantKey -> where it was first entered, so a duplicate can say so. */
   const seen = new Map<string, { line: number; field: string }>();
+
   for (const participant of participants) {
     const line = participant.line ?? 0;
     // Which roster this row sits in. It has to travel with the issue: the panel
@@ -635,12 +715,16 @@ export function participantIssues(participants: ParsedParticipant[], fieldNames:
     // difference between a fixable list and "5 Probleme" with nothing to click.
     const fieldId = participant.fieldId ?? null;
     const field = fieldId ? fieldLabel(fieldNames, fieldId) : tr('setup.unassignedField');
+
     if (participant.name.length > 60) issues.push({ line, fieldId, message: tr('setup.err.participantLong') });
+
     if (participant.team && participant.team.length > 60) {
       issues.push({ line, fieldId, message: tr('setup.err.participantTeamLong') });
     }
+
     const key = participantKey(participant);
     const first = seen.get(key);
+
     if (first) {
       issues.push({
         line,
@@ -649,12 +733,15 @@ export function participantIssues(participants: ParsedParticipant[], fieldNames:
       });
     } else seen.set(key, { line, field });
   }
+
   return issues;
 }
 
 function nextPowerOfTwo(value: number): number {
   let size = 1;
+
   while (size < value) size *= 2;
+
   return size;
 }
 
@@ -663,11 +750,13 @@ function radballGroupSizes(teamCount: number, groupCount: number): number[] {
   const size = Math.ceil(teamCount / groupCount);
   const groups: number[] = [];
   let left = teamCount;
+
   while (left > 0) {
     const current = Math.min(size, left);
     groups.push(current);
     left -= current;
   }
+
   return groups;
 }
 
@@ -682,6 +771,7 @@ function effectiveRadball(draft: SetupDraft, teamCount: number, worldCupCounts: 
       label: tr('setup.radballLabel.bdrPreset'),
     };
   }
+
   if (draft.radballSetupMode === 'ten-team') {
     // The group sizes are the field rosters, not half the roster: twelve teams
     // spread 7/5 are not two groups of six, and saying "2 × 6" here would promise
@@ -690,6 +780,7 @@ function effectiveRadball(draft: SetupDraft, teamCount: number, worldCupCounts: 
     const groupSize = worldCupGroupSize(worldCupCounts);
     const finalPhase = groupSize ? groupSize + 2 : 0;
     const [first = 0, second = 0] = worldCupCounts;
+
     return {
       groupCount: 2,
       groupSizes: groupSize ? [groupSize, groupSize] : [],
@@ -701,6 +792,7 @@ function effectiveRadball(draft: SetupDraft, teamCount: number, worldCupCounts: 
         : tr('setup.radballLabel.worldCupBad', { first, second }),
     };
   }
+
   if (draft.radballSetupMode === 'standard') {
     return {
       groupCount: 1,
@@ -711,8 +803,10 @@ function effectiveRadball(draft: SetupDraft, teamCount: number, worldCupCounts: 
       label: tr('setup.radballLabel.standard'),
     };
   }
+
   const groupSizes = radballGroupSizes(teamCount, draft.groupCount);
   const perGroup = draft.rbFinalMode === 'none' ? 0 : draft.rbFinalMode === 'ranking-matches' ? 4 : 2;
+
   return {
     groupCount: groupSizes.length,
     groupSizes,
@@ -730,6 +824,7 @@ function effectiveRadball(draft: SetupDraft, teamCount: number, worldCupCounts: 
 
 function fieldLabel(fieldNames: string[], fieldId: string): string {
   const index = Number(fieldId) - 1;
+
   return fieldNames[index]?.trim() || tr('field.label', { n: fieldId });
 }
 
@@ -746,50 +841,65 @@ export function buildEffectiveSetup(
   parsed?: { radballTeams?: ParsedRadballTeam[]; participants?: ParsedParticipant[] },
 ): EffectiveSetup | { error: string; step: number } {
   const name = draft.name.trim();
+
   if (!name) return { error: tr('setup.err.nameRequired'), step: 0 };
   const trimmedFields = draft.fieldNames.map((entry, index) => entry.trim() || tr('field.label', { n: index + 1 }));
+
   if (trimmedFields.some((entry) => entry.length > 24)) return { error: tr('setup.err.fieldNamesLong'), step: 2 };
   // Where the clock and the scoring buttons live. The manual schedule asks for the
   // fixtures on its own step first, so its match settings are the one after.
   const matchStep = lastStepOf(draft.format) - 1;
   const parsedDuration = parseDurationInput(draft.durationInput);
   const increments = parseScoringIncrements(draft.incrementsInput);
+
   if (!increments) return { error: tr('setup.err.increments'), step: matchStep };
 
   if (draft.format === 'radball') {
     const teams = parsed?.radballTeams ?? mergeRoster(draft.radballBulk.slice(0, draft.fieldNames.length), parseRadballTeams);
+
     if (teams.length < 3) return { error: tr('setup.err.radballTeams'), step: 3 };
     const issues = rosterIssues(teams, draft.fieldNames);
+
     if (issues.length > 0) return { error: rosterIssueSummary(issues), step: 3 };
     const radball = effectiveRadball(draft, teams.length, worldCupFieldCounts(teams));
+
     if (radball.groupSizes.some((size) => size < 2)) {
       return { error: tr('setup.err.groupSize'), step: 4 };
     }
+
     if (draft.bdrPreset && teams.length !== 5) {
       return { error: tr('setup.err.bdrFive'), step: 4 };
     }
+
     if (draft.radballSetupMode === 'ten-team') {
       if (trimmedFields.length < 2) {
         return { error: tr('setup.err.worldCupFields'), step: 2 };
       }
+
       // The World Cup shape scales -- two equal groups of at least two, whatever
       // the size -- and the split is the rosters: Group A is what sits on field
       // 1, Group B what sits on field 2.
       const problem = worldCupRosterProblem(teams, draft.fieldNames);
+
       if (problem) return { error: problem, step: 3 };
     }
+
     if (draft.radballSetupMode === 'advanced') {
       const minRestMinutes = Number(draft.minRestInput);
+
       if (!Number.isInteger(minRestMinutes) || minRestMinutes < 0 || minRestMinutes > 240) {
         return { error: tr('setup.err.minRest'), step: 4 };
       }
     }
+
     if (draft.radballSetupMode === 'advanced' && draft.rbFinalMode === 'ranking-matches') {
       const groupWithFour = radball.groupSizes.filter((size) => size >= 4).length;
+
       if (groupWithFour < draft.groupCount) {
         return { error: tr('setup.err.rankingGroups'), step: 4 };
       }
     }
+
     const participants: ParticipantInput[] = teams.map((team) => ({
       name: team.name,
       team: team.club,
@@ -799,10 +909,37 @@ seed: null,
       logo: team.logo,
       fieldId: team.fieldId ?? null,
     }));
+
     const finalRound =
       draft.bdrPreset || draft.rbFinalMode === 'none'
         ? undefined
         : { mode: draft.rbFinalMode };
+
+    const radballInput: RadballCreateInput = {
+      ageCategory: draft.ageCategory,
+      reducedTime: draft.reducedTime,
+    };
+
+    if (draft.bdrPreset) {
+      radballInput.preset = 'bdr-elite-2025';
+    } else if (draft.radballSetupMode === 'ten-team') {
+      radballInput.preset = 'radball-10-team';
+      radballInput.minRestMinutes = Number(draft.minRestInput) || 0;
+      // No group split travels with it: the engine reads the groups off the
+      // participants' home fields, which are already in the roster above.
+    } else if (draft.radballSetupMode === 'standard') {
+      radballInput.preset = 'radball-standard-2025';
+    } else {
+      radballInput.minRestMinutes = Number(draft.minRestInput);
+      radballInput.groupCount = draft.groupCount;
+      radballInput.doubleRoundRobin = draft.doubleLeg;
+
+      if (finalRound) {
+        radballInput.qualifies = radball.qualifies;
+        radballInput.finalRound = finalRound;
+      }
+    }
+
     return {
       payload: {
         name,
@@ -814,30 +951,7 @@ seed: null,
         settings: null,
         generateBracket: true,
         fieldNames: trimmedFields,
-        radball: {
-          ageCategory: draft.ageCategory,
-          reducedTime: draft.reducedTime,
-          ...(draft.bdrPreset
-            ? { preset: 'bdr-elite-2025' as const }
-            : draft.radballSetupMode === 'ten-team'
-              ? {
-                  preset: 'radball-10-team' as const,
-                  minRestMinutes: Number(draft.minRestInput) || 0,
-                  // No group split travels with it: the engine reads the groups
-                  // off the participants' home fields, which are already in the
-                  // roster above.
-                }
-              : draft.radballSetupMode === 'standard'
-                ? { preset: 'radball-standard-2025' as const }
-                : {
-                    minRestMinutes: Number(draft.minRestInput),
-                    groupCount: draft.groupCount,
-                    doubleRoundRobin: draft.doubleLeg,
-                    ...(finalRound
-                      ? { qualifies: radball.qualifies, finalRound }
-                      : {}),
-                  }),
-        },
+        radball: radballInput,
       },
       settings: {
         tournamentName: name,
@@ -858,10 +972,13 @@ seed: null,
   if (parsedDuration === null || parsedDuration < DURATION_MIN_SEC) {
     return { error: tr('setup.err.duration'), step: matchStep };
   }
+
   const durationSec = parsedDuration;
   const participants = parsed?.participants ?? mergeRoster(draft.fieldBulk.slice(0, draft.fieldNames.length), parseParticipants);
+
   if (participants.length < 2) return { error: tr('setup.err.needTwoParticipants'), step: 3 };
   const issues = participantIssues(participants, draft.fieldNames);
+
   if (issues.length > 0) {
     return {
       error: tr(issues.length === 1 ? 'setup.err.rosterBeforeOne' : 'setup.err.rosterBeforeMany', {
@@ -877,25 +994,32 @@ seed: null,
   // down becomes a match with those two teams in it, and nothing else does.
   if (draft.format === 'manual-schedule') {
     const fixtures = completeManualMatches(draft.manualMatches);
+
     if (fixtures.length === 0) {
       return { error: tr('setup.err.needOneMatch'), step: 4 };
     }
+
     if (draft.manualMatches.length > MAX_MANUAL_MATCHES) {
       return { error: tr('setup.err.tooManyMatches', { n: MAX_MANUAL_MATCHES }), step: 4 };
     }
+
     // A side that no longer names anybody in the roster would silently become a
     // bye, and a bye is not something this format hands out.
     const indexByKey = new Map(participants.map((participant, index) => [participantKey(participant), index]));
+
     for (const fixture of draft.manualMatches) {
       if (!fixture.a || !fixture.b) continue;
       const missing = [fixture.a, fixture.b].find((key) => !indexByKey.has(key));
+
       if (missing) {
         // The key is `name|team` lower-cased, so the name it was typed as comes
         // back out of it -- a key printed raw would read as a bug report.
         const name = missing.split('|')[0] || missing;
+
         return { error: tr('setup.err.unknownParticipant', { name }), step: 4 };
       }
     }
+
     const payloadParticipants: ParticipantInput[] = participants.map((participant) => ({
       name: participant.name,
       team: participant.team,
@@ -904,6 +1028,7 @@ seed: null,
       logo: participant.logo,
       fieldId: participant.fieldId ?? null,
     }));
+
     return {
       payload: {
         name,
@@ -915,14 +1040,22 @@ seed: null,
         settings: null,
         generateBracket: true,
         fieldNames: trimmedFields,
-        manualMatches: fixtures.map((fixture) => ({
-          a: indexByKey.get(fixture.a as string) ?? 0,
-          b: indexByKey.get(fixture.b as string) ?? 0,
-          ...(fixture.round.trim() ? { round: fixture.round.trim() } : {}),
-          ...(fixture.fieldIndex !== null && fixture.fieldIndex < trimmedFields.length
-            ? { fieldId: String(fixture.fieldIndex + 1) }
-            : {}),
-        })),
+        manualMatches: fixtures.map((fixture) => {
+          const row: ManualMatchPayload = {
+            // `fixtures` only holds complete pairs; the null branches keep the
+            // row shape total if a half-filled side ever slips through.
+            a: fixture.a === null ? 0 : (indexByKey.get(fixture.a) ?? 0),
+            b: fixture.b === null ? 0 : (indexByKey.get(fixture.b) ?? 0),
+          };
+
+          if (fixture.round.trim()) row.round = fixture.round.trim();
+
+          if (fixture.fieldIndex !== null && fixture.fieldIndex < trimmedFields.length) {
+            row.fieldId = String(fixture.fieldIndex + 1);
+          }
+
+          return row;
+        }),
       },
       settings: {
         tournamentName: name,
@@ -943,20 +1076,26 @@ seed: null,
   const validKeys = new Set(participants.map(participantKey));
   const manualSlots = draft.manualSlots.length === bracketSize ? draft.manualSlots : reconcileSlots(draft.manualSlots, bracketSize, validKeys);
   let manualOrder: (number | null)[] | undefined;
+
   if (draft.drawMode === 'manual') {
     const placed = manualSlots.filter((slot): slot is string => slot !== null);
+
     if (placed.length !== participants.length) {
       return { error: tr('setup.err.placeAll', { count: participants.length }), step: 4 };
     }
+
     const indexByKey = new Map(participants.map((participant, index) => [participantKey(participant), index]));
     manualOrder = manualSlots.map((key) => (key === null ? null : (indexByKey.get(key) ?? null)));
   }
+
   const seedValue = draft.drawMode === 'manual' || !draft.seeded || !draft.seedValue.trim()
     ? null
     : Number(draft.seedValue.trim());
+
   if (seedValue !== null && (!Number.isInteger(seedValue) || seedValue < 0 || seedValue > 2 ** 31)) {
     return { error: tr('setup.err.seedRange'), step: 4 };
   }
+
   const payloadParticipants: ParticipantInput[] = participants.map((participant) => ({
     name: participant.name,
     team: participant.team,
@@ -965,19 +1104,23 @@ seed: null,
     logo: participant.logo,
     fieldId: participant.fieldId ?? null,
   }));
+
+  const payload: TournamentCreatePayload = {
+    name,
+    format: draft.format,
+    participants: payloadParticipants,
+    thirdPlaceMatch: draft.thirdPlace && draft.format === 'single-elimination',
+    seeded: draft.drawMode === 'manual' ? true : draft.seeded,
+    seedValue,
+    settings: null,
+    generateBracket: true,
+    fieldNames: trimmedFields,
+  };
+
+  if (manualOrder) payload.manualOrder = manualOrder;
+
   return {
-    payload: {
-      name,
-      format: draft.format,
-      participants: payloadParticipants,
-      thirdPlaceMatch: draft.thirdPlace && draft.format === 'single-elimination',
-      seeded: draft.drawMode === 'manual' ? true : draft.seeded,
-      seedValue,
-      settings: null,
-      generateBracket: true,
-      fieldNames: trimmedFields,
-      ...(manualOrder ? { manualOrder } : {}),
-    },
+    payload,
     settings: {
       tournamentName: name,
       fieldNames: trimmedFields,
@@ -1003,6 +1146,7 @@ export function SetupPage() {
   const settings = snapshot.state?.settings;
   const isAdmin = snapshot.role === 'admin';
   const initial = useRef<{ draft: SetupDraft; recovered: boolean } | null>(null);
+
   if (!initial.current) initial.current = loadDraft(settings);
   const [draft, setDraft] = useState<SetupDraft>(initial.current.draft);
   const [draftRecovered, setDraftRecovered] = useState(initial.current.recovered);
@@ -1012,12 +1156,14 @@ export function SetupPage() {
   /** A prepared create waiting on the replace confirmation, when one is needed. */
   const [pendingSetup, setPendingSetup] = useState<EffectiveSetup | null>(null);
   const [mode, setMode] = useState<SetupMode>('create');
+
   // The create/load switch slides its selection the same way the top bar does:
   // one pill eases between the two buttons instead of a background snapping
   // from one to the other.
   const { containerRef: modeRailRef, pill: modePill, settled: modePillSettled } = useSelectionPill([
     mode,
   ]);
+
   const [saveOpen, setSaveOpen] = useState(false);
   const [savingBusy, setSavingBusy] = useState(false);
   const [loadedSetupId, setLoadedSetupId] = useState<string | null>(null);
@@ -1072,6 +1218,7 @@ const [editing, setEditing] = useState<SavedTournamentEntry | null>(null);
 
   useEffect(() => {
     if (draft.savedAt === 0) return;
+
     const id = window.setTimeout(() => {
       try {
         window.localStorage.setItem(SETUP_DRAFT_KEY, JSON.stringify(draft));
@@ -1079,10 +1226,12 @@ const [editing, setEditing] = useState<SavedTournamentEntry | null>(null);
         return;
       }
     }, 250);
+
     return () => window.clearTimeout(id);
   }, [draft]);
 
   const lastStep = lastStepOf(draft.format);
+
   const stepLabels = useMemo(() => {
     const labels = [
       t('setup.step.name'),
@@ -1095,24 +1244,29 @@ const [editing, setEditing] = useState<SavedTournamentEntry | null>(null);
           ? t('setup.step.schedule')
           : t('setup.step.bracket'),
     ];
+
     // The manual schedule's fixtures are their own step, and the clock and the
     // scoring buttons are the one after it.
     if (draft.format === 'manual-schedule') labels.push(t('setup.step.match'));
     labels.push(t('setup.step.review'));
+
     return labels;
   }, [draft.format, t]);
 
   const fieldCount = draft.fieldNames.length;
   const activeRosterField = Math.min(rosterField, fieldCount - 1);
   const effectiveDrawField = Number(drawField) <= fieldCount ? drawField : '1';
+
   const radballTeams = useMemo(
     () => mergeRoster(draft.radballBulk.slice(0, draft.fieldNames.length), parseRadballTeams),
     [draft.fieldNames.length, draft.radballBulk],
   );
+
   const participants = useMemo(
     () => mergeRoster(draft.fieldBulk.slice(0, draft.fieldNames.length), parseParticipants),
     [draft.fieldBulk, draft.fieldNames.length],
   );
+
   // Parsed rows per field tab, in one memo: the tab badges, the review counts
   // and the review details all read this instead of re-parsing every CSV on
   // every keystroke.
@@ -1125,7 +1279,9 @@ const [editing, setEditing] = useState<SavedTournamentEntry | null>(null);
       ),
     [draft.format, draft.fieldNames.length, draft.radballBulk, draft.fieldBulk],
   );
+
   const bracketSize = nextPowerOfTwo(participants.length);
+
   /* What the manual schedule currently holds, in the wizard's own vocabulary.
      A fixture with a half-filled side is still on screen -- the host is mid-edit
      -- but it counts as nothing until both teams are picked, which is the same
@@ -1134,39 +1290,50 @@ const [editing, setEditing] = useState<SavedTournamentEntry | null>(null);
     () => completeManualMatches(draft.manualMatches),
     [draft.manualMatches],
   );
+
   const scheduleRoundNames = useMemo(() => {
     const names: string[] = [];
     scheduleMatches.forEach((match, index) => {
       const label = match.round.trim() || t('setup.scheduleRoundFallback', { n: index + 1 });
+
       if (!names.includes(label)) names.push(label);
     });
+
     return names;
   }, [scheduleMatches, t]);
+
   const completeManual = scheduleMatches.length;
   const manualRounds = scheduleRoundNames.length;
   const validParticipantKeys = useMemo(() => new Set(participants.map(participantKey)), [participants]);
+
   const manualSlots = useMemo(() => {
     if (draft.manualSlots.length === bracketSize && draft.manualSlots.every((slot) => slot === null || validParticipantKeys.has(slot))) {
       return draft.manualSlots;
     }
+
     return reconcileSlots(draft.manualSlots, bracketSize, validParticipantKeys);
   }, [bracketSize, draft.manualSlots, validParticipantKeys]);
+
   const manualAssigned = manualSlots.filter((slot): slot is string => slot !== null);
   const manualMissing = participants.filter((participant) => !manualAssigned.includes(participantKey(participant)));
   const drawVisible = participants.filter((participant) => participant.fieldId === effectiveDrawField);
+
   const effective = useMemo(
     // The parsed rosters come in so the effective setup does not re-split
     // every CSV blob on every keystroke -- the memos above already did.
     () => buildEffectiveSetup(draft, { radballTeams, participants }),
     [draft, radballTeams, participants],
   );
+
   const worldCupCounts = worldCupFieldCounts(radballTeams);
   const radball = effectiveRadball(draft, radballTeams.length, worldCupCounts);
   const worldCupPerGroup = worldCupGroupSize(worldCupCounts);
+
   const radballIssues = useMemo(
     () => rosterIssues(radballTeams, draft.fieldNames),
     [draft.fieldNames, radballTeams],
   );
+
   const participantRosterIssues = useMemo(
     () => participantIssues(participants, draft.fieldNames),
     [participants, draft.fieldNames],
@@ -1176,25 +1343,31 @@ const [editing, setEditing] = useState<SavedTournamentEntry | null>(null);
   // The picker's own age-group view. It never writes back to the tournament's
   // age category: the library filing and the competition rules stay separate.
   const libraryAgeGroup: RadballAgeCategory = libraryAge ?? draft.ageCategory;
+
   const libraryTeams = useMemo(
     () => teamsInAgeGroup(snapshot.state?.teamLibrary, libraryAgeGroup),
     [libraryAgeGroup, snapshot.state?.teamLibrary],
   );
+
   // "Already on this field" has to be answered from the roster the host is
   // looking at, which is the Radball one in Radball and the participant one
   // everywhere else.
   const activeRosterNames = useMemo(() => {
     const rows = rosterRowsPerField[activeRosterField] ?? [];
+
     return new Set(rows.map((entry) => entry.name.toLowerCase()));
   }, [activeRosterField, rosterRowsPerField]);
+
   const pickedEntries = libraryTeams.filter((entry) => libraryPicked.has(entry.id));
   const pickableEntries = pickedEntries.filter((entry) => !activeRosterNames.has(entry.name.toLowerCase()));
 
   const toggleLibraryPick = (id: string) => {
     setLibraryPicked((current) => {
       const next = new Set(current);
+
       if (next.has(id)) next.delete(id);
       else next.add(id);
+
       return next;
     });
   };
@@ -1207,9 +1380,11 @@ const [editing, setEditing] = useState<SavedTournamentEntry | null>(null);
     // Which roster, and which line format: the Radball box reads
     // `team, player 1, player 2`, every other format reads `name, team`.
     const radball = draft.format === 'radball';
+
     const lines = radball
       ? libraryRosterLines(pickableEntries)
       : libraryParticipantLines(pickableEntries);
+
     const current = (radball ? draft.radballBulk : draft.fieldBulk)[activeRosterField] ?? '';
     const next = [...(radball ? draft.radballBulk : draft.fieldBulk)];
     next[activeRosterField] = current.trim() ? `${current.trim()}\n${lines.join('\n')}` : lines.join('\n');
@@ -1228,15 +1403,18 @@ const [editing, setEditing] = useState<SavedTournamentEntry | null>(null);
   const setFieldCount = (count: number) => {
     const clamped = Math.max(1, Math.min(MAX_FIELDS, Math.trunc(count) || 1));
     const next = draft.fieldNames.slice(0, clamped);
+
     for (let index = next.length; index < clamped; index += 1) {
       next.push(tr('field.label', { n: index + 1 }));
     }
+
     update({ fieldNames: next });
     setRosterField((current) => Math.min(current, clamped - 1));
   };
 
   const setRoster = (bulk: string[], index: number, value: string) => {
     const next = [...bulk];
+
     while (next.length <= index) next.push('');
     next[index] = value;
     update(bulk === draft.radballBulk ? { radballBulk: next } : { fieldBulk: next });
@@ -1249,13 +1427,16 @@ const [editing, setEditing] = useState<SavedTournamentEntry | null>(null);
     // past what localStorage is allowed to hold.
     if (file.size > 2 * 1024 * 1024) {
       setStepError(tr('settings.fileTooLarge', { n: 2 }));
+
       return;
     }
+
     const text = await file.text();
     const radball = draft.format === 'radball';
     const parsed = radball ? parseRadballTeams(text) : parseParticipants(text);
     const current = radball ? draft.radballBulk : draft.fieldBulk;
     const next = [...current];
+
     while (next.length <= target) next.push('');
     next[target] = next[target]?.trim() ? `${next[target].trim()}\n${text.trim()}` : text;
     update(radball ? { radballBulk: next } : { fieldBulk: next });
@@ -1276,16 +1457,21 @@ const [editing, setEditing] = useState<SavedTournamentEntry | null>(null);
 
   const next = () => {
     if (draft.step === 0 && !draft.name.trim()) return goToStep(0, tr('setup.err.nameToContinue'));
+
     if (draft.step === 1 && !draft.format) return goToStep(1, tr('setup.err.chooseType'));
+
     if (draft.step === 2 && draft.fieldNames.some((entry) => !entry.trim())) {
       return goToStep(2, tr('setup.err.nameFields'));
     }
+
     if (draft.step === 3) {
       if (draft.format === 'radball') {
         if (radballTeams.length < 3) return goToStep(3, tr('setup.err.addRadballTeams'));
+
         if (radballIssues.length > 0) return goToStep(3, rosterIssueSummary(radballIssues));
       } else {
         if (participants.length < 2) return goToStep(3, tr('setup.err.needTwoParticipants'));
+
         if (participantRosterIssues.length > 0) {
           return goToStep(
             3,
@@ -1299,12 +1485,14 @@ const [editing, setEditing] = useState<SavedTournamentEntry | null>(null);
         }
       }
     }
+
     // Both rules steps (the fixtures and the clock) can refuse, and the manual
     // schedule has two of them. `effective.step` already says which, so the test
     // is just "is this a rules step before the review".
     if (draft.step >= 4 && draft.step < lastStep && !isEffectiveSetup(effective)) {
       return goToStep(effective.step, effective.error);
     }
+
     goToStep(Math.min(lastStep, draft.step + 1));
   };
 
@@ -1319,19 +1507,24 @@ const [editing, setEditing] = useState<SavedTournamentEntry | null>(null);
     const current = snapshot.state?.tournament;
     setBusy(true);
     setStepError(null);
+
     const result = await live.command('tournament.create', {
       ...prepared.payload,
       settings: prepared.settings,
       confirmReplace: pending,
       expectedTournamentId: current?.id ?? null,
     });
+
     setBusy(false);
+
     if (!result.ok) {
       setReplaceOpen(false);
       setStepError(result.error ?? tr('setup.err.create'));
       window.requestAnimationFrame(() => stepPanelRef.current?.focus());
+
       return false;
     }
+
     clearSetupDraft();
     setReplaceOpen(false);
     live.pushToast(
@@ -1342,15 +1535,19 @@ const [editing, setEditing] = useState<SavedTournamentEntry | null>(null);
       ),
     );
     navigate('/host');
+
     return true;
   };
 
   const submit = async (confirmReplace = false) => {
     if (!isEffectiveSetup(effective)) return goToStep(effective.step, effective.error);
+
     if (snapshot.state?.tournament && !confirmReplace) {
       setReplaceOpen(true);
+
       return;
     }
+
     await createTournamentFrom(effective, confirmReplace);
   };
 
@@ -1390,7 +1587,9 @@ const [editing, setEditing] = useState<SavedTournamentEntry | null>(null);
       step: 0,
       savedAt: Date.now(),
     };
+
     const prepared = buildEffectiveSetup(loaded);
+
     if (!isEffectiveSetup(prepared)) {
       // Fall back to the wizard rather than failing: the setup is one edit away
       // from being usable and the host is already looking at the right place.
@@ -1401,16 +1600,20 @@ const [editing, setEditing] = useState<SavedTournamentEntry | null>(null);
       setMode('create');
       goToStep(prepared.step, prepared.error);
       live.pushToast('warn', tr('setup.err.cannotCreate', { label }));
+
       return;
     }
+
     // Replacing a loaded tournament is the one irreversible step, so it still asks.
     if (snapshot.state?.tournament) {
       editedRef.current = true;
       setDraft(loaded);
       setReplaceOpen(true);
       setPendingSetup(prepared);
+
       return;
     }
+
     await createTournamentFrom(prepared, false);
   };
 
@@ -1494,21 +1697,29 @@ const beginEdit = (entry: SavedTournamentEntry) => {
     if (editingExample) {
       if (!isEffectiveSetup(effective)) return goToStep(effective.step, effective.error);
       setSaveOpen(true);
+
       return;
     }
+
     if (!editing) return;
+
     if (!isEffectiveSetup(effective)) return goToStep(effective.step, effective.error);
     setSavingBusy(true);
+
     const result = await live.command('setup.save', {
       id: editing.id,
       name: editing.name,
-      setup: draftToSetup(draft),
+      setup: setupForWire(draftToSetup(draft)),
     });
+
     setSavingBusy(false);
+
     if (!result.ok) {
       live.pushToast('error', result.error ?? tr('setup.err.update'));
+
       return;
     }
+
     live.pushToast('success', tr('setup.savedUpdated', { name: editing.name }));
     setEditing(null);
     setEditingExample(null);
@@ -1536,7 +1747,9 @@ const beginEdit = (entry: SavedTournamentEntry) => {
 
   const labelClash = useMemo(() => {
     const label = draft.name.trim().toLowerCase();
+
     if (!label) return null;
+
     return shelfEntries.find((entry) => entry.name.toLowerCase() === label) ?? null;
   }, [draft.name, shelfEntries]);
 
@@ -1546,20 +1759,26 @@ const beginEdit = (entry: SavedTournamentEntry) => {
     if (!isEffectiveSetup(effective)) return goToStep(effective.step, effective.error);
     const updating = overwriteId !== null;
     setSavingBusy(true);
+
     const result = await live.command('setup.save', {
       id: overwriteId,
       name,
-      setup: draftToSetup(draft),
+      setup: setupForWire(draftToSetup(draft)),
     });
+
     setSavingBusy(false);
+
     if (!result.ok) {
       live.pushToast('error', result.error ?? tr('setup.err.save'));
+
       return;
     }
+
     setSaveOpen(false);
     // Filing the example's copy ends the edit: there is no longer an example
     // being changed, only a saved setup of the host's own.
     setEditingExample(null);
+
     if (updating) setLoadedSetupId(overwriteId);
     live.pushToast(
       'success',
@@ -1571,6 +1790,7 @@ const beginEdit = (entry: SavedTournamentEntry) => {
 
   const chooseRosterTab = (index: number, focus = false) => {
     setRosterField(index);
+
     if (focus) window.requestAnimationFrame(() => rosterTabRefs.current[index]?.focus());
   };
 
@@ -1581,6 +1801,7 @@ const beginEdit = (entry: SavedTournamentEntry) => {
 
   const chooseDrawTab = (fieldId: string, focus = false) => {
     setDrawField(fieldId);
+
     if (focus) {
       const index = Number(fieldId) - 1;
       window.requestAnimationFrame(() => drawTabRefs.current[index]?.focus());
@@ -1595,10 +1816,12 @@ const beginEdit = (entry: SavedTournamentEntry) => {
   const autoFillManual = () => {
     const next = [...manualSlots];
     const used = new Set(next.filter((key): key is string => key !== null));
+
     const unplaced = participants
       .filter((participant) => participant.fieldId === effectiveDrawField)
       .map(participantKey)
       .filter((key) => !used.has(key));
+
     if (unplaced.length === 0) return;
     const filled = dealKeysIntoPairs(next, unplaced);
     update({ manualSlots: filled });
@@ -1608,6 +1831,7 @@ const beginEdit = (entry: SavedTournamentEntry) => {
     const rosterKeys = participants
       .filter((participant) => participant.fieldId === effectiveDrawField)
       .map(participantKey);
+
     update({ manualSlots: dealKeysIntoPairs(manualSlots, shuffleKeys(rosterKeys)) });
   };
 
@@ -1615,6 +1839,7 @@ const beginEdit = (entry: SavedTournamentEntry) => {
     const rosterKeys = new Set(
       participants.filter((participant) => participant.fieldId === effectiveDrawField).map(participantKey),
     );
+
     update({
       manualSlots: manualSlots.map((key) => (key !== null && rosterKeys.has(key) ? null : key)),
     });
@@ -1630,7 +1855,6 @@ const beginEdit = (entry: SavedTournamentEntry) => {
   }
 
   const activeRosterRows = rosterRowsPerField[activeRosterField] ?? [];
-  const activeRoster = activeRosterRows as ParsedRadballTeam[] | ParsedParticipant[];
   /* The panel lists every problem in the whole roster, not only the open tab:
      "Next" is refused for a bad row on Field 4 while the host is looking at
      Field 1, and a list that only covered the visible tab would then be empty --
@@ -1646,6 +1870,7 @@ const beginEdit = (entry: SavedTournamentEntry) => {
   const standardDuration = radballHalfSec(draft.ageCategory, draft.reducedTime) * 2;
   const decisionDuration = radballHalfSec(draft.ageCategory, draft.reducedTime);
   const minRestValue = Number(draft.minRestInput);
+
   const minRestError = draft.minRestInput.trim() === '' || !Number.isInteger(minRestValue) || minRestValue < 0 || minRestValue > 240
     ? tr('setup.wholeNumber')
     : undefined;
@@ -1655,6 +1880,7 @@ const beginEdit = (entry: SavedTournamentEntry) => {
       className="scroll setup-page"
       onSubmit={(event) => {
         event.preventDefault();
+
         if (draft.step < lastStep) next();
         else if (editing) void saveEditedSetup();
         else void submit(false);
@@ -1949,6 +2175,7 @@ onLoad={loadSetup}
                 tabIndex={-1}
                 onChange={(event) => {
                   const file = event.target.files?.[0];
+
                   if (file) void onFile(file, activeRosterField);
                   event.target.value = '';
                 }}
@@ -1991,6 +2218,7 @@ onLoad={loadSetup}
                             {libraryTeams.map((entry) => {
                               const onField = activeRosterNames.has(entry.name.toLowerCase());
                               const checked = libraryPicked.has(entry.id);
+
                               return (
                                 <label
                                   key={entry.id}
@@ -2085,6 +2313,7 @@ onLoad={loadSetup}
                   {draft.fieldNames.map((_, index) => {
                     const count = rosterRowsPerField[index]?.length ?? 0;
                     const selected = index === activeRosterField;
+
                     return (
                       <button
                         key={index}
@@ -2157,7 +2386,7 @@ onLoad={loadSetup}
                   </strong>
                   <span className="faint">
                     {imported > 0 ? `${t('setup.importedCount', { n: imported })} · ` : ''}
-                    {t('setup.onFieldCount', { n: activeRoster.length, field: activeRosterName })}
+                    {t('setup.onFieldCount', { n: activeRosterRows.length, field: activeRosterName })}
                   </span>
                 </div>
                 {/* The roster's own refusal, one line above the concrete rows it is
@@ -2175,6 +2404,7 @@ onLoad={loadSetup}
                     </strong>
                     {visibleRosterIssues.slice(0, 24).map((issue, index) => {
                       const field = issue.fieldId ? fieldLabel(draft.fieldNames, issue.fieldId) : null;
+
                       return (
                         <span key={`${issue.fieldId ?? 'all'}-${issue.line}-${index}`}>
                           {field ? `${field}: ` : ''}{t('setup.lineIssue', { line: issue.line, message: issue.message })}
@@ -2448,6 +2678,7 @@ onLoad={loadSetup}
                         const roster = participants.filter((participant) => participant.fieldId === fieldId);
                         const placed = roster.filter((participant) => manualAssigned.includes(participantKey(participant))).length;
                         const selected = fieldId === effectiveDrawField;
+
                         return (
                           <button
                             key={fieldId}
@@ -2493,6 +2724,7 @@ onLoad={loadSetup}
                               {pair.slots.map((slot) => {
                                 const occupantKey = manualSlots[slot] ?? null;
                                 const occupant = occupantKey ? participants.find((participant) => participantKey(participant) === occupantKey) ?? null : null;
+
                                 if (occupant && occupant.fieldId !== effectiveDrawField) {
                                   return (
                                     <div key={slot} className="setup-draw-slot">
@@ -2501,10 +2733,13 @@ onLoad={loadSetup}
                                     </div>
                                   );
                                 }
+
                                 const options = drawVisible.filter((participant) => {
                                   const key = participantKey(participant);
+
                                   return key === occupantKey || !manualAssigned.includes(key);
                                 });
+
                                 return (
                                   <label key={slot} className="setup-draw-slot">
                                     <span className="label">{t('setup.slot', { n: slot + 1 })}</span>
@@ -2634,6 +2869,7 @@ onLoad={loadSetup}
                         {draft.fieldNames.map((_, index) => {
                           const fieldId = String(index + 1);
                           const count = rosterRowsPerField[index]?.length ?? 0;
+
                           return (
                             <div key={fieldId}>
                               {fieldLabel(draft.fieldNames, fieldId)}:{' '}
@@ -2744,6 +2980,7 @@ onLoad={loadSetup}
                       {draft.fieldNames.map((_, index) => {
                         const fieldId = String(index + 1);
                         const rows = rosterRowsPerField[index] ?? [];
+
                         return (
                           <details key={fieldId}>
                             <summary>{fieldLabel(draft.fieldNames, fieldId)} · {rows.length}</summary>
@@ -2843,6 +3080,7 @@ onLoad={loadSetup}
             // A pending setup was prepared by Load and already carries its own
             // name; otherwise the wizard's own draft is what gets created.
             const prepared = pendingSetup ?? (isEffectiveSetup(effective) ? effective : null);
+
             if (prepared) void createTournamentFrom(prepared, true);
           }}
           body={
@@ -2868,37 +3106,51 @@ onLoad={loadSetup}
 
 function stepDescription(step: number, format: TournamentFormat): string {
   if (step === 0) return tr('setup.desc.name');
+
   if (step === 1) return tr('setup.desc.format');
+
   if (step === 2) return tr('setup.desc.fields');
+
   if (step === 3) return format === 'radball' ? tr('setup.desc.rosterRadball') : tr('setup.desc.roster');
+
   if (step === 4) {
     if (format === 'radball') return tr('setup.desc.rulesRadball');
+
     if (format === 'manual-schedule') return tr('setup.desc.rulesSchedule');
+
     return tr('setup.desc.rules');
   }
+
   // The manual schedule's second rules step. Every other format's review is step
   // 5, so this has to be tested before the generic review fallback.
   if (step === 5 && format === 'manual-schedule') return tr('setup.desc.match');
+
   return tr('setup.desc.review');
 }
 
 function formatName(format: TournamentFormat): string {
   if (format === 'radball') return tr('setup.formatRadballName');
+
   if (format === 'double-elimination') return tr('format.double-elimination');
+
   if (format === 'manual-schedule') return tr('format.manual-schedule');
+
   return tr('format.single-elimination');
 }
 
 function ageDescription(age: RadballAgeCategory): string {
   const minutes = age === 'U11' || age === 'U13' || age === 'U15' || age === 'U17' ? 5 : age === 'U19' ? 6 : 7;
+
   return tr('radball.perAge', { age, minutes });
 }
 
 function pairRows(size: number): { match: number; slots: number[] }[] {
   const rows: { match: number; slots: number[] }[] = [];
+
   for (let match = 0; match < size / 2; match += 1) {
     rows.push({ match: match + 1, slots: [match * 2, match * 2 + 1] });
   }
+
   return rows;
 }
 
@@ -2908,18 +3160,22 @@ function DurationField({ value, onChange }: { value: string; onChange: (value: s
   const total = parsed ?? 600;
   const minutes = Math.floor(total / 60);
   const seconds = total % 60;
+
   const commit = (nextTotal: number) => {
     onChange(formatDurationInput(Math.min(DURATION_MAX_SEC, Math.max(DURATION_MIN_SEC, Math.round(nextTotal)))));
   };
+
   const typeMinutes = (text: string) => {
     if (!/^\d{0,3}$/.test(text)) return;
     onChange(formatDurationInput(text === '' ? seconds : Math.min(DURATION_MAX_SEC, Number(text) * 60 + seconds)));
   };
+
   const typeSeconds = (text: string) => {
     if (!/^\d{0,2}$/.test(text)) return;
     const next = text === '' ? 0 : Math.min(59, Number(text));
     onChange(formatDurationInput(Math.min(DURATION_MAX_SEC, minutes * 60 + next)));
   };
+
   return (
     <div className="field-row">
        <span className="label">{t('setup.totalDuration')}</span>
@@ -2981,6 +3237,7 @@ function TeamPairSelects({
   onB: (key: string | null) => void;
 }) {
   const { t } = useI18n();
+
   return (
     <div className="setup-schedule__pair">
       <label className="setup-draw-slot">
@@ -3061,10 +3318,13 @@ function ScheduleBuilder({
   const firstSelect = useRef<HTMLSelectElement>(null);
   const complete = completeManualMatches(matches);
   const played = new Set<string>();
+
   for (const match of complete) {
     if (match.a) played.add(match.a);
+
     if (match.b) played.add(match.b);
   }
+
   // A roster entry nobody plays yet is only worth mentioning while there are
   // still fixtures to add: it is the quickest way to notice a team was missed.
   const unplayed = participants
@@ -3074,12 +3334,16 @@ function ScheduleBuilder({
   const patch = (index: number, next: Partial<DraftManualMatch>) => {
     onChange(matches.map((match, position) => (position === index ? { ...match, ...next } : match)));
   };
+
   const drop = (index: number) => onChange(matches.filter((_, position) => position !== index));
+
   const move = (index: number, by: 1 | -1) => {
     const target = index + by;
+
     if (target < 0 || target >= matches.length) return;
     const next = [...matches];
     const [row] = next.splice(index, 1);
+
     if (row) next.splice(target, 0, row);
     onChange(next);
   };
@@ -3149,6 +3413,7 @@ function ScheduleBuilder({
       <div className="setup-draw-grid">
         {matches.map((match, index) => {
           const sameSide = Boolean(match.a && match.a === match.b);
+
           return (
             <div key={`match-${index}`} className="setup-draw-match setup-schedule__row">
               <span className="tiny dim setup-schedule__num">

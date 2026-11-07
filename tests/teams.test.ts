@@ -1,6 +1,6 @@
 import { describe, expect, it, afterEach } from 'vitest';
 import { COMMANDS, type LibraryTeamInput } from '../src/shared/commands';
-import { RADBALL_AGE_CATEGORIES, type RadballAgeCategory } from '../src/shared/types';
+import { RADBALL_AGE_CATEGORIES, type Delta, type RadballAgeCategory } from '../src/shared/types';
 import { EngineError } from '../src/backend/util/errors';
 import { createTournament } from '../src/backend/tournament/engine';
 import {
@@ -12,6 +12,7 @@ import {
   reorderLibraryTeams,
   sanitiseTeamLibrary,
   updateLibraryTeam,
+  type ImportTeamsOutcome,
   type LibraryTeamInput as EngineTeamInput,
 } from '../src/backend/tournament/teams';
 import {
@@ -26,7 +27,7 @@ import {
   teamsInAgeGroup,
 } from '../src/frontend/lib/teams';
 import { parseParticipants, parseRadballTeams } from '../src/frontend/pages/SetupPage';
-import { adminCtx, createTestStore, run, type TestStore } from './helpers';
+import { adminCtx, createTestStore, rawJson, run, type TestStore } from './helpers';
 
 const openStores: TestStore[] = [];
 
@@ -37,6 +38,7 @@ afterEach(async () => {
 async function makeStore(label: string): Promise<TestStore> {
   const harness = await createTestStore(label);
   openStores.push(harness);
+
   return harness;
 }
 
@@ -55,6 +57,7 @@ function add(harness: TestStore, name: string, age: RadballAgeCategory = 'U15', 
   run(harness.store, ctx, (state, c, mut) => {
     id = addLibraryTeam(state, squad(name, age, club), c, mut).id;
   });
+
   return id;
 }
 
@@ -102,11 +105,13 @@ describe('team library engine', () => {
   it('rejects a squad whose given players are not two different people', async () => {
     const harness = await makeStore('library');
     const ctx = adminCtx(harness.store);
+
     const bad: EngineTeamInput[] = [
       { name: 'Same', club: null, players: ['Alex', 'alex'], ageCategory: 'U15' },
       { name: '', club: null, players: ['A', 'B'], ageCategory: 'U15' },
       { name: 'Long', club: null, players: ['A'.repeat(61), 'B'], ageCategory: 'U15' },
     ];
+
     for (const input of bad) {
       expect(() =>
         run(harness.store, ctx, (state, c, mut) => {
@@ -114,6 +119,7 @@ describe('team library engine', () => {
         }),
       ).toThrow(EngineError);
     }
+
     expect(libraryTeams(harness.store.state.teamLibrary)).toHaveLength(0);
   });
 
@@ -203,7 +209,7 @@ describe('team library engine', () => {
     const harness = await makeStore('library');
     add(harness, 'RV Nord I', 'U15');
     const ctx = adminCtx(harness.store);
-    let outcome = { added: 0, skipped: [] as string[] };
+    let outcome: ImportTeamsOutcome = { added: 0, skipped: [] };
     run(harness.store, ctx, (state, c, mut) => {
       outcome = importLibraryTeams(
         state,
@@ -232,7 +238,7 @@ describe('team library engine', () => {
     const harness = await makeStore('library');
     const ctx = adminCtx(harness.store);
     const rows = Array.from({ length: MAX_LIBRARY_TEAMS + 5 }, (_, index) => squad(`Team ${index}`));
-    let outcome = { added: 0, skipped: [] as string[] };
+    let outcome: ImportTeamsOutcome = { added: 0, skipped: [] };
     run(harness.store, ctx, (state, c, mut) => {
       outcome = importLibraryTeams(state, rows, 'append', c, mut);
     });
@@ -256,19 +262,21 @@ describe('team library engine', () => {
 
   it('broadcasts the whole library slice on every change', async () => {
     const harness = await makeStore('library');
-    const deltas: unknown[] = [];
+    const deltas: Delta[] = [];
     harness.store.subscribe((delta) => deltas.push(delta));
     add(harness, 'RV Nord I');
     expect(deltas).toHaveLength(1);
-    expect((deltas[0] as { teamLibrary?: unknown }).teamLibrary).toEqual(harness.store.state.teamLibrary);
+    expect(deltas[0].teamLibrary).toEqual(harness.store.state.teamLibrary);
   });
 
   it('marks the library dirty so the change is written straight away', async () => {
     const harness = await makeStore('library');
     const ctx = adminCtx(harness.store);
+
     const mut = run(harness.store, ctx, (state, c, m) => {
       addLibraryTeam(state, squad('RV Nord I'), c, m);
     });
+
     expect(mut.teamLibrary).toBe(true);
     expect(mut.urgency).toBe('immediate');
   });
@@ -343,6 +351,7 @@ describe('team library persistence', () => {
       },
       order: ['good', 'noPair', 'missing'],
     });
+
     // A squad without (or with half of) its duo is filed data, not damage:
     // dropping it would silently delete teams on every restart.
     expect(Object.keys(library.teams).sort()).toEqual(['good', 'noPair', 'noPlayers', 'oddAge']);
@@ -361,6 +370,7 @@ describe('team library persistence', () => {
         second: { id: 'second', name: 'rv nord i', players: ['C', 'D'], ageCategory: 'U15' },
       },
     });
+
     expect(Object.keys(library.teams)).toEqual(['first']);
   });
 });
@@ -374,6 +384,7 @@ describe('team library view helpers', () => {
         c: { id: 'c', name: 'C', players: ['c1', 'c2'], ageCategory: 'U19' },
       },
     });
+
     const counts = ageGroupCounts(library);
     expect(counts.all).toBe(3);
     expect(counts.U15).toBe(2);
@@ -386,6 +397,7 @@ describe('team library view helpers', () => {
     for (const age of RADBALL_AGE_CATEGORIES) {
       expect(ageGroupLabel(age).length).toBeGreaterThan(2);
     }
+
     expect(ageGroupLabel('ELITE')).toMatch(/no age limit/i);
     expect(ageGroupLabel('U13')).toMatch(/under 13/i);
   });
@@ -442,6 +454,7 @@ describe('team library bulk parsing', () => {
     const issues = libraryTeamIssues(
       parseLibraryTeams('RV Nord I,Anna,\nRV Sued I,Cal,Cal\nRV Ohne I\nRV Nord I,Dan,Eve', 'U15'),
     );
+
     const messages = issues.map((issue) => issue.message).join(' | ');
     expect(messages).not.toMatch(/both player names/i);
     expect(messages).toMatch(/different people/i);
@@ -464,6 +477,7 @@ describe('library teams into a tournament roster', () => {
       },
       order: ['withClub', 'noClub'],
     });
+
     const text = libraryRosterLines(libraryTeams(library)).join('\n');
     const parsed = parseRadballTeams(text);
     expect(parsed).toHaveLength(2);
@@ -486,6 +500,7 @@ describe('library teams into a tournament roster', () => {
       },
       order: ['crest', 'plain'],
     });
+
     const parsed = parseRadballTeams(libraryRosterLines(libraryTeams(library)).join('\n'));
     // The crest has to survive this round trip, because this text is the
     // roster: it is what the wizard draft holds, what a saved setup stores and
@@ -510,6 +525,7 @@ describe('library teams into a tournament roster', () => {
         a: { id: 'a', name: 'Gärt, Max', club: null, players: ['Mu,ster', 'Muster;land'], ageCategory: 'U15' },
       },
     });
+
     const [parsed] = parseRadballTeams(libraryRosterLines(libraryTeams(library)).join('\n'));
     expect(parsed.name).toBe('Gärt, Max');
     expect(parsed.players).toEqual(['Mu,ster', 'Muster;land']);
@@ -525,6 +541,7 @@ describe('library teams into a tournament roster', () => {
       },
       order: ['withClub', 'noClub'],
     });
+
     const text = libraryParticipantLines(libraryTeams(library)).join('\n');
     expect(parseParticipants(text)).toMatchObject([
       { name: 'Alpha Crew', team: 'AC Nord', seed: null },
@@ -545,6 +562,7 @@ describe('library teams into a tournament roster', () => {
         },
       },
     });
+
     const [parsed] = parseParticipants(libraryParticipantLines(libraryTeams(library)).join('\n'));
     // Same reason the Radball form carries one: this text *is* the roster.
     expect(parsed).toMatchObject({ name: 'Alpha Crew', team: 'AC Nord', logo: 'nord.png' });
@@ -580,13 +598,14 @@ describe('team library commands', () => {
       ageCategory: 'U15',
       logo: null,
     };
+
     expect(COMMANDS['team.add'].validate(good)).toEqual({ ok: true, value: good });
 
     expect(COMMANDS['team.add'].validate({ ...good, name: '' }).ok).toBe(false);
     expect(COMMANDS['team.add'].validate({ ...good, players: ['Anna'] }).ok).toBe(false);
     expect(COMMANDS['team.add'].validate({ ...good, players: ['Anna', 'anna'] }).ok).toBe(false);
     expect(COMMANDS['team.add'].validate({ ...good, ageCategory: 'U99' }).ok).toBe(false);
-    expect(COMMANDS['team.add'].validate({ ...good, ageCategory: undefined }).ok).toBe(false);
+    expect(COMMANDS['team.add'].validate(rawJson({ ...good, ageCategory: undefined })).ok).toBe(false);
   });
 
   it('trims the payload on the way in', () => {
@@ -596,6 +615,7 @@ describe('team library commands', () => {
       players: [' Anna ', 'Ben'],
       ageCategory: 'U15',
     });
+
     expect(result).toEqual({
       ok: true,
       value: { name: 'RV Nord I', club: null, players: ['Anna', 'Ben'], ageCategory: 'U15', logo: null },
@@ -633,6 +653,7 @@ describe('team library commands', () => {
 
   it('takes a crest as a bare file name and refuses anything path-like', () => {
     const base = { name: 'RV Nord I', club: null, players: ['Anna', 'Ben'], ageCategory: 'U15' };
+
     // A logo is a name in the host's own folder, never a path: the logo route
     // serves whatever it can read, so a stored traversal would be a stored
     // read of the host's access token.
@@ -640,6 +661,7 @@ describe('team library commands', () => {
       const result = COMMANDS['team.add'].validate({ ...base, logo });
       expect(result, `logo ${logo} must not be accepted`).toEqual({ ok: true, value: { ...base, logo: null } });
     }
+
     // An extension the logo route will not serve is refused at the door rather
     // than becoming a broken image on the projector.
     expect(COMMANDS['team.add'].validate({ ...base, logo: 'crest.exe' })).toEqual({

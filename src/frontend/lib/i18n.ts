@@ -31,6 +31,7 @@
  *    complaint.
  */
 import { EVENT_TEXTS } from '../../shared/eventMessages';
+import type { JsonValue } from '../../shared/types';
 
 /** A language the app can run in. */
 export type Locale = 'en' | 'de';
@@ -3052,8 +3053,8 @@ export const MESSAGES: Record<Locale, Record<MessageKey, string>> = { en, de };
 /** Values substituted into a `{placeholder}`. */
 export type MessageParams = Record<string, string | number>;
 
-/** Coerce anything the app might hold into a supported locale. */
-export function normaliseLocale(value: unknown): Locale {
+/** Coerce anything the app might hold (a settings field, a stored override) into a supported locale. */
+export function normaliseLocale(value: JsonValue | undefined): Locale {
   return value === 'de' ? 'de' : DEFAULT_LOCALE;
 }
 
@@ -3074,9 +3075,12 @@ export function translate(
   params?: MessageParams,
 ): string {
   const template = MESSAGES[locale][key] ?? en[key];
+
   if (!params) return template;
+
   return template.replace(/\{(\w+)\}/g, (match, name: string) => {
     const value = params[name];
+
     return value === undefined || value === null ? match : String(value);
   });
 }
@@ -3137,16 +3141,19 @@ export function hasMessage(key: string): key is MessageKey {
 export function intlTag(locale: Locale, kind: 'date' | 'time' | 'number'): string {
   const exact = INTL_TAG[locale];
   const base = locale;
+
   for (const tag of [exact, base]) {
     try {
       if (kind === 'date') new Intl.DateTimeFormat(tag).format(new Date(0));
       else if (kind === 'time') new Intl.DateTimeFormat(tag, { timeStyle: 'short' }).format(new Date(0));
       else new Intl.NumberFormat(tag).format(1);
+
       return tag;
     } catch {
       /* try the next tag */
     }
   }
+
   return locale;
 }
 
@@ -3179,10 +3186,15 @@ export function formatTime(locale: Locale, timestamp: number): string {
  */
 export function missingKeys(locale: Locale): MessageKey[] {
   const target = MESSAGES[locale];
+
+  // SAFETY: `en` is declared `Record<MessageKey, string>`, so its own keys are
+  // exactly the catalogue's MessageKeys by construction.
   return (Object.keys(en) as MessageKey[]).filter((key) => !target[key]);
 }
 
 /** Keys whose two languages differ, for review tooling and tests. */
 export function translatedKeyCount(locale: Locale): number {
+  // SAFETY: `en` is declared `Record<MessageKey, string>`, so its own keys are
+  // exactly the catalogue's MessageKeys by construction.
   return (Object.keys(en) as MessageKey[]).filter((key) => MESSAGES[locale][key] !== en[key]).length;
 }

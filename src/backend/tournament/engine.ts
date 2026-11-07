@@ -10,9 +10,17 @@ import type {
   TournamentFormat,
   TournamentState,
 } from '../../shared/types';
-import { parseLogoName, type ParticipantInput } from '../../shared/commands';
-import type { FieldId, RadballAgeCategory, Settings } from '../../shared/types';
-import { MAX_FIELDS, MAX_MANUAL_MATCHES, MIN_FIELDS, RADBALL_AGE_CATEGORIES } from '../../shared/types';
+import { parseLogoName, type CommandPayload, type ParticipantInput } from '../../shared/commands';
+import type { FieldId, JsonValue, RadballAgeCategory, Settings } from '../../shared/types';
+import {
+  isBoolean,
+  isNumber,
+  isRadballAgeCategory,
+  isString,
+  MAX_FIELDS,
+  MAX_MANUAL_MATCHES,
+  MIN_FIELDS,
+} from '../../shared/types';
 import { EngineError } from '../util/errors';
 import { fieldIds, isLiveMatchState } from '../../shared/matchUtils';
 import { RADBALL_MIN_GROUP_SIZE } from '../../shared/radball10Structure';
@@ -41,6 +49,7 @@ import { createTimerState, type Ctx, type Mutation, participantName, pushEvent, 
 // The ceiling now lives in shared/ so the command validators refuse at the
 // same line the engine does; engine users keep the same name.
 import { MAX_PARTICIPANTS } from '../../shared/types';
+
 export { MAX_PARTICIPANTS };
 
 /**
@@ -50,8 +59,31 @@ export { MAX_PARTICIPANTS };
  * time a command reaches the engine, but the same shape also arrives from a
  * restored backup, so the rule is applied where the value is stored.
  */
-function normaliseLogoName(value: unknown): string | null {
+function normaliseLogoName(value: JsonValue | undefined): string | null {
   return parseLogoName(value);
+}
+
+/** The two seated players of a Radball squad, as the validated patch carried them. */
+function playerPair(patch: CommandPayload, key: string): [string, string] | null {
+  const value = patch[key];
+
+  if (!Array.isArray(value) || value.length !== 2) return null;
+  const first = value[0];
+  const second = value[1];
+
+  return isString(first) && isString(second) ? [first, second] : null;
+}
+
+function strOrNull(payload: CommandPayload, key: string): string | null {
+  const value = payload[key];
+
+  return isString(value) ? value : null;
+}
+
+function numOrNull(payload: CommandPayload, key: string): number | null {
+  const value = payload[key];
+
+  return isNumber(value) ? value : null;
 }
 
 /* ------------------------------------------------------------------ */
@@ -72,6 +104,7 @@ function requireTournament(state: TournamentState): Tournament {
   if (!state.tournament) {
     throw new EngineError('NO_TOURNAMENT', 'No tournament is loaded yet. Create one first.');
   }
+
   return state.tournament;
 }
 
@@ -87,18 +120,25 @@ function assertUniqueRadballRoster(
   if (state.tournament?.format !== 'radball') return;
   const normalizedName = entry.name.trim().toLowerCase();
   const normalizedPlayers = entry.players.map((player) => player.trim().toLowerCase());
+
   if (normalizedPlayers[0] === normalizedPlayers[1]) {
     throw new EngineError('BAD_REQUEST', 'Player 1 and player 2 must be different people.');
   }
+
   const field = radballRosterFieldLabel(entry.fieldId);
+
   for (const id of state.participantOrder) {
     if (id === ignoreId) continue;
     const existing = state.participants[id];
+
     if (!existing || existing.fieldId !== entry.fieldId) continue;
+
     if (existing.name.trim().toLowerCase() === normalizedName) {
       throw new EngineError('BAD_REQUEST', `${field} already contains team "${entry.name}". Each team name must be unique within a field.`);
     }
+
     const duplicatePlayer = existing.players?.find((player) => normalizedPlayers.includes(player.trim().toLowerCase()));
+
     if (duplicatePlayer) {
       throw new EngineError('BAD_REQUEST', `${field} already contains player "${duplicatePlayer}". Each player can appear only once within a field.`);
     }
@@ -118,17 +158,23 @@ export function addParticipant(
   if (state.participantOrder.length >= MAX_PARTICIPANTS) {
     throw new EngineError('BAD_REQUEST', `A tournament can hold at most ${MAX_PARTICIPANTS} participants.`);
   }
+
   const fieldId = input.fieldId ?? null;
+
   if (fieldId !== null && !state.fields[fieldId]) {
     throw new EngineError('BAD_REQUEST', `Playing field ${fieldId} does not exist.`);
   }
+
   const players = input.players ?? null;
+
   if (state.tournament?.format === 'radball') {
     if (!players) {
       throw new EngineError('BAD_REQUEST', 'Radball teams need exactly two player names. Use team name, player 1, player 2.');
     }
+
     assertUniqueRadballRoster(state, { name: input.name, fieldId, players });
   }
+
   const participant: Participant = {
     id: ctx.newId('p'),
     name: input.name,
@@ -140,6 +186,7 @@ export function addParticipant(
     fieldId,
     players,
   };
+
   state.participants[participant.id] = participant;
   state.participantOrder.push(participant.id);
   mut.participants.add(participant.id);
@@ -148,37 +195,50 @@ export function addParticipant(
     data: { participantId: participant.id },
   });
   mut.urgency = 'immediate';
+
   return participant;
 }
 
 export function updateParticipant(
   state: TournamentState,
   id: string,
-  patch: Record<string, unknown>,
+  patch: CommandPayload,
   ctx: Ctx,
   mut: Mutation,
 ): Participant {
   const participant = state.participants[id];
+
   if (!participant) throw new EngineError('PARTICIPANT_NOT_FOUND', 'That participant no longer exists.');
   const before = participant.name;
-  const nextName = typeof patch.name === 'string' ? patch.name : participant.name;
-  const nextFieldId = 'fieldId' in patch ? ((patch.fieldId as string | null) ?? null) : participant.fieldId;
+  const nextName = isString(patch.name) ? patch.name : participant.name;
+  const nextFieldId = 'fieldId' in patch ? strOrNull(patch, 'fieldId') : participant.fieldId;
+
   if (nextFieldId !== null && !state.fields[nextFieldId]) {
     throw new EngineError('BAD_REQUEST', `Playing field ${nextFieldId} does not exist.`);
   }
-  const nextPlayers = 'players' in patch ? ((patch.players as [string, string] | null) ?? null) : participant.players;
+
+  const nextPlayers = 'players' in patch ? playerPair(patch, 'players') : participant.players;
+
   if (state.tournament?.format === 'radball') {
     if (!nextPlayers) {
       throw new EngineError('BAD_REQUEST', 'Radball teams need exactly two player names. Use team name, player 1, player 2.');
     }
+
     assertUniqueRadballRoster(state, { name: nextName, fieldId: nextFieldId, players: nextPlayers }, id);
   }
-  if (typeof patch.name === 'string') participant.name = patch.name;
-  if ('team' in patch) participant.team = (patch.team as string | null) ?? null;
+
+  if (isString(patch.name)) participant.name = patch.name;
+
+  if ('team' in patch) participant.team = strOrNull(patch, 'team');
+
   if ('logo' in patch) participant.logo = normaliseLogoName(patch.logo);
-  if ('seed' in patch) participant.seed = (patch.seed as number | null) ?? null;
-  if (typeof patch.checkedIn === 'boolean') participant.checkedIn = patch.checkedIn;
+
+  if ('seed' in patch) participant.seed = numOrNull(patch, 'seed');
+
+  if (isBoolean(patch.checkedIn)) participant.checkedIn = patch.checkedIn;
+
   if ('fieldId' in patch) participant.fieldId = nextFieldId;
+
   if ('players' in patch) participant.players = nextPlayers;
   mut.participants.add(id);
   pushEvent(
@@ -189,6 +249,7 @@ export function updateParticipant(
   );
   mut.urgency = 'immediate';
   void ctx;
+
   return participant;
 }
 
@@ -199,6 +260,7 @@ export function removeParticipant(
   mut: Mutation,
 ): void {
   const participant = state.participants[id];
+
   if (!participant) throw new EngineError('PARTICIPANT_NOT_FOUND', 'That participant no longer exists.');
 
   const inProgress = Object.values(state.matches).find(
@@ -206,27 +268,32 @@ export function removeParticipant(
       (m.participantAId === id || m.participantBId === id) &&
       (m.state === 'RUNNING' || m.state === 'PAUSED' || m.state === 'HALFTIME' || m.state === 'ASSIGNED'),
   );
+
   if (inProgress) {
     throw new EngineError(
       'CONFLICT',
       `${participant.name} is currently playing in ${inProgress.roundName}. Finish or unassign that match first.`,
     );
   }
+
   const played = Object.values(state.matches).some(
     (m) => (m.participantAId === id || m.participantBId === id) && m.state === 'FINISHED',
   );
+
   if (played) {
     throw new EngineError(
       'CONFLICT',
       `${participant.name} already has results in this bracket. Reset the tournament to remove them.`,
     );
   }
+
   // A Radball group keeps its members in `groups[].teamIds` -- removing one
   // silently would strand a phantom "Unknown" row in the table and, in the
   // ten-team format, freeze final-phase slots on an id nobody can resolve.
   const inGroup = state.radball
     ? Object.values(state.radball.groups).some((group) => group.teamIds.includes(id))
     : false;
+
   if (inGroup) {
     throw new EngineError(
       'CONFLICT',
@@ -238,20 +305,24 @@ export function removeParticipant(
   state.participantOrder = state.participantOrder.filter((pid) => pid !== id);
   mut.participantOrder = [...state.participantOrder];
   mut.removedParticipantIds.push(id);
+
   for (const match of Object.values(state.matches)) {
     if (match.slotA.kind === 'participant' && match.slotA.participantId === id) {
       match.slotA = { kind: 'bye' };
       touchMatch(mut, match.id);
     }
+
     if (match.slotB.kind === 'participant' && match.slotB.participantId === id) {
       match.slotB = { kind: 'bye' };
       touchMatch(mut, match.id);
     }
   }
+
   if (state.tournament) {
     resolveBracket(state, ctx, mut);
     finaliseTournament(state, ctx, mut);
   }
+
   pushEvent(mut, 'PARTICIPANT_REMOVED', {
     key: 'event.participantRemoved',
     params: { name: participant.name },
@@ -286,23 +357,30 @@ export interface SeedOptions {
  */
 export function seedParticipantList(state: TournamentState, options: SeedOptions): string[] {
   const participants = orderedParticipants(state).filter((p) => p.checkedIn);
+
   if (participants.length < 2) {
     throw new EngineError('BAD_REQUEST', 'At least two checked-in participants are required.');
   }
+
   if (!options.seeded) {
     const random = options.seedValue === null ? Math.random : mulberry32(options.seedValue);
+
     return shuffle(participants, random).map((p) => p.id);
   }
+
   const explicit = participants.filter((p) => p.seed !== null);
   const implicit = participants.filter((p) => p.seed === null);
   const sortedExplicit = [...explicit].sort((a, b) => (a.seed ?? 0) - (b.seed ?? 0));
   const sortedImplicit = [...implicit].sort((a, b) => a.createdAt - b.createdAt);
   const ordered = [...sortedExplicit, ...sortedImplicit];
+
   if (options.seedValue !== null) {
     const random = mulberry32(options.seedValue);
     const randomPart = shuffle(sortedImplicit, random);
+
     return [...sortedExplicit, ...randomPart].map((p) => p.id);
   }
+
   return ordered.map((p) => p.id);
 }
 
@@ -354,7 +432,7 @@ export interface CreateTournamentInput {
   thirdPlaceMatch: boolean;
   seeded: boolean;
   seedValue: number | null;
-  settings: Record<string, unknown> | null;
+  settings: Record<string, JsonValue> | null;
   generateBracketNow: boolean;
   /** Playing-field display names (1..MAX_FIELDS). Defaults to the current setup. */
   fieldNames?: string[];
@@ -400,24 +478,29 @@ export interface CreateTournamentInput {
 /** A field's display name, falling back to its id when it is not in the state. */
 function fieldNameOf(state: TournamentState, fieldId: string | null | undefined): string {
   if (!fieldId) return 'no playing field';
+
   return state.fields[fieldId]?.name ?? `field ${fieldId}`;
 }
 
 function distributeQualifiers(total: number, groupSizes: number[]): number[] {
   let remaining = Math.max(0, Math.min(total, groupSizes.reduce((sum, size) => sum + size, 0)));
   const out = groupSizes.map(() => 0);
+
   while (remaining > 0) {
     for (let index = 0; index < out.length && remaining > 0; index += 1) {
       const slot = out[index];
       const size = groupSizes[index];
+
       // `out` was mapped from `groupSizes`, so both exist for every index.
       if (slot === undefined || size === undefined) continue;
+
       if (slot < size) {
         out[index] = slot + 1;
         remaining -= 1;
       }
     }
   }
+
   return out;
 }
 
@@ -425,9 +508,8 @@ function buildRadballSetup(state: TournamentState, input: CreateTournamentInput)
   const raw = input.radball ?? {};
   const teamIds = [...state.participantOrder];
   const doubleLeg = raw.doubleRoundRobin ?? false;
-  const age: RadballAgeCategory = RADBALL_AGE_CATEGORIES.includes(raw.ageCategory as RadballAgeCategory)
-    ? (raw.ageCategory as RadballAgeCategory)
-    : 'ELITE';
+
+  const age: RadballAgeCategory = isRadballAgeCategory(raw.ageCategory) ? raw.ageCategory : 'ELITE';
 
   if (raw.preset === 'bdr-elite-2025') {
     return {
@@ -462,17 +544,21 @@ function buildRadballSetup(state: TournamentState, input: CreateTournamentInput)
   // answered, and the two could disagree.
   if (raw.preset === 'radball-10-team') {
     const fields = fieldIds(state);
+
     if (fields.length < 2) {
       throw new EngineError(
         'BAD_REQUEST',
         'The World Cup format needs two playing fields: Group A on field 1 and Group B on field 2.',
       );
     }
+
     const [fieldA, fieldB] = fields;
     const groupA: string[] = [];
     const groupB: string[] = [];
+
     for (const id of teamIds) {
       const fieldId = state.participants[id]?.fieldId ?? null;
+
       if (fieldId === fieldA) groupA.push(id);
       else if (fieldId === fieldB) groupB.push(id);
       else {
@@ -489,6 +575,7 @@ function buildRadballSetup(state: TournamentState, input: CreateTournamentInput)
         );
       }
     }
+
     // Two equal groups, one per field. The World Cup shape scales: two groups of
     // N have N-2 placement matches and decide all 2N places, so an equal group
     // size of at least two is the only requirement. Each group's size comes from
@@ -502,12 +589,14 @@ function buildRadballSetup(state: TournamentState, input: CreateTournamentInput)
         )} has ${groupA.length} and ${fieldNameOf(state, fieldB)} has ${groupB.length}.`,
       );
     }
+
     if (groupA.length < RADBALL_MIN_GROUP_SIZE) {
       throw new EngineError(
         'BAD_REQUEST',
         `Each group needs at least ${RADBALL_MIN_GROUP_SIZE} teams for a final phase; ${teamIds.length} teams give ${groupA.length} per group.`,
       );
     }
+
     return {
       ageCategory: age,
       reducedTime: raw.reducedTime ?? false,
@@ -528,22 +617,29 @@ function buildRadballSetup(state: TournamentState, input: CreateTournamentInput)
 
   const finalMode: 'round-robin' | 'ranking-matches' =
     raw.finalRound?.mode === 'ranking-matches' ? 'ranking-matches' : 'round-robin';
+
   const finalRound = raw.finalRound ? { mode: finalMode } : null;
-  const topN = typeof raw.finalRound?.topN === 'number' ? raw.finalRound.topN : null;
+  const rawTopN = raw.finalRound?.topN;
+  const topN = isNumber(rawTopN) ? rawTopN : null;
 
   let groups: RadballGroupSetup[];
+
   if (raw.groups && raw.groups.length > 0) {
     const teamGroups = raw.groups.map((group) =>
       group.teamIndexes.map((teamIndex) => {
         const id = teamIds[teamIndex];
+
         if (!id) throw new EngineError('BAD_REQUEST', `Group ${group.name} references an unknown team.`);
+
         return id;
       }),
     );
+
     const distributed = distributeQualifiers(
       topN ?? raw.qualifies ?? (finalMode === 'ranking-matches' ? 4 : finalRound ? 2 : 0),
       teamGroups.map((group) => group.length),
     );
+
     groups = raw.groups.map((group, index) => ({
       name: group.name?.trim() || `Group ${String.fromCharCode(65 + index)}`,
       // Both arrays were mapped from `raw.groups`, so index always resolves.
@@ -556,15 +652,19 @@ function buildRadballSetup(state: TournamentState, input: CreateTournamentInput)
     const count = Math.max(1, Math.min(8, raw.groupCount ?? 1));
     const perGroup = Math.ceil(teamIds.length / count);
     const slices: string[][] = [];
+
     for (let index = 0; index < count; index += 1) {
       const slice = teamIds.slice(index * perGroup, (index + 1) * perGroup);
+
       if (slice.length === 0) break;
       slices.push(slice);
     }
+
     const distributed = distributeQualifiers(
       topN ?? raw.qualifies ?? (finalMode === 'ranking-matches' ? 4 : finalRound ? 2 : 0),
       slices.map((slice) => slice.length),
     );
+
     groups = slices.map((slice, index) => ({
       name: count > 1 ? `Group ${String.fromCharCode(65 + index)}` : 'Group A',
       teamIds: slice,
@@ -595,10 +695,13 @@ export function setFieldNames(state: TournamentState, names: string[], mut: Muta
   if (names.length < MIN_FIELDS || names.length > MAX_FIELDS) {
     throw new EngineError('BAD_REQUEST', `A tournament needs ${MIN_FIELDS}..${MAX_FIELDS} playing fields.`);
   }
+
   const trimmed = names.map((name) => name.trim());
+
   if (trimmed.some((name) => name.length === 0 || name.length > 24)) {
     throw new EngineError('BAD_REQUEST', 'Field names must be 1-24 characters.');
   }
+
   const next: TournamentState['fields'] = {};
   trimmed.forEach((name, index) => {
     const id = String(index + 1);
@@ -606,15 +709,18 @@ export function setFieldNames(state: TournamentState, names: string[], mut: Muta
     next[id] = existing ? { ...existing, name } : createField(id, name);
     mut.fields.add(id);
   });
+
   for (const id of Object.keys(state.fields)) {
     if (!next[id]) {
       const removed = state.fields[id];
+
       if (removed?.matchId) {
         throw new EngineError(
           'FIELD_BUSY',
           `${removed.name} still has a match on it. Clear the field before removing it.`,
         );
       }
+
       // The other direction of the same relationship. A match that names this
       // field must also block the removal, or the match keeps a `fieldId` no
       // state has any more -- which the boards, the print sheet and the results
@@ -622,15 +728,18 @@ export function setFieldNames(state: TournamentState, names: string[], mut: Muta
       // or partially-written file can disagree with itself, and this is the only
       // place that gets to say so.
       const stranded = Object.values(state.matches).find((match) => match.fieldId === id);
+
       if (stranded) {
         throw new EngineError(
           'FIELD_BUSY',
           `${removed?.name ?? `Field ${id}`} is still named by a match. Clear the field before removing it.`,
         );
       }
+
       mut.fields.add(id);
     }
   }
+
   // A Radball competition pins its groups to fields ("Group A on field 1"),
   // and nothing else re-derives those pins: shrinking past a pinned field
   // would silently dissolve the one-group-per-field structure and leave
@@ -638,9 +747,11 @@ export function setFieldNames(state: TournamentState, names: string[], mut: Muta
   // degrade to null and auto-assign would scatter the group). Refuse, the same
   // way a busy field is refused.
   const pinnedGroupFields = new Set<string>();
+
   for (const group of Object.values(state.radball?.groups ?? {})) {
     if (group.fieldId) pinnedGroupFields.add(group.fieldId);
   }
+
   for (const fieldId of pinnedGroupFields) {
     if (!next[fieldId]) {
       throw new EngineError(
@@ -649,6 +760,7 @@ export function setFieldNames(state: TournamentState, names: string[], mut: Muta
       );
     }
   }
+
   state.fields = next;
   state.settings.fieldNames = [...trimmed];
   mut.settings = true;
@@ -664,6 +776,7 @@ export function createTournament(
   const draft = structuredClone(state);
   const tournament = buildTournament(draft, input, ctx, mut);
   Object.assign(state, draft);
+
   return tournament;
 }
 
@@ -676,6 +789,7 @@ function buildTournament(
   if (input.participants.length > MAX_PARTICIPANTS) {
     throw new EngineError('BAD_REQUEST', `A tournament can hold at most ${MAX_PARTICIPANTS} participants.`);
   }
+
   clearLiveState(state, mut);
 
   const tournament: Tournament = {
@@ -698,6 +812,7 @@ function buildTournament(
     completedAt: null,
     championId: null,
   };
+
   state.tournament = tournament;
   mut.tournament = true;
 
@@ -708,10 +823,13 @@ function buildTournament(
   for (const raw of input.participants) {
     addParticipant(state, raw, ctx, mut);
   }
+
   if (input.settings) {
     Object.assign(state.settings, input.settings);
   }
+
   state.settings.tournamentName = input.name;
+
   if (input.format === 'radball') state.settings.allowDraws = true;
   mut.settings = true;
 
@@ -724,6 +842,7 @@ function buildTournament(
     createRadballCompetition(state, buildRadballSetup(state, input), ctx, mut);
     autoAssign(state, ctx, mut);
     mut.urgency = 'immediate';
+
     return tournament;
   }
 
@@ -733,26 +852,32 @@ function buildTournament(
   if (input.format === 'manual-schedule') {
     createManualSchedule(state, manualScheduleEntries(state, input.manualMatches ?? []), ctx, mut);
     mut.urgency = 'immediate';
+
     return tournament;
   }
 
   if (input.generateBracketNow) {
     let order: (string | null)[] | null = null;
+
     if (input.manualOrder) {
       const expected = nextPowerOfTwo(Math.max(2, input.participants.length));
+
       if (input.manualOrder.length !== expected) {
         throw new EngineError(
           'BAD_REQUEST',
           `A manual bracket for ${input.participants.length} participants needs exactly ${expected} slots.`,
         );
       }
+
       order = input.manualOrder.map((index) =>
         index === null ? null : (state.participantOrder[index] ?? null),
       );
-      if (order.some((id) => id !== null && !state.participants[id as string])) {
+
+      if (order.some((id) => id !== null && !state.participants[id])) {
         throw new EngineError('BAD_REQUEST', 'The manual bracket references an unknown participant.');
       }
     }
+
     generateBracketForTournament(
       state,
       {
@@ -765,20 +890,25 @@ function buildTournament(
       mut,
     );
   }
+
   mut.urgency = 'immediate';
+
   return tournament;
 }
 
 function clearLiveState(state: TournamentState, mut: Mutation): void {
   const previousFields = state.fields;
+
   for (const id of Object.keys(state.matches)) {
     delete state.matches[id];
     mut.removedMatchIds.push(id);
   }
+
   for (const id of Object.keys(state.participants)) {
     delete state.participants[id];
     mut.removedParticipantIds.push(id);
   }
+
   state.matchOrder = [];
   state.participantOrder = [];
   state.tournament = null;
@@ -800,9 +930,11 @@ function clearLiveState(state: TournamentState, mut: Mutation): void {
     };
     mut.fields.add(id);
   });
+
   for (const id of Object.keys(previousFields)) {
     if (!next[id]) mut.fields.add(id);
   }
+
   state.fields = next;
   mut.matchOrder = [];
   mut.participantOrder = [];
@@ -829,22 +961,31 @@ function seedSlotsForFields(
 ): (string | null)[] {
   const byField = new Map<string, string[]>();
   const homeless: string[] = [];
+
   for (const id of seeded) {
     const fieldId = state.participants[id]?.fieldId ?? null;
+
     if (!fieldId || !state.fields[fieldId]) {
       homeless.push(id);
       continue;
     }
+
     const list = byField.get(fieldId);
+
     if (list) list.push(id);
     else byField.set(fieldId, [id]);
   }
+
   const groups: SeedGroup[] = [];
+
   for (const fieldId of fieldIds(state)) {
     const ids = byField.get(fieldId);
+
     if (ids && ids.length > 0) groups.push({ participantIds: ids });
   }
+
   if (homeless.length > 0) groups.push({ participantIds: homeless });
+
   return seedSlotsByField(groups, size);
 }
 
@@ -855,6 +996,7 @@ export function generateBracketForTournament(
   mut: Mutation,
 ): void {
   const tournament = requireTournament(state);
+
   // A manual schedule is typed, not drawn. Re-rolling a bracket over it would
   // throw away every fixture the host wrote down and replace them with ones
   // nobody asked for, so the command is refused rather than merely hidden from
@@ -875,14 +1017,17 @@ export function generateBracketForTournament(
   clearMatches(state, mut);
 
   const size = nextPowerOfTwo(Math.max(2, orderedParticipants(state).filter((p) => p.checkedIn).length));
+
   if (size < 2) {
     throw new EngineError('BAD_REQUEST', 'At least two checked-in participants are required to build a bracket.');
   }
+
   if (size > 512) {
     throw new EngineError('BAD_REQUEST', 'Bracket size would exceed 512 slots.');
   }
 
   let slots: (string | null)[];
+
   if (options.order) {
     // A host-supplied order is an instruction, not a suggestion: an id from a
     // stale page whose participant was since removed used to become a silent
@@ -893,20 +1038,26 @@ export function generateBracketForTournament(
     if (options.order.length !== size) {
       throw new EngineError('BAD_REQUEST', `The draw order needs ${size} slots (got ${options.order.length}).`);
     }
+
     const seen = new Set<string>();
+
     for (const id of options.order) {
       if (!id) continue;
+
       if (!Object.prototype.hasOwnProperty.call(state.participants, id)) {
         throw new EngineError(
           'PARTICIPANT_NOT_FOUND',
           'The draw order names a participant that no longer exists. Reload the page and draw again.',
         );
       }
+
       if (seen.has(id)) {
         throw new EngineError('BAD_REQUEST', 'The draw order names the same participant twice.');
       }
+
       seen.add(id);
     }
+
     slots = options.order.map((id) => (id && state.participants[id] ? id : null));
   } else {
     const seeded = seedParticipantList(state, { seeded: options.seeded, seedValue: options.seedValue });
@@ -923,8 +1074,10 @@ export function generateBracketForTournament(
   for (const match of toMatches(tournament.id, generated.matches, state.settings)) {
     state.matches[match.id] = match;
   }
+
   state.matchOrder = [...generated.order];
   mut.matchOrder = [...state.matchOrder];
+
   for (const id of Object.keys(state.matches)) mut.matches.add(id);
 
   tournament.bracketSize = generated.size;
@@ -980,9 +1133,11 @@ function manualScheduleEntries(
   return fixtures.map((fixture) => {
     const a = state.participantOrder[fixture.a];
     const b = state.participantOrder[fixture.b];
+
     if (!a || !b) {
       throw new EngineError('BAD_REQUEST', 'A manual match references an unknown participant.');
     }
+
     return {
       participantAId: a,
       participantBId: b,
@@ -1009,9 +1164,12 @@ function preloadManualSchedule(state: TournamentState, ctx: Ctx, mut: Mutation):
   const candidates = state.matchOrder
     .map((id) => state.matches[id])
     .filter((match): match is Match => Boolean(match));
+
   for (const fieldId of fieldIds(state)) {
     const field = state.fields[fieldId];
+
     if (!field || field.matchId) continue;
+
     const next = candidates.find(
       (match) =>
         match.state === 'READY' &&
@@ -1019,6 +1177,7 @@ function preloadManualSchedule(state: TournamentState, ctx: Ctx, mut: Mutation):
         Boolean(match.participantAId && match.participantBId) &&
         !matchTeamsBusy(state, match, fieldId),
     );
+
     if (next) assignMatchToField(state, next.id, fieldId, ctx, mut);
   }
 }
@@ -1026,7 +1185,9 @@ function preloadManualSchedule(state: TournamentState, ctx: Ctx, mut: Mutation):
 /** True when one of this match's teams already sits on a different playing field. */
 function matchTeamsBusy(state: TournamentState, match: Match, target: FieldId): boolean {
   const teams = [match.participantAId, match.participantBId].filter((id): id is string => Boolean(id));
+
   if (teams.length === 0) return false;
+
   return Object.values(state.matches).some(
     (other) =>
       other.id !== match.id &&
@@ -1058,18 +1219,22 @@ export function createManualSchedule(
   clearMatches(state, mut);
 
   const fixtures: ManualFixture[] = [];
+
   for (const entry of entries) {
     for (const id of [entry.participantAId, entry.participantBId]) {
       if (!state.participants[id]) {
         throw new EngineError('PARTICIPANT_NOT_FOUND', 'That participant no longer exists.');
       }
     }
+
     if (entry.participantAId === entry.participantBId) {
       throw new EngineError('BAD_REQUEST', 'A team cannot be scheduled against itself.');
     }
+
     if (entry.fieldId && !state.fields[entry.fieldId]) {
       throw new EngineError('BAD_REQUEST', `Playing field ${entry.fieldId} does not exist.`);
     }
+
     fixtures.push({
       participantAId: entry.participantAId,
       participantBId: entry.participantBId,
@@ -1088,6 +1253,7 @@ export function createManualSchedule(
   });
   state.matchOrder = generated.map((m) => m.id);
   mut.matchOrder = [...state.matchOrder];
+
   for (const id of state.matchOrder) mut.matches.add(id);
 
   tournament.rounds = Math.max(1, generated.reduce((max, m) => Math.max(max, m.round + 1), 0));
@@ -1104,20 +1270,25 @@ export function createManualSchedule(
   // silently double-booking a field or a team.
   const pinned = new Set<FieldId>();
   const pinnedTeams = new Set<string>();
+
   for (const match of Object.values(state.matches)) {
     const fieldId = match.fieldId;
+
     if (!fieldId) continue;
     const field = state.fields[fieldId];
     const teams = [match.participantAId, match.participantBId].filter((id): id is string => Boolean(id));
+
     if (!field || pinned.has(fieldId) || field.matchId || teams.some((team) => pinnedTeams.has(team))) {
       match.fieldId = null;
       touchMatch(mut, match.id);
       continue;
     }
+
     match.state = 'READY';
     field.matchId = match.id;
     mut.fields.add(fieldId);
     pinned.add(fieldId);
+
     for (const team of teams) pinnedTeams.add(team);
     touchMatch(mut, match.id);
     pushEvent(
@@ -1141,15 +1312,20 @@ export function createManualSchedule(
 function clearMatches(state: TournamentState, mut: Mutation): void {
   for (const id of Object.keys(state.matches)) {
     const match = state.matches[id];
+
     if (!match) continue;
+
     if (match.fieldId && state.fields[match.fieldId]?.matchId === id) {
       const field = state.fields[match.fieldId];
+
       if (field) field.matchId = null;
       mut.fields.add(match.fieldId);
     }
+
     delete state.matches[id];
     mut.removedMatchIds.push(id);
   }
+
   state.matchOrder = [];
   mut.matchOrder = [];
 }
@@ -1168,34 +1344,41 @@ export function addManualMatch(
   mut: Mutation,
 ): Match {
   const tournament = requireTournament(state);
+
   if (tournament.format !== 'manual-schedule') {
     throw new EngineError(
       'BAD_REQUEST',
       'This format builds its own fixtures from the draw. Only a manual schedule can be extended by hand.',
     );
   }
+
   for (const id of [entry.participantAId, entry.participantBId]) {
     if (!state.participants[id]) {
       throw new EngineError('PARTICIPANT_NOT_FOUND', 'That participant no longer exists.');
     }
   }
+
   if (entry.participantAId === entry.participantBId) {
     throw new EngineError('BAD_REQUEST', 'A team cannot be scheduled against itself.');
   }
+
   if (Object.keys(state.matches).length >= MAX_MANUAL_MATCHES) {
     throw new EngineError('BAD_REQUEST', `A manual schedule holds at most ${MAX_MANUAL_MATCHES} matches.`);
   }
+
   // Two ids can collide only if a fixture was removed and the counter rewound,
   // which no code path does -- but a duplicate id would silently overwrite a
   // live match, so the guard is worth the line.
   let index = 0;
   let id = manualMatchId(tournament.id, index);
+
   while (state.matches[id]) {
     index += 1;
     id = manualMatchId(tournament.id, index);
   }
 
   const roundName = entry.roundName?.trim() || `Match ${index + 1}`;
+
   const generated: GeneratedMatch = {
     id,
     round: 0,
@@ -1212,10 +1395,13 @@ export function addManualMatch(
     nextLoseMatchId: null,
     nextLoseSlot: null,
   };
+
   const [match] = toMatches(tournament.id, [generated], state.settings);
+
   if (!match) {
     throw new EngineError('INVALID_STATE', 'The schedule could not create that match.');
   }
+
   // The match is created, not derived, so it is never re-resolved from a feeder:
   // its two sides are the two teams the host picked, permanently.
   match.locked = true;
@@ -1226,6 +1412,7 @@ export function addManualMatch(
   mut.matches.add(id);
 
   const fieldId = entry.fieldId ?? null;
+
   if (fieldId && state.fields[fieldId] && !state.fields[fieldId].matchId && !matchTeamsBusy(state, match, fieldId)) {
     assignMatchToField(state, id, fieldId, ctx, mut);
   } else {
@@ -1238,6 +1425,7 @@ export function addManualMatch(
     tournament.rounds,
     state.matchOrder.reduce((max, matchId) => {
       const m = state.matches[matchId];
+
       return Math.max(max, (m?.round ?? 0) + 1);
     }, 0),
   );
@@ -1252,6 +1440,7 @@ export function addManualMatch(
     },
   }, { matchId: id });
   mut.urgency = 'immediate';
+
   return match;
 }
 
@@ -1272,17 +1461,22 @@ export function removeManualMatch(
   mut: Mutation,
 ): void {
   const tournament = requireTournament(state);
+
   if (tournament.format !== 'manual-schedule') {
     throw new EngineError(
       'BAD_REQUEST',
       'This format builds its own fixtures from the draw. Only a manual schedule can be shortened by hand.',
     );
   }
+
   const match = state.matches[matchId];
+
   if (!match) throw new EngineError('MATCH_NOT_FOUND', 'That match no longer exists.');
+
   if (isLiveMatchState(match.state)) {
     throw new EngineError('INVALID_STATE', 'Reset the match before removing it from the schedule.');
   }
+
   const removed = {
     a: participantName(state, match.participantAId),
     b: participantName(state, match.participantBId),
@@ -1291,9 +1485,11 @@ export function removeManualMatch(
 
   if (match.fieldId && state.fields[match.fieldId]?.matchId === matchId) {
     const field = state.fields[match.fieldId];
+
     if (field) field.matchId = null;
     mut.fields.add(match.fieldId);
   }
+
   // Nothing in a manual schedule feeds anything, so no other fixture can name
   // this one as a source. Clearing the pointers anyway keeps the invariant true
   // even if a future format reuses these ids.
@@ -1303,6 +1499,7 @@ export function removeManualMatch(
       other.nextWinSlot = null;
       touchMatch(mut, other.id);
     }
+
     if (other.nextLoseMatchId === matchId) {
       other.nextLoseMatchId = null;
       other.nextLoseSlot = null;
@@ -1336,14 +1533,19 @@ export function setManualMatchRoundName(
   mut: Mutation,
 ): void {
   const tournament = requireTournament(state);
+
   if (tournament.format !== 'manual-schedule') {
     throw new EngineError('BAD_REQUEST', 'Only a manual schedule has rounds the host named.');
   }
+
   const match = state.matches[matchId];
+
   if (!match) throw new EngineError('MATCH_NOT_FOUND', 'That match no longer exists.');
+
   if (isLiveMatchState(match.state)) {
     throw new EngineError('INVALID_STATE', 'Reset the match before renaming its round.');
   }
+
   const before = match.roundName;
   match.roundName = roundName;
   touchMatch(mut, matchId);
@@ -1353,23 +1555,29 @@ export function setManualMatchRoundName(
   // a boundary rather than being reshuffled.
   const roundOf = new Map<string, number>();
   let highest = 0;
+
   for (const id of state.matchOrder) {
     const m = state.matches[id];
+
     if (!m) continue;
     const label = m.roundName || `Match ${id}`;
     let round = roundOf.get(label);
+
     if (round === undefined) {
       round = roundOf.size;
       roundOf.set(label, round);
     }
+
     if (m.round !== round) {
       m.round = round;
       // The renumber reaches matches the host never touched, so each of them
       // has to be marked or the delta keeps their old `round` on the wire.
       touchMatch(mut, id);
     }
+
     highest = Math.max(highest, round + 1);
   }
+
   tournament.rounds = Math.max(1, highest);
   mut.tournament = true;
 
@@ -1388,21 +1596,25 @@ export function updateTournament(
   mut: Mutation,
 ): void {
   const tournament = requireTournament(state);
+
   if (patch.name !== undefined) {
     tournament.name = patch.name;
     state.settings.tournamentName = patch.name;
     mut.settings = true;
   }
+
   if (patch.thirdPlaceMatch !== undefined) {
     tournament.thirdPlaceMatch = patch.thirdPlaceMatch;
   }
+
   mut.tournament = true;
   pushEvent(mut, 'TOURNAMENT_UPDATED', { key: 'event.tournamentDetails' });
   mut.urgency = 'immediate';
 }
 
 export function resetTournament(state: TournamentState, ctx: Ctx, mut: Mutation): void {
-  requireTournament(state);
+  const tournament = requireTournament(state);
+
   for (const match of Object.values(state.matches)) {
     match.scoreA = 0;
     match.scoreB = 0;
@@ -1415,15 +1627,18 @@ export function resetTournament(state: TournamentState, ctx: Ctx, mut: Mutation)
     match.history = [];
     match.redoStack = [];
     match.fieldId = null;
+
     if (match.radball?.shootout) match.radball.shootout = null;
     mut.matches.add(match.id);
   }
+
   for (const id of Object.keys(state.fields)) {
     const field = state.fields[id];
+
     if (field) field.matchId = null;
     mut.fields.add(id);
   }
-  const tournament = state.tournament as Tournament;
+
   tournament.status = 'RUNNING';
   tournament.championId = null;
   tournament.completedAt = null;
@@ -1463,7 +1678,9 @@ export function setMatchParticipants(
   mut: Mutation,
 ): void {
   const match = state.matches[matchId];
+
   if (!match) throw new EngineError('MATCH_NOT_FOUND', 'That match no longer exists.');
+
   // A Radball fixture is not an admin's to re-pair: group fixtures feed the
   // group table and the frozen final phase, and un-pairing one (both sides
   // null) would even cancel it outright -- silently fabricating results, the
@@ -1476,17 +1693,21 @@ export function setMatchParticipants(
       'Radball fixtures are managed by the competition and cannot be re-paired by hand.',
     );
   }
+
   if (match.state === 'RUNNING' || match.state === 'PAUSED' || match.state === 'HALFTIME' || match.state === 'FINISHED') {
     throw new EngineError('INVALID_STATE', 'Reset the match before changing its participants.');
   }
+
   for (const id of [participantAId, participantBId]) {
     if (id && !state.participants[id]) {
       throw new EngineError('PARTICIPANT_NOT_FOUND', 'One of the selected participants no longer exists.');
     }
   }
+
   if (participantAId && participantAId === participantBId) {
     throw new EngineError('BAD_REQUEST', 'A participant cannot play against themselves.');
   }
+
   match.participantAId = participantAId;
   match.participantBId = participantBId;
   // The override replaces the slot sources too, exactly like `setBracketSlot`:
@@ -1515,17 +1736,23 @@ export function setBracketSlot(
   mut: Mutation,
 ): void {
   const match = state.matches[matchId];
+
   if (!match) throw new EngineError('MATCH_NOT_FOUND', 'That match no longer exists.');
+
   if (match.state === 'RUNNING' || match.state === 'PAUSED' || match.state === 'HALFTIME' || match.state === 'FINISHED') {
     throw new EngineError('INVALID_STATE', 'Reset the match before editing the bracket slot.');
   }
+
   if (participantId && !state.participants[participantId]) {
     throw new EngineError('PARTICIPANT_NOT_FOUND', 'That participant no longer exists.');
   }
+
   const otherCurrent = slot === 'A' ? match.participantBId : match.participantAId;
+
   if (participantId && participantId === otherCurrent) {
     throw new EngineError('BAD_REQUEST', 'That participant already occupies the other slot.');
   }
+
   if (slot === 'A') {
     match.participantAId = participantId;
     match.slotA = participantId ? { kind: 'participant', participantId } : { kind: 'bye' };
@@ -1533,6 +1760,7 @@ export function setBracketSlot(
     match.participantBId = participantId;
     match.slotB = participantId ? { kind: 'participant', participantId } : { kind: 'bye' };
   }
+
   match.locked = true;
   match.state = match.participantAId && match.participantBId ? 'READY' : 'WAITING';
   touchMatch(mut, matchId);

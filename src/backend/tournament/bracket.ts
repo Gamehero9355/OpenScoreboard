@@ -45,17 +45,21 @@ export interface GeneratedBracket {
 export function nextPowerOfTwo(n: number): number {
   if (n <= 1) return 1;
   let size = 2;
+
   while (size < n) size *= 2;
+
   return size;
 }
 
 export function roundCount(size: number): number {
   let rounds = 0;
   let s = size;
+
   while (s > 1) {
     s /= 2;
     rounds += 1;
   }
+
   return Math.max(1, rounds);
 }
 
@@ -70,15 +74,19 @@ export function matchesInRound(size: number, round: number): number {
 export function seedOrder(size: number): number[] {
   const rounds = roundCount(size);
   let order = [1];
+
   for (let r = 0; r < rounds; r += 1) {
     const sum = order.length * 2 + 1;
     const next: number[] = [];
+
     for (const seed of order) {
       next.push(seed);
       next.push(sum - seed);
     }
+
     order = next;
   }
+
   return order;
 }
 
@@ -88,12 +96,15 @@ export function seedOrder(size: number): number[] {
  */
 export function seedSlots(participantIds: string[], size: number): (string | null)[] {
   const order = seedOrder(size);
+
   const slots: (string | null)[] = order.map((seedNumber) => {
     // `seedOrder` yields 1..size and the length test keeps the index in range,
     // so this is never undefined -- the map just cannot prove it.
     if (seedNumber > participantIds.length) return null;
+
     return participantIds[seedNumber - 1] ?? null;
   });
+
   return slots;
 }
 
@@ -119,6 +130,7 @@ export interface SeedGroup {
  */
 export function seedSlotsByField(groups: SeedGroup[], size: number): (string | null)[] {
   const nonEmpty = groups.filter((group) => group.participantIds.length > 0);
+
   if (nonEmpty.length < 2) {
     return seedSlots(nonEmpty[0]?.participantIds ?? [], size);
   }
@@ -130,20 +142,27 @@ export function seedSlotsByField(groups: SeedGroup[], size: number): (string | n
   const quotas = share.map((value) => Math.min(Math.max(1, Math.floor(value)), Math.max(1, pairsTotal)));
   let assigned = quotas.reduce((sum, value) => sum + value, 0);
   let guard = 0;
+
   while (assigned !== pairsTotal && guard < 512) {
     guard += 1;
+
     const order = share
       .map((value, index) => ({ index, fraction: value - (quotas[index] ?? 0) }))
       .sort((a, b) => b.fraction - a.fraction);
+
     let moved = false;
+
     for (const { index } of order) {
       // `index` came from `quotas.map`, so the slot exists for the whole loop.
       const quota = quotas[index];
+
       if (quota === undefined) continue;
+
       if (assigned < pairsTotal) {
         quotas[index] = quota + 1;
         assigned += 1;
         moved = true;
+
         if (assigned === pairsTotal) break;
       } else if (quota > 1) {
         quotas[index] = quota - 1;
@@ -151,6 +170,7 @@ export function seedSlotsByField(groups: SeedGroup[], size: number): (string | n
         moved = true;
       }
     }
+
     if (!moved) break;
   }
 
@@ -161,17 +181,21 @@ export function seedSlotsByField(groups: SeedGroup[], size: number): (string | n
     const blockPairs = Math.min(quotas[index] ?? 1, pairsLeft);
     const miniSize = Math.max(2, nextPowerOfTwo(group.participantIds.length));
     const placed = new Set<string>();
+
     for (const seedNumber of seedOrder(miniSize).slice(0, blockPairs * 2)) {
       if (seedNumber > group.participantIds.length) {
         slots.push(null);
         continue;
       }
+
       const id = group.participantIds[seedNumber - 1];
+
       // Guarded by the length check above, so the id is present.
       if (id === undefined) continue;
       slots.push(id);
       placed.add(id);
     }
+
     for (const id of group.participantIds) if (!placed.has(id)) spill.push(id);
   });
 
@@ -179,34 +203,47 @@ export function seedSlotsByField(groups: SeedGroup[], size: number): (string | n
   // mix two fields and can be played on either one.
   for (const id of spill) {
     const hole = slots.indexOf(null);
+
     if (hole === -1) slots.push(id);
     else slots[hole] = id;
   }
+
   while (slots.length < size) slots.push(null);
+
   return slots.slice(0, size);
 }
 
 function nameForRound(round: number, totalRounds: number, bracket: BracketSide): string {
   if (bracket === 'third-place') return '3rd Place Match';
+
   if (bracket === 'final') return 'Grand Final';
+
   if (bracket === 'reset') return 'Grand Final Reset';
+
   if (bracket === 'losers') return `Losers Round ${round + 1}`;
   const fromEnd = totalRounds - 1 - round;
+
   if (fromEnd === 0) return 'Final';
+
   if (fromEnd === 1) return 'Semifinals';
+
   if (fromEnd === 2) return 'Quarterfinals';
+
   return `Round ${round + 1}`;
 }
 
 function bye(): SlotSource {
   return { kind: 'bye' };
 }
+
 function fromParticipant(participantId: string): SlotSource {
   return { kind: 'participant', participantId };
 }
+
 function winnerOf(matchId: string): SlotSource {
   return { kind: 'winner-of', matchId };
 }
+
 function loserOf(matchId: string): SlotSource {
   return { kind: 'loser-of', matchId };
 }
@@ -218,6 +255,7 @@ function loserOf(matchId: string): SlotSource {
 function winnersMatchId(tournamentId: string, round: number, position: number): string {
   return `${tournamentId}:w${round}:${position}`;
 }
+
 function losersMatchId(tournamentId: string, round: number, position: number): string {
   return `${tournamentId}:l${round}:${position}`;
 }
@@ -228,17 +266,23 @@ function generateSingleElimination(opts: GenerateOptions, size: number, rounds: 
 
   for (let round = 0; round < rounds; round += 1) {
     const count = matchesInRound(size, round);
+
     for (let position = 0; position < count; position += 1) {
       const id = winnersMatchId(tournamentId, round, position);
       let slotA: SlotSource;
       let slotB: SlotSource;
+
       if (round === 0) {
-        slotA = slots[position * 2] ? fromParticipant(slots[position * 2] as string) : bye();
-        slotB = slots[position * 2 + 1] ? fromParticipant(slots[position * 2 + 1] as string) : bye();
+        const seedA = slots[position * 2];
+        const seedB = slots[position * 2 + 1];
+
+        slotA = seedA ? fromParticipant(seedA) : bye();
+        slotB = seedB ? fromParticipant(seedB) : bye();
       } else {
         slotA = winnerOf(winnersMatchId(tournamentId, round - 1, position * 2));
         slotB = winnerOf(winnersMatchId(tournamentId, round - 1, position * 2 + 1));
       }
+
       const isLast = round === rounds - 1;
       matches.push({
         id,
@@ -262,6 +306,7 @@ function generateSingleElimination(opts: GenerateOptions, size: number, rounds: 
   if (thirdPlaceMatch && rounds >= 2) {
     const semiRound = rounds - 2;
     const semiCount = matchesInRound(size, semiRound);
+
     if (semiCount >= 2) {
       matches.push({
         id: `${tournamentId}:third`,
@@ -295,15 +340,22 @@ function generateDoubleElimination(opts: GenerateOptions, size: number, rounds: 
   /* --- Winners bracket ------------------------------------------- */
   for (let round = 0; round < rounds; round += 1) {
     const count = matchesInRound(size, round);
+
     for (let position = 0; position < count; position += 1) {
       const id = winnersMatchId(tournamentId, round, position);
       const isLast = round === rounds - 1;
-      const slotA = round === 0
-        ? slots[position * 2] ? fromParticipant(slots[position * 2] as string) : bye()
+
+      const seedA = round === 0 ? slots[position * 2] : null;
+      const seedB = round === 0 ? slots[position * 2 + 1] : null;
+
+      const slotA = seedA
+        ? fromParticipant(seedA)
         : winnerOf(winnersMatchId(tournamentId, round - 1, position * 2));
-      const slotB = round === 0
-        ? slots[position * 2 + 1] ? fromParticipant(slots[position * 2 + 1] as string) : bye()
+
+      const slotB = seedB
+        ? fromParticipant(seedB)
         : winnerOf(winnersMatchId(tournamentId, round - 1, position * 2 + 1));
+
       matches.push({
         id,
         round,
@@ -336,10 +388,12 @@ function generateDoubleElimination(opts: GenerateOptions, size: number, rounds: 
     const j = Math.ceil(k / 2);
     const count = Math.max(1, size / 2 ** (j + 1));
     const isMajor = k % 2 === 0;
+
     for (let position = 0; position < count; position += 1) {
       const id = losersMatchId(tournamentId, k - 1, position);
       let slotA: SlotSource;
       let slotB: SlotSource;
+
       if (k === 1) {
         slotA = loserOf(winnersMatchId(tournamentId, 0, position * 2));
         slotB = loserOf(winnersMatchId(tournamentId, 0, position * 2 + 1));
@@ -356,17 +410,20 @@ function generateDoubleElimination(opts: GenerateOptions, size: number, rounds: 
         slotA = winnerOf(losersMatchId(tournamentId, k - 2, position * 2));
         slotB = winnerOf(losersMatchId(tournamentId, k - 2, position * 2 + 1));
       }
+
       const isLastLb = k === lbRoundCount;
       const nextLbRound = k; // 0-based index of the next losers round
       const nextLbCount = Math.max(1, size / 2 ** (Math.ceil((k + 1) / 2) + 1));
       // The next round is "major" when k is odd; those pair position-to-position
       // into slot A, while minor rounds pair neighbours into A/B.
       const nextIsMajor = k % 2 === 1;
+
       const nextPosition = isLastLb
         ? 0
         : nextIsMajor
           ? Math.min(position, nextLbCount - 1)
           : Math.min(Math.floor(position / 2), nextLbCount - 1);
+
       matches.push({
         id,
         round: k - 1,
@@ -419,10 +476,13 @@ function generateDoubleElimination(opts: GenerateOptions, size: number, rounds: 
  */
 export function generateBracket(opts: GenerateOptions): GeneratedBracket {
   const size = opts.slots.length;
+
   if (size < 2 || (size & (size - 1)) !== 0) {
     throw new Error(`Bracket size must be a power of two >= 2 (got ${size})`);
   }
+
   const rounds = roundCount(size);
+
   const matches = opts.doubleElimination
     ? generateDoubleElimination(opts, size, rounds)
     : generateSingleElimination(opts, size, rounds);
@@ -432,9 +492,12 @@ export function generateBracket(opts: GenerateOptions): GeneratedBracket {
   // participants are resolved, so a naive order is safe.
   const rank = (m: GeneratedMatch): number => {
     if (m.bracket === 'winners') return m.round * 2;
+
     if (m.bracket === 'losers') return m.round * 2 + 1 + rounds * 2;
+
     return rounds * 6 + m.round;
   };
+
   const order = [...matches]
     .sort((a, b) => (rank(a) - rank(b)) || (a.position - b.position))
     .map((m) => m.id);
@@ -485,13 +548,16 @@ export function generateManualSchedule(
   return fixtures.map((fixture, index) => {
     const label = fixture.roundName.trim() || `Match ${index + 1}`;
     let round = roundOf.get(label);
+
     if (round === undefined) {
       round = roundOf.size;
       roundOf.set(label, round);
       inRound.push(0);
     }
+
     const position = inRound[round] ?? 0;
     inRound[round] = position + 1;
+
     return {
       id: manualMatchId(tournamentId, index),
       round,

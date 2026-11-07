@@ -8,6 +8,7 @@ import { EngineError } from '../src/backend/util/errors';
 import { assignMatchToField, startMatch } from '../src/backend/tournament/matchops';
 import { updateScore } from '../src/backend/tournament/scoring';
 import { computeResults } from '../src/shared/stats';
+import type { JsonValue, TournamentState } from '../src/shared/types';
 import {
   adminCtx,
   createQuickTournament,
@@ -20,11 +21,13 @@ import {
 } from './helpers';
 
 const dirs: string[] = [];
+
 const stores: TestStore[] = [];
 
 function tempDir(label: string): string {
   const dir = mkdtempSync(join(tmpdir(), `tsb-${label}-`));
   dirs.push(dir);
+
   return dir;
 }
 
@@ -37,13 +40,12 @@ function tempDir(label: string): string {
  * a supported configuration, not a regression.
  */
 function sqliteAvailable(): boolean {
-  const getBuiltin = (process as NodeJS.Process & { getBuiltinModule?: (id: string) => unknown })
-    .getBuiltinModule;
-  return typeof getBuiltin === 'function' ? Boolean(getBuiltin('node:sqlite')) : false;
+  return process.getBuiltinModule('node:sqlite') !== undefined;
 }
 
 afterEach(async () => {
   for (const store of stores.splice(0)) await store.dispose();
+
   for (const dir of dirs.splice(0)) {
     try {
       rmSync(dir, { recursive: true, force: true });
@@ -66,6 +68,7 @@ async function openWith(
   options: Parameters<typeof TournamentStore.open>[1],
 ): Promise<TestStore> {
   const store = await TournamentStore.open(dir, options ?? {});
+
   const env: TestStore = {
     store,
     dir,
@@ -74,7 +77,9 @@ async function openWith(
       await store.adapter.close();
     },
   };
+
   stores.push(env);
+
   return env;
 }
 
@@ -89,7 +94,8 @@ describe('embedded database', () => {
     const dir = tempDir('json');
     const adapter = new JsonStorageAdapter(dir);
     await adapter.init();
-    const state = { settings: { tournamentName: 'Round Trip' } } as never;
+    // SAFETY: the adapter stores the snapshot verbatim, so a partial state stands in for a full one; only seq and state equality are asserted
+    const state = { settings: { tournamentName: 'Round Trip' } } as TournamentState;
     await adapter.saveSnapshot({ version: 1, savedAt: 1234, seq: 9, state });
     const loaded = await adapter.loadSnapshot();
     expect(loaded?.seq).toBe(9);
@@ -108,10 +114,11 @@ describe('embedded database', () => {
     const dir = tempDir('race');
     const adapter = new JsonStorageAdapter(dir);
     await adapter.init();
+    // SAFETY: the adapter stores each snapshot verbatim, so a partial state stands in for a full one; only which write survived is asserted
     await Promise.all([
-      adapter.saveSnapshot({ version: 1, savedAt: 1, seq: 1, state: { which: 1 } as never }),
-      adapter.saveSnapshot({ version: 1, savedAt: 2, seq: 2, state: { which: 2 } as never }),
-      adapter.saveSnapshot({ version: 1, savedAt: 3, seq: 3, state: { which: 3 } as never }),
+      adapter.saveSnapshot({ version: 1, savedAt: 1, seq: 1, state: { settings: { tournamentName: '1' } } as TournamentState }),
+      adapter.saveSnapshot({ version: 1, savedAt: 2, seq: 2, state: { settings: { tournamentName: '2' } } as TournamentState }),
+      adapter.saveSnapshot({ version: 1, savedAt: 3, seq: 3, state: { settings: { tournamentName: '3' } } as TournamentState }),
     ]);
     const loaded = await adapter.loadSnapshot();
     expect(loaded).not.toBeNull();
@@ -119,8 +126,7 @@ describe('embedded database', () => {
     // Accepting any of the three only proved that the file was not lost; the
     // queue exists so the *last* write is the survivor, and a torn file would
     // show up here as a parse failure rather than a stale value.
-    const state = (loaded as unknown as { state: { which: number } }).state;
-    expect(state.which).toBe(3);
+    expect(loaded?.state.settings.tournamentName).toBe('3');
     expect(loaded?.seq).toBe(3);
     expect(loaded?.savedAt).toBe(3);
     expect(adapter.stats().healthy).toBe(true);
@@ -139,6 +145,7 @@ describe('restart recovery', () => {
     playMatch(first.store, qf1!.id, '1', 5, 3, ctx);
     playMatch(first.store, qf2!.id, '2', 1, 4, ctx);
     await first.store.flush();
+
     const before = {
       matches: Object.keys(first.store.state.matches).length,
       participants: Object.keys(first.store.state.participants).length,
@@ -146,6 +153,7 @@ describe('restart recovery', () => {
       semiB: nameOf(first.store, first.store.state.matches[qf2!.id].winnerId),
       events: first.store.state.events.length,
     };
+
     const second = await openAt(dir);
 
     expect(Object.keys(second.store.state.matches)).toHaveLength(before.matches);
@@ -248,7 +256,8 @@ describe('restart recovery', () => {
     // property write, which meant a hand-edited or half-migrated file stopped
     // the server from starting at all.
     const dir = tempDir('wrong-shapes');
-    const cases: Array<[string, unknown]> = [
+
+    const cases: Array<[string, Record<string, JsonValue>]> = [
       ['matches values that are not objects', { matches: { m1: 5, m2: null, m3: [1, 2] } }],
       ['participants values that are not objects', { participants: { p1: 7 } }],
       ['matchOrder that is a string', { matchOrder: 'abc' }],
@@ -258,17 +267,20 @@ describe('restart recovery', () => {
       ['matches that is an array', { matches: [1, 2, 3] }],
       ['order arrays holding non-strings', { matchOrder: [1, null, 'm1'] }],
     ];
+
     for (const [label, slices] of cases) {
-      const snapshot = { version: 1, savedAt: 1, seq: 1, state: { seq: 1, ...(slices as object) } };
+      const snapshot = { version: 1, savedAt: 1, seq: 1, state: { seq: 1, ...slices } };
       writeFileSync(join(dir, 'tournament-state.json'), JSON.stringify(snapshot));
       rmSync(join(dir, 'tournament-state.json.bak'), { force: true });
 
       const env = await openAtJson(dir);
       expect(env.store.state, label).toBeTruthy();
+
       // The good parts survive; only the unusable entries are dropped.
-      if ('m3' in (slices as Record<string, unknown>)) {
+      if ('m3' in slices) {
         expect(Object.keys(env.store.state.matches), label).not.toContain('m3');
       }
+
       await env.dispose();
       stores.splice(stores.indexOf(env), 1);
     }
@@ -277,7 +289,8 @@ describe('restart recovery', () => {
     const last = await openAtJson(dir);
     createQuickTournament(last.store, { participants: 4 });
     expect(last.store.state.tournament?.name).toBe('Test Cup');
-    expect(last.store.state.matchOrder.every((id) => typeof id === 'string')).toBe(true);
+    // The rebuilt event carries a consistent order, not the broken one from disk.
+    expect(last.store.state.matchOrder).toEqual(Object.keys(last.store.state.matches));
   }, 20000);
 
   it.skipIf(!sqliteAvailable())('falls back to the JSON log when the SQLite file cannot be opened', async () => {
@@ -297,6 +310,7 @@ describe('restart recovery', () => {
     // And the operator has to be able to tell a damaged file from a runtime
     // that simply lacks node:sqlite -- those need different reactions.
     expect(second.store.adapterNote).toContain('could not be opened');
+
     // The server still comes up and is usable.
     if (second.store.state.tournament === null) createQuickTournament(second.store, { participants: 4 });
     expect(second.store.state.participantOrder.length).toBeGreaterThan(0);
@@ -361,11 +375,14 @@ describe('backup and restore', () => {
     expect(() =>
       TournamentStore.parseBackup({ app: 'tournament-scoreboard', schema: 1, state: {} }),
     ).toThrow(EngineError);
+
     try {
       TournamentStore.parseBackup({ hello: 'world' });
     } catch (error) {
-      expect((error as EngineError).code).toBe('BAD_REQUEST');
-      expect((error as EngineError).message).toMatch(/not a Tournament Scoreboard backup/i);
+      // SAFETY: this path throws exactly the engine's BAD_REQUEST refusal for a foreign document
+      const engineError = error as EngineError;
+      expect(engineError.code).toBe('BAD_REQUEST');
+      expect(engineError.message).toMatch(/not a Tournament Scoreboard backup/i);
     }
   });
 
@@ -395,6 +412,7 @@ describe('results after reload', () => {
     createQuickTournament(first.store, { participants: 8 });
     const ctx = adminCtx(first.store);
     const rounds = [0, 1, 2];
+
     for (const roundNumber of rounds) {
       for (const match of Object.values(first.store.state.matches).filter(
         (m) => m.round === roundNumber && (m.state === 'READY' || m.state === 'ASSIGNED') && !m.isThirdPlace,
@@ -404,6 +422,7 @@ describe('results after reload', () => {
         playMatch(first.store, match.id, match.fieldId ?? '1', 3, 1, ctx);
       }
     }
+
     await first.store.flush();
     const before = computeResults(first.store.state);
     expect(before.champion).not.toBeNull();

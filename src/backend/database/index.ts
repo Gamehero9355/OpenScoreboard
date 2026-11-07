@@ -18,7 +18,9 @@ export interface OpenStorageOptions {
 function resolveDriver(requested?: StorageDriver): StorageDriver {
   if (requested && requested !== 'auto') return requested;
   const fromEnv = process.env.TOURNAMENT_STORAGE;
+
   if (fromEnv === 'json' || fromEnv === 'sqlite') return fromEnv;
+
   return 'auto';
 }
 
@@ -38,9 +40,11 @@ export async function openStorage(
   if (driver !== 'json') {
     const sqlitePath = `${dataDir}/tournament.sqlite`;
     const sqlite = await createSqliteAdapter(sqlitePath);
+
     if (sqlite) {
       try {
         await sqlite.init();
+
         return { adapter: sqlite, note: 'SQLite (node:sqlite)' };
       } catch (error) {
         if (driver === 'sqlite') throw error;
@@ -61,6 +65,7 @@ export async function openStorage(
 
   const json = new JsonStorageAdapter(dataDir);
   await json.init();
+
   return {
     adapter: json,
     note:
@@ -75,4 +80,5 @@ export async function openStorage(
 }
 
 export * from './adapter';
+
 export { JsonStorageAdapter } from './json';

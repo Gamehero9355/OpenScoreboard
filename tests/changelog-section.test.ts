@@ -15,6 +15,7 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 
 const script = fileURLToPath(new URL('../scripts/changelog-section.mjs', import.meta.url));
+
 const repositoryChangelog = fileURLToPath(new URL('../CHANGELOG.md', import.meta.url));
 
 const dirs: string[] = [];
@@ -34,11 +35,13 @@ function fixture(contents: string): string {
   dirs.push(dir);
   const file = join(dir, 'CHANGELOG.md');
   writeFileSync(file, contents);
+
   return file;
 }
 
-function runChangeLog(...args: string[]): { status: number | null; stdout: string; stderr: string } {
+function runChangeLog(...args: string[]) {
   const result = spawnSync(process.execPath, [script, ...args], { encoding: 'utf8' });
+
   return { status: result.status, stdout: result.stdout, stderr: result.stderr };
 }
 
@@ -84,6 +87,7 @@ describe('release notes from the changelog', () => {
         '',
       ].join('\n'),
     );
+
     const result = runChangeLog('v1.2.0', file);
     expect(result.status).toBe(0);
     expect(result.stdout).toMatch(/### Added/);
@@ -108,6 +112,7 @@ describe('release notes from the changelog', () => {
         '',
       ].join('\n'),
     );
+
     const result = runChangeLog('v1.2.0', file);
     expect(result.status).toBe(0);
     // `console.log` closes the body with a newline; the body itself is one line.
@@ -120,6 +125,7 @@ describe('release notes from the changelog', () => {
         '\r\n',
       ),
     );
+
     const result = runChangeLog('v1.2.0', file);
     expect(result.status).toBe(0);
     // No carriage return may survive into the release notes.

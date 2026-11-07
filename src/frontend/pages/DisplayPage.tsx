@@ -60,6 +60,7 @@ export function DisplayPage({ view }: { view: string }) {
     view === 'both' || !state
       ? null
       : (state.fields[view]?.matchId ? (state.matches[state.fields[view].matchId] ?? null) : null);
+
   const shownScreen = view === 'both' ? screen : screenAtBreak(screen, fieldMatch?.state);
   const boardVisible = shownScreen === 'scores';
 
@@ -100,6 +101,7 @@ export function DisplayPage({ view }: { view: string }) {
         {fields.map((fieldId) => {
           const field = state?.fields[fieldId];
           const match = field?.matchId ? state?.matches[field.matchId] ?? null : null;
+
           return (
             <section className="disp-board" key={fieldId} aria-label={fieldDisplayName(field?.name, fieldId, asTranslate(t))}>
               <header className="disp-board__head">

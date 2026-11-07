@@ -14,7 +14,7 @@
  */
 import { useState } from 'react';
 import { backupFilename, savedTournamentsJson } from '../../shared/exports';
-import { orderedSavedTournaments } from '../../shared/types';
+import { isRecord, isString, orderedSavedTournaments, type JsonValue } from '../../shared/types';
 import { live } from '../lib/live';
 import { useLive } from '../lib/hooks';
 import { useI18n } from '../lib/useI18n';
@@ -22,11 +22,12 @@ import { downloadBlob } from '../lib/util';
 import { IconDownload, IconUpload } from './icons';
 import { Button, ConfirmDialog } from './primitives';
 
-interface ImportEntry {
+/** One imported setup as it travels to `setup.import`: a type alias, so the entry list is a JsonValue on the wire. */
+type ImportEntry = {
   id: string | null;
   name: string;
-  setup: unknown;
-}
+  setup: JsonValue;
+};
 
 export function SavedSetupTransfer({ bulk = true }: { bulk?: boolean }) {
   const { t } = useI18n();
@@ -39,38 +40,42 @@ export function SavedSetupTransfer({ bulk = true }: { bulk?: boolean }) {
     // here keeps a mis-picked huge file from strangling a low-RAM tablet.
     if (file.size > 5 * 1024 * 1024) {
       live.pushToast('error', t('settings.fileTooLarge', { n: 5 }));
+
       return;
     }
+
     const entries: ImportEntry[] = [];
+
     try {
-      const doc = JSON.parse(await file.text()) as { kind?: unknown; entries?: unknown };
-      if (doc?.kind !== 'saved-tournaments' || !Array.isArray(doc.entries)) {
+      const doc: JsonValue = JSON.parse(await file.text());
+
+      if (!isRecord(doc) || doc.kind !== 'saved-tournaments' || !Array.isArray(doc.entries)) {
         live.pushToast('error', t('saved.importInvalid'));
+
         return;
       }
+
       for (const raw of doc.entries) {
-        if (
-          typeof raw === 'object' &&
-          raw !== null &&
-          typeof (raw as { name?: unknown }).name === 'string' &&
-          typeof (raw as { setup?: unknown }).setup === 'object' &&
-          (raw as { setup?: unknown }).setup !== null
-        ) {
-          const entry = raw as { id?: unknown; name: string; setup: unknown };
-          entries.push({
-            id: typeof entry.id === 'string' && entry.id ? entry.id : null,
-            name: entry.name,
-            setup: entry.setup,
-          });
-        }
+        // `setup` accepts any non-null JSON object, arrays included -- exactly
+        // what `typeof === 'object'` let through before; the server sanitises it.
+        if (!isRecord(raw) || !isString(raw.name) || !(isRecord(raw.setup) || Array.isArray(raw.setup))) continue;
+
+        entries.push({
+          id: isString(raw.id) && raw.id !== '' ? raw.id : null,
+          name: raw.name,
+          setup: raw.setup,
+        });
       }
     } catch {
       /* a file the browser could not read as JSON is handled below */
     }
+
     if (entries.length === 0) {
       live.pushToast('error', t('saved.importInvalid'));
+
       return;
     }
+
     setImportEntries(entries);
   };
 
@@ -105,6 +110,7 @@ export function SavedSetupTransfer({ bulk = true }: { bulk?: boolean }) {
             style={{ display: 'none' }}
             onChange={(event) => {
               const file = event.target.files?.[0];
+
               if (file) void readFile(file);
               event.target.value = '';
             }}
@@ -122,23 +128,30 @@ export function SavedSetupTransfer({ bulk = true }: { bulk?: boolean }) {
             void live.command('setup.importFolder', {}).then((result) => {
               if (!result.ok) {
                 live.pushToast('error', result.error ?? t('saved.importInvalid'));
+
                 return;
               }
+
               const detail = result.detail;
+
               // An ok ack without a result means the server process is older
               // than this page (it predates the detail field). Report that
               // instead of silently reading it as "nothing found" -- a shelf
               // the server did import must not be reported as an empty folder.
               if (!detail) {
                 live.pushToast('error', t('saved.importFolderStale'));
+
                 return;
               }
+
               if (detail.imported > 0) {
                 let text =
                   detail.imported === 1
                     ? t('saved.importFolderDoneOne')
                     : t('saved.importFolderDoneMany', { n: detail.imported });
+
                 if (detail.skipped > 0) text += ` ${t('saved.importFolderSkipped', { n: detail.skipped })}`;
+
                 if (detail.unreadable > 0) text += ` ${t('saved.importFolderUnreadable', { n: detail.unreadable })}`;
                 live.pushToast('success', text);
               } else if (detail.skipped > 0) {

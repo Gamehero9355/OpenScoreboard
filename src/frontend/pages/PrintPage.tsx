@@ -56,6 +56,7 @@ export function PrintPage({ kind }: { kind: PrintKind }) {
 
   const history = useMemo(() => {
     if (!state) return [];
+
     return Object.values(state.matches)
       .filter((match) => match.state === 'FINISHED' && isRealMatch(match))
       .sort((a, b) => (a.finishedAt ?? 0) - (b.finishedAt ?? 0));
@@ -65,6 +66,7 @@ export function PrintPage({ kind }: { kind: PrintKind }) {
   // cannot be proof-read first.
   useEffect(() => {
     const previous = document.title;
+
     return () => {
       document.title = previous;
     };

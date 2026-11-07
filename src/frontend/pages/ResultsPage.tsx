@@ -16,6 +16,7 @@
  */
 import { useMemo, useState, type ReactNode } from 'react';
 import type { Match, TournamentState } from '../../shared/types';
+import { isOneOf } from '../../shared/types';
 import { fieldName, isRealMatch, logoOf, nameOf } from '../../shared/matchUtils';
 import { computeResults } from '../../shared/stats';
 import { resultsCsv } from '../../shared/exports';
@@ -31,6 +32,13 @@ import { CrestWithName } from '../components/TeamCrest';
 import { IconDownload } from '../components/icons';
 
 type SortKey = 'place' | 'wins' | 'pointsFor' | 'winRate' | 'name';
+
+/** The values the sort `<select>` offers, for reading the DOM string back. */
+const SORT_KEYS = ['place', 'wins', 'pointsFor', 'winRate', 'name'] as const;
+
+function sortKeyOf(value: string): SortKey {
+  return isOneOf(SORT_KEYS, value) ? value : 'place';
+}
 
 export function ResultsPage() {
   const snapshot = useLive();
@@ -56,6 +64,7 @@ export function ResultsPage() {
 
   const history = useMemo(() => {
     if (!state) return [];
+
     return Object.values(state.matches)
       .filter((match) => match.state === 'FINISHED' && isRealMatch(match))
       .sort((a, b) => (b.finishedAt ?? 0) - (a.finishedAt ?? 0));
@@ -64,12 +73,15 @@ export function ResultsPage() {
   const rows = useMemo(() => {
     if (!results) return [];
     const list = [...results.rows];
+
     if (filter.trim()) {
       const needle = filter.trim().toLowerCase();
+
       return list.filter(
         (row) => row.name.toLowerCase().includes(needle) || (row.team ?? '').toLowerCase().includes(needle),
       );
     }
+
     list.sort((a, b) => {
       switch (sort) {
         case 'wins':
@@ -84,6 +96,7 @@ export function ResultsPage() {
           return (a.place ?? 999) - (b.place ?? 999);
       }
     });
+
     return list;
   }, [results, sort, filter]);
 
@@ -193,7 +206,7 @@ export function ResultsPage() {
                   className="select"
                   style={{ width: 160 }}
                   value={sort}
-                  onChange={(event) => setSort(event.target.value as SortKey)}
+                  onChange={(event) => setSort(sortKeyOf(event.target.value))}
                   aria-label={t('results.sortAria')}
                 >
                   <option value="place">{t('results.sortPlace')}</option>
@@ -344,14 +357,18 @@ export function ResultsPage() {
  */
 function GamesTable({ state, games }: { state: TournamentState; games: Match[] }) {
   const { locale, t } = useI18n();
+
   // One map instead of a full fixture-list rebuild per row: `competitionFixtures`
   // sorts every match, so calling it inside the row loop was O(n²) per render.
   const gameNumber = useMemo(() => {
     const numbers = new Map<string, number>();
     competitionFixtures(state).forEach((m, index) => numbers.set(m.id, index + 1));
+
     return numbers;
   }, [state]);
+
   if (games.length === 0) return <Empty>{t('results.noMatches')}</Empty>;
+
   return (
     <div className="scroll" style={{ maxHeight: '46vh' }}>
       <table className="table rb-games">
@@ -380,6 +397,7 @@ function GamesTable({ state, games }: { state: TournamentState; games: Match[] }
             // index would read "1" on the first game played and "20" on the
             // last one, as if the last game were the first.
             const number = gameNumber.get(match.id) ?? 0;
+
             return (
               <tr key={match.id}>
                 <td className="num faint tnum">{number}</td>
@@ -433,6 +451,7 @@ function GamesTable({ state, games }: { state: TournamentState; games: Match[] }
 /** One side of a fixture. The winner is the only name that gets weight. */
 function fixtureSide(state: TournamentState, match: Match, id: string | null): ReactNode {
   const name = nameOf(state, id);
+
   return (
     <CrestWithName
       logo={logoOf(state, id)}

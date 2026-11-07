@@ -29,7 +29,9 @@ export function TeamCrest({
 }) {
   const index = useLogos();
   const file = resolvableLogo(logo, index);
+
   if (!file) return null;
+
   return (
     <img
       className={cx('crest', `crest--${size}`, className)}
@@ -63,6 +65,7 @@ export function CrestWithName({
 }) {
   const index = useLogos();
   const file = resolvableLogo(logo, index);
+
   return (
     <span className={cx('crest-name', className)}>
       {file ? (

@@ -28,7 +28,7 @@ import { generateManualSchedule } from '../src/backend/tournament/bracket';
 import { assignMatchToField, startMatch, unassignField } from '../src/backend/tournament/matchops';
 import { saveTournamentSetup, sanitiseSavedTournamentSetup } from '../src/backend/tournament/saved';
 import { computeResults } from '../src/shared/stats';
-import { draftToSetup, setupToDraft } from '../src/frontend/lib/saved';
+import { draftToSetup, setupToDraft, type SetupDraftFields } from '../src/frontend/lib/saved';
 import {
   buildEffectiveSetup,
   createDraft,
@@ -86,6 +86,7 @@ function createManual(
       mut,
     );
   });
+
   return env.store.state;
 }
 
@@ -124,7 +125,9 @@ function fixture(state: TournamentState, a: number, b: number): Match {
   const idA = idOf(env.store, `Team ${String.fromCharCode(65 + a)}`);
   const idB = idOf(env.store, `Team ${String.fromCharCode(65 + b)}`);
   const match = allMatches(state).find((m) => m.participantAId === idA && m.participantBId === idB);
+
   if (!match) throw new Error(`No fixture for Team ${String.fromCharCode(65 + a)} vs ${String.fromCharCode(65 + b)}`);
+
   return match;
 }
 
@@ -134,9 +137,12 @@ function expectEngineError(operation: () => void, code: string): void {
     operation();
   } catch (error) {
     expect(error).toBeInstanceOf(EngineError);
+    // SAFETY: the instance check above pins this to the engine's own error, whose `code` names the refusing rule
     expect((error as EngineError).code).toBe(code);
+
     return;
   }
+
   throw new Error(`Expected an EngineError with code ${code}`);
 }
 
@@ -148,6 +154,7 @@ describe('the manual schedule generator', () => {
       { participantAId: 'a', participantBId: 'b', roundName: 'Group stage' },
       { participantAId: 'c', participantBId: 'd', roundName: 'Group stage' },
     ]);
+
     expect(generated.map((m) => m.id)).toEqual(['t1:m0', 't1:m1']);
   });
 
@@ -158,6 +165,7 @@ describe('the manual schedule generator', () => {
       { participantAId: 'e', participantBId: 'f', roundName: 'Semifinal' },
       { participantAId: 'g', participantBId: 'h', roundName: '' },
     ]);
+
     expect(generated.map((m) => [m.round, m.position, m.roundName])).toEqual([
       [0, 0, 'Final'],
       [0, 1, 'Final'],
@@ -170,6 +178,7 @@ describe('the manual schedule generator', () => {
     const [match] = generateManualSchedule('t1', [
       { participantAId: 'a', participantBId: 'b', roundName: 'Final' },
     ]);
+
     expect(match?.slotA).toEqual({ kind: 'participant', participantId: 'a' });
     expect(match?.slotB).toEqual({ kind: 'participant', participantId: 'b' });
     expect(match?.nextWinMatchId).toBeNull();
@@ -188,6 +197,7 @@ describe('creating a manual schedule', () => {
       { a: 1, b: 2, round: 'Group stage' },
       { a: 0, b: 2, round: 'Final' },
     ]);
+
     const matches = allMatches(state);
     expect(matches).toHaveLength(3);
     expect(matches.map((m) => m.roundName)).toEqual(['Group stage', 'Group stage', 'Final']);
@@ -208,6 +218,7 @@ describe('creating a manual schedule', () => {
       { a: 0, b: 1 },
       { a: 3, b: 4 },
     ]);
+
     expect(allMatches(state)).toHaveLength(4);
     expect(allMatches(state).every((m) => m.state === 'READY' || m.state === 'ASSIGNED')).toBe(true);
     // Team A is in three fixtures, so only one of them can hold a ring at a
@@ -224,6 +235,7 @@ describe('creating a manual schedule', () => {
       { a: 2, b: 3 },
       { a: 3, b: 4 },
     ]);
+
     const pinned = fixture(state, 0, 1);
     expect(pinned.fieldId).toBe('2');
     expect(state.fields['2']?.matchId).toBe(pinned.id);
@@ -263,9 +275,11 @@ describe('playing a manual schedule', () => {
     // the last fixture is not the same as ending the event, and nothing may
     // pretend otherwise. The host ends it deliberately.
     const state = createManual([{ a: 0, b: 1 }, { a: 2, b: 3 }]);
+
     for (const match of allMatches(state)) {
       playMatch(env.store, match.id, '1', 2, 0);
     }
+
     const tournament = env.store.state.tournament;
     expect(tournament?.status).toBe('RUNNING');
     expect(tournament?.championId).toBeNull();
@@ -434,8 +448,10 @@ describe('editing a running schedule', () => {
     expect(after.matches[match.id]).toBeUndefined();
     expect(after.matchOrder).not.toContain(match.id);
     expect(allMatches(after)).toHaveLength(1);
+
     for (const fieldId of Object.keys(after.fields)) {
       const held = after.fields[fieldId]?.matchId;
+
       if (held) expect(after.matches[held]).toBeDefined();
     }
   });
@@ -463,6 +479,7 @@ describe('editing a running schedule', () => {
       { a: 2, b: 3, round: 'Groups' },
       { a: 3, b: 4, round: 'Final' },
     ]);
+
     expect(allMatches(state).map((m) => m.round)).toEqual([0, 0, 1]);
     const final = fixture(state, 3, 4);
     const ctx = adminCtx(env.store);
@@ -559,6 +576,7 @@ describe('a saved manual setup', () => {
         'nonsense',
       ],
     });
+
     // The stray string is not a fixture at all, so it is dropped rather than
     // turned into an empty one the host would have to clean out by hand.
     expect(cleaned.manualMatches).toHaveLength(2);
@@ -590,12 +608,15 @@ describe('a saved manual setup', () => {
       version: 1, step: 6, name: 'Manual Cup', format: 'manual-schedule',
       fieldNames: ['Field 1'], fieldBulk: ['Alpha'], savedAt: 1,
     });
+
     // The review is step 6 here, so a recovered draft may sit on it.
     expect(manual?.step).toBe(6);
+
     const other = normaliseDraft({
       version: 1, step: 6, name: 'Cup', format: 'single-elimination',
       fieldNames: ['Field 1'], fieldBulk: ['Alpha'], savedAt: 1,
     });
+
     // A draft of a shorter format cannot sit on a step it does not have.
     expect(other?.step).toBe(5);
   });
@@ -605,7 +626,7 @@ describe('a saved manual setup', () => {
 
 describe('the wizard', () => {
   /** A draft with a two-field roster and a drafted schedule, ready to be built. */
-  function draft(overrides: Record<string, unknown> = {}) {
+  function draft(overrides: Partial<SetupDraftFields> = {}) {
     return {
       ...createDraft(),
       name: 'Manual Cup',
@@ -622,6 +643,7 @@ describe('the wizard', () => {
 
   it('turns the picked pairings into participant indexes', () => {
     const effective = buildEffectiveSetup(draft());
+
     if ('error' in effective) throw new Error(effective.error);
     expect(effective.payload.format).toBe('manual-schedule');
     expect(effective.payload.manualMatches).toEqual([
@@ -639,6 +661,7 @@ describe('the wizard', () => {
         ],
       }),
     );
+
     if ('error' in effective) throw new Error(effective.error);
     expect(effective.payload.manualMatches).toEqual([{ a: 1, b: 2, round: 'Final' }]);
   });
@@ -652,6 +675,7 @@ describe('the wizard', () => {
     const effective = buildEffectiveSetup(
       draft({ manualMatches: [{ a: 'team a|', b: 'team zz|', round: 'Final', fieldIndex: null }] }),
     );
+
     if (!('error' in effective)) throw new Error('Expected an error');
     expect(effective.error).toContain('team zz');
   });
@@ -667,6 +691,7 @@ describe('the wizard', () => {
         ],
       }),
     );
+
     if ('error' in effective) throw new Error(effective.error);
     expect(effective.participants).toHaveLength(4);
     expect(effective.payload.manualMatches).toHaveLength(1);
@@ -684,6 +709,7 @@ describe('the wizard', () => {
         ],
       }),
     );
+
     if ('error' in effective) throw new Error(effective.error);
     expect(effective.participants).toMatchObject([
       { name: 'RV Nord I', team: 'RV Nord', logo: 'nord.png' },
@@ -699,6 +725,7 @@ describe('the wizard', () => {
         manualMatches: [{ a: 'alpha|ac nord', b: 'beta|', round: 'Final', fieldIndex: null }],
       }),
     );
+
     if ('error' in effective) throw new Error(effective.error);
     expect(effective.participants).toMatchObject([
       { name: 'Alpha', team: 'AC Nord', logo: null },
@@ -752,6 +779,7 @@ describe('the wizard', () => {
       manualMatches: [{ a: 'team a|', b: 'team b|', round: 'Final', fieldIndex: 0 }],
       savedAt: 1,
     });
+
     expect(saved?.format).toBe('manual-schedule');
     expect(saved?.manualMatches).toEqual([
       { a: 'team a|', b: 'team b|', round: 'Final', fieldIndex: 0 },
@@ -765,10 +793,12 @@ describe('the wizard', () => {
     const bad = buildEffectiveSetup(
       draft({ fieldBulk: ['Team A', 'Team B'], durationInput: ':(' }),
     );
+
     if (!('error' in bad)) throw new Error('Expected an error');
     expect(bad.step).toBe(5);
     // An empty schedule is still the schedule step's own problem.
     const empty = buildEffectiveSetup(draft({ manualMatches: [] }));
+
     if (!('error' in empty)) throw new Error('Expected an error');
     expect(empty.step).toBe(4);
   });
@@ -783,6 +813,7 @@ describe('the wizard', () => {
         manualMatches: [{ a: 'team c|', b: 'team d|', round: '', fieldIndex: null }],
       }),
     );
+
     if ('error' in pair) throw new Error(pair.error);
     // A fixture typed with no round and no field still becomes a real match.
     expect(pair.payload.manualMatches).toEqual([{ a: 2, b: 3 }]);

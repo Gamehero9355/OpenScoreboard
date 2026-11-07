@@ -2,6 +2,8 @@ import {
   compareFieldIds,
   defaultFieldNames,
   type FieldId,
+  isNonEmptyString,
+  type JsonValue,
   type Match,
   type MatchState,
   type TimerState,
@@ -15,8 +17,11 @@ import {
  */
 export function isRealMatch(match: Match): boolean {
   if (match.state === 'CANCELLED') return false;
+
   if (match.slotA.kind === 'bye' || match.slotB.kind === 'bye') return false;
+
   if (match.history.length === 0 && match.scoreA === 0 && match.scoreB === 0) return false;
+
   return true;
 }
 
@@ -40,31 +45,40 @@ export function isPlayable(match: Match): boolean {
  */
 export function decidingMatchIds(state: TournamentState): string[] {
   if (!state.tournament) return [];
+
   // A manual schedule has no decider: every fixture is one the host wrote down,
   // and crowning the winner of whichever happens to sit last would be a
   // champion named by an accident of ordering. The host ends the event
   // deliberately, with `tournament.complete`.
   if (state.tournament.format === 'manual-schedule') return [];
   const reset = Object.values(state.matches).find((m) => m.bracket === 'reset' && m.state !== 'CANCELLED');
+
   if (reset) return [reset.id];
+
   if (state.tournament.format === 'double-elimination') {
     const final = Object.values(state.matches).find((m) => m.bracket === 'final');
+
     if (final) return [final.id];
   }
+
   // Otherwise the last winners-bracket round: highest round, leftmost slot.
   let best: Match | null = null;
+
   for (const match of Object.values(state.matches)) {
     if (match.bracket !== 'winners' || match.isThirdPlace) continue;
+
     if (!best || match.round > best.round || (match.round === best.round && match.position < best.position)) {
       best = match;
     }
   }
+
   return best ? [best.id] : [];
 }
 
 /** `decidingMatchIds` as a single match, for callers that just want the node. */
 export function decidingMatch(state: TournamentState): Match | null {
   const id = decidingMatchIds(state)[0];
+
   return id ? (state.matches[id] ?? null) : null;
 }
 
@@ -84,8 +98,11 @@ export function decidingMatch(state: TournamentState): Match | null {
  */
 export function isOnField(state: TournamentState, match: Match, fieldId?: FieldId): boolean {
   const on = match.fieldId;
+
   if (!on) return false;
+
   if (fieldId !== undefined && on !== fieldId) return false;
+
   return state.fields[on]?.matchId === match.id;
 }
 
@@ -104,8 +121,10 @@ export function matchAtBreak(state: TournamentState, fieldIds: FieldId[]): Match
   for (const fieldId of fieldIds) {
     const matchId = state.fields[fieldId]?.matchId;
     const match = matchId ? state.matches[matchId] : null;
+
     if (match && match.state === 'HALFTIME') return match;
   }
+
   return null;
 }
 
@@ -134,6 +153,7 @@ export const MATCH_STATE_TONE: Record<MatchState, string> = {
 export function nameOf(state: TournamentState, id: string | null, fallback = 'TBD'): string {
   if (!id) return fallback;
   const participant = state.participants[id];
+
   return participant ? participant.name : fallback;
 }
 
@@ -147,11 +167,13 @@ export function nameOf(state: TournamentState, id: string | null, fallback = 'TB
  */
 export function logoOf(state: TournamentState, id: string | null): string | null {
   if (!id) return null;
+
   return state.participants[id]?.logo ?? null;
 }
 
 export function teamOf(state: TournamentState, id: string | null): string | null {
   if (!id) return null;
+
   return state.participants[id]?.team ?? null;
 }
 
@@ -162,19 +184,23 @@ export function teamOf(state: TournamentState, id: string | null): string | null
 function periodDurationSecOf(timer: TimerState): number {
   if (Number.isFinite(timer.periodDurationSec)) return timer.periodDurationSec;
   const durationSec = Number.isFinite(timer.durationSec) ? timer.durationSec : 0;
+
   return durationSec / (timer.periodCount === 1 ? 1 : 2);
 }
 
 /** Milliseconds played in the match, including the segment still running. */
 function timerElapsedMs(timer: TimerState, now: number): number {
   const elapsedMs = Number.isFinite(timer.elapsedMs) ? timer.elapsedMs : 0;
+
   if (!timer.running || timer.anchorAt === null) return Math.max(0, elapsedMs);
+
   return Math.max(0, elapsedMs + Math.max(0, now - timer.anchorAt));
 }
 
 /** Milliseconds played in the current half. */
 function timerPeriodElapsedMs(timer: TimerState, now: number): number {
   const periodStart = Number.isFinite(timer.periodStartElapsedMs) ? timer.periodStartElapsedMs : 0;
+
   return Math.max(0, timerElapsedMs(timer, now) - periodStart);
 }
 
@@ -197,6 +223,7 @@ export function periodLeftSec(timer: TimerState, now: number): number {
 
 export function timerMs(timer: TimerState, now: number): number {
   if (timer.mode === 'down') return Math.max(0, periodLeftSec(timer, now) * 1000);
+
   return Math.max(0, timerElapsedMs(timer, now));
 }
 
@@ -205,11 +232,13 @@ export function clock(timer: TimerState, now: number): string {
   const total = Math.floor(ms / 1000);
   const minutes = Math.floor(total / 60);
   const seconds = total % 60;
+
   return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
 }
 
 export function fieldName(state: TournamentState, fieldId: FieldId | null): string {
   if (!fieldId) return 'unassigned';
+
   return state.fields[fieldId]?.name ?? `Field ${fieldId}`;
 }
 
@@ -241,6 +270,7 @@ export function hasHomeRosters(state: TournamentState): boolean {
  */
 export function homeFieldOf(state: TournamentState, match: Match): FieldId | null {
   const fields = fieldIds(state);
+
   if (fields.length === 0) return null;
 
   // A group pinned to a field outranks everything below: in the 10-team format
@@ -249,11 +279,14 @@ export function homeFieldOf(state: TournamentState, match: Match): FieldId | nul
   // by side. The structural search below would answer "either field" for most of
   // these, because a group's teams are registered across both rosters.
   const pinned = pinnedFieldOfGroup(state, groupIdOfMatch(match));
+
   if (pinned) return pinned;
 
   const registered = registeredFields(state, match, 0, new Map());
+
   if (registered.size === 1) {
     const [only] = [...registered];
+
     return only ?? null;
   }
 
@@ -276,9 +309,12 @@ export function homeFieldOf(state: TournamentState, match: Match): FieldId | nul
   // No rosters anywhere: fall back to the section of the bracket this match
   // sits in and is fed by.
   const opening = openingRoundSize(state);
+
   if (opening < 2) return null;
   const entries = openingEntries(state, match, 0, new Map(), opening);
+
   if (entries.size === 0) return null;
+
   return blockOwner(fields, opening, entries);
 }
 
@@ -289,6 +325,7 @@ export function homeFieldOf(state: TournamentState, match: Match): FieldId | nul
  */
 export function openMatches(state: TournamentState): Match[] {
   const rank = new Map(state.matchOrder.map((id, index) => [id, index]));
+
   return Object.values(state.matches)
     .filter((match) => match.state !== 'FINISHED' && match.state !== 'CANCELLED')
     .sort(
@@ -338,51 +375,67 @@ function registeredFields(
   cache: Map<string, Set<FieldId>>,
 ): Set<FieldId> {
   const cached = cache.get(match.id);
+
   if (cached) return cached;
+
   // Defensive: the bracket is a DAG, but broken data must not recurse forever.
   if (depth > 32) return new Set<FieldId>();
 
   const fields = new Set<FieldId>();
+
   const add = (fieldId: FieldId | null | undefined): void => {
     if (fieldId && state.fields[fieldId]) fields.add(fieldId);
   };
+
   for (const slot of ['A', 'B'] as const) {
     const current = slot === 'A' ? match.participantAId : match.participantBId;
+
     if (current) {
       add(state.participants[current]?.fieldId);
       continue;
     }
+
     const source = slot === 'A' ? match.slotA : match.slotB;
+
     if (source.kind === 'participant') {
       add(state.participants[source.participantId]?.fieldId);
       continue;
     }
+
     if (source.kind === 'winner-of' || source.kind === 'loser-of') {
       const feeder = state.matches[source.matchId];
+
       if (!feeder) continue;
+
       for (const field of registeredFields(state, feeder, depth + 1, cache)) fields.add(field);
       continue;
     }
+
     if (source.kind === 'group-rank') {
       // Follow the published ranking so the slot constrains the field exactly as
       // the team it will eventually hold does. Before the group is ranked the
       // slot adds no constraint, which correctly leaves the match "either field".
       const teamId = state.radball?.ten?.rankings[source.groupId]?.[source.rank - 1];
+
       if (teamId) add(state.participants[teamId]?.fieldId);
       continue;
     }
     // A bye carries nobody, so it puts no constraint on the field.
   }
+
   cache.set(match.id, fields);
+
   return fields;
 }
 
 /** Number of opening-round matches in the winners bracket. */
 function openingRoundSize(state: TournamentState): number {
   let count = 0;
+
   for (const match of Object.values(state.matches)) {
     if (match.bracket === 'winners' && match.round === 0) count += 1;
   }
+
   return count;
 }
 
@@ -399,24 +452,30 @@ function openingEntries(
   opening: number,
 ): Set<number> {
   const cached = cache.get(match.id);
+
   if (cached) return cached;
   const entries = new Set<number>();
   // Registered before recursing so a malformed cycle cannot spin.
   cache.set(match.id, entries);
+
   if (depth > 32) return entries;
 
   if (match.bracket === 'winners' && match.round === 0) {
     entries.add(match.position);
+
     return entries;
   }
+
   for (const source of [match.slotA, match.slotB]) {
     if (source.kind === 'winner-of' || source.kind === 'loser-of') {
       const feeder = state.matches[source.matchId];
+
       if (feeder) {
         for (const entry of openingEntries(state, feeder, depth + 1, cache, opening)) entries.add(entry);
         continue;
       }
     }
+
     if (match.bracket === 'winners') {
       // A winners match at round R covers 2^R slots of the opening round, but
       // `round` is not always a bracket depth: Radball ranking and decision
@@ -428,9 +487,11 @@ function openingEntries(
       const raw = 2 ** Math.max(0, match.round);
       const span = Number.isFinite(raw) ? Math.min(raw, opening) : opening;
       const start = match.position * span;
+
       for (let index = 0; index < span; index += 1) entries.add(start + index);
     }
   }
+
   return entries;
 }
 
@@ -441,13 +502,17 @@ function openingEntries(
 function blockOwner(fields: FieldId[], opening: number, entries: Set<number>): FieldId | null {
   const blocks = Math.min(fields.length, opening);
   let owner: FieldId | null = null;
+
   for (const entry of entries) {
     const index = Math.min(blocks - 1, Math.floor((entry * blocks) / opening));
     const fieldId = fields[index] ?? null;
+
     if (fieldId === null) return null;
+
     if (owner === null) owner = fieldId;
     else if (owner !== fieldId) return null;
   }
+
   return owner;
 }
 
@@ -460,8 +525,10 @@ export function fieldIds(state: TournamentState): FieldId[] {
 export function firstFieldMatchId(state: TournamentState): string | null {
   for (const id of fieldIds(state)) {
     const matchId = state.fields[id]?.matchId;
+
     if (matchId) return matchId;
   }
+
   return null;
 }
 
@@ -490,14 +557,17 @@ export type Translate = (key: string, params?: Record<string, string | number>) 
  * missing name reads as the translated label -- the same fallback every call
  * site already used. Callers pass `asTranslate(t)`, same as `waitingReason`.
  */
-export function fieldDisplayName(stored: unknown, fieldId: string, t?: Translate): string {
+export function fieldDisplayName(stored: JsonValue | undefined, fieldId: string, t?: Translate): string {
   const say: Translate =
     t ?? ((key, params) => (key === 'field.label' && params?.n !== undefined ? `Field ${params.n}` : key));
-  if (typeof stored === 'string' && stored.trim() !== '') {
+
+  if (isNonEmptyString(stored)) {
     const n = Number(fieldId);
     const builtin = Number.isInteger(n) && n >= 1 ? defaultFieldNames(n)[n - 1] : undefined;
+
     if (stored !== builtin) return stored;
   }
+
   return say('field.label', { n: fieldId });
 }
 
@@ -506,10 +576,13 @@ export function waitingReason(state: TournamentState, match: Match, t?: Translat
   if (match.state !== 'WAITING') return null;
   const say: Translate = t ?? englishWaiting;
   const missing: string[] = [];
+
   for (const slot of ['A', 'B'] as const) {
     const source = slot === 'A' ? match.slotA : match.slotB;
     const current = slot === 'A' ? match.participantAId : match.participantBId;
+
     if (current) continue;
+
     if (source.kind === 'winner-of') {
       const feeder = state.matches[source.matchId];
       missing.push(
@@ -537,7 +610,9 @@ export function waitingReason(state: TournamentState, match: Match, t?: Translat
       missing.push(say('match.waitingParticipant'));
     }
   }
+
   if (missing.length === 0) return null;
+
   return say('match.waitingFor', { what: missing.join(say('match.joinAnd')) });
 }
 
@@ -555,6 +630,7 @@ function englishWaiting(key: string, params?: Record<string, string | number>): 
   const group = String(params?.group ?? 'group');
   const ordinalText = String(params?.ordinal ?? n);
   const what = String(params?.what ?? '');
+
   switch (key) {
     case 'match.waitingWinnerOf':
       return `winner of ${round} #${n}`;
@@ -579,6 +655,7 @@ function englishWaiting(key: string, params?: Record<string, string | number>): 
 export function ordinal(value: number): string {
   const suffixes = ['th', 'st', 'nd', 'rd'];
   const mod = value % 100;
+
   return `${value}${suffixes[(mod - 20) % 10] ?? suffixes[mod] ?? 'th'}`;
 }
 
@@ -598,41 +675,53 @@ export function groupIdOfMatch(match: Match): string | null {
 export function pinnedFieldOfGroup(state: TournamentState, groupId: string | null): string | null {
   if (!groupId) return null;
   const fieldId = state.radball?.groups[groupId]?.fieldId;
+
   if (!fieldId || !state.fields[fieldId]) return null;
+
   return fieldId;
 }
 
 export function matchTitle(state: TournamentState, match: Match): string {
   const a = nameOf(state, match.participantAId, 'TBD');
   const b = nameOf(state, match.participantBId, 'TBD');
+
   return `${a} vs ${b}`;
 }
 
 export function bracketRounds(state: TournamentState): { round: number; name: string; matches: Match[] }[] {
   const byRound = new Map<string, { round: number; name: string; matches: Match[] }>();
+
   for (const match of Object.values(state.matches)) {
     const key = `${match.bracket}:${match.round}`;
     let bucket = byRound.get(key);
+
     if (!bucket) {
       bucket = { round: match.round, name: match.roundName, matches: [] };
       byRound.set(key, bucket);
     }
+
     bucket.matches.push(match);
   }
+
   for (const bucket of byRound.values()) {
     bucket.matches.sort((a, b) => a.position - b.position);
   }
+
   const winners = [...byRound.values()]
     .filter((bucket) => bucket.matches[0]?.bracket === 'winners')
     .sort((a, b) => a.round - b.round);
+
   const losers = [...byRound.values()]
     .filter((bucket) => bucket.matches[0]?.bracket === 'losers')
     .sort((a, b) => a.round - b.round);
+
   const finals = [...byRound.values()]
     .filter((bucket) => {
       const side = bucket.matches[0]?.bracket;
+
       return side === 'final' || side === 'reset' || side === 'third-place';
     })
     .sort((a, b) => a.round - b.round || a.name.localeCompare(b.name));
+
   return [...winners, ...losers, ...finals];
 }

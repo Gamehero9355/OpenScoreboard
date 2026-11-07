@@ -47,8 +47,11 @@ export function leaderOf(match: Match): 'A' | 'B' | null {
   if (match.state === 'FINISHED' && match.winnerId) {
     return match.winnerId === match.participantAId ? 'A' : 'B';
   }
+
   if (match.scoreA > match.scoreB) return 'A';
+
   if (match.scoreB > match.scoreA) return 'B';
+
   return null;
 }
 
@@ -65,6 +68,7 @@ export function MatchClock({
 }) {
   const { ms, over, atBreak } = useMatchClock(match);
   const { t } = useI18n();
+
   return (
     <span className={cx('row g2', className)}>
       {label ? <span className="disp-clock__label">{label}</span> : null}
@@ -90,6 +94,7 @@ export function MatchClock({
  */
 export function clockCaption(match: Match, t: Translate): string {
   const period = match.timer.periodCount > 1 ? `${t('match.halftime')} ${match.timer.period}/2 · ` : '';
+
   return `${period}${t(match.timer.mode === 'down' ? 'clock.down' : 'clock.up')}`;
 }
 
@@ -108,6 +113,7 @@ export function ScoreBlock({
   const [a, b] = sidesOf(state, match);
   const leader = leaderOf(match);
   const { t } = useI18n();
+
   return (
     <div className={cx('score', size === 'sm' && 'score--sm')}>
       <div className={cx('score__side', 'score__side--a', leader === 'A' && 'score__side--leading')}>
@@ -134,19 +140,20 @@ export function ScoreBlock({
   );
 }
 
-const digitSegments: Record<string, string> = {
-  '0': 'abcdef',
-  '1': 'bc',
-  '2': 'abdeg',
-  '3': 'abcdg',
-  '4': 'bcfg',
-  '5': 'acdfg',
-  '6': 'acdefg',
-  '7': 'abc',
-  '8': 'abcdefg',
-  '9': 'abcdfg',
-  '-': 'g',
-};
+/** Which of the seven segments (a-g) each character lights up. */
+const digitSegments = new Map<string, string>([
+  ['0', 'abcdef'],
+  ['1', 'bc'],
+  ['2', 'abdeg'],
+  ['3', 'abcdg'],
+  ['4', 'bcfg'],
+  ['5', 'acdfg'],
+  ['6', 'acdefg'],
+  ['7', 'abc'],
+  ['8', 'abcdefg'],
+  ['9', 'abcdfg'],
+  ['-', 'g'],
+]);
 
 const segmentNames = ['a', 'b', 'c', 'd', 'e', 'f', 'g'] as const;
 
@@ -191,7 +198,7 @@ export function DigitalReadout({
                   className={cx(
                     'digital__segment',
                     `digital__segment--${segment}`,
-                    digitSegments[character]?.includes(segment) && 'digital__segment--on',
+                    digitSegments.get(character)?.includes(segment) && 'digital__segment--on',
                   )}
                 />
               ))}
@@ -205,6 +212,7 @@ export function DigitalReadout({
 
 function DisplayTeam({ side, data, leading }: { side: 'A' | 'B'; data: ScoreSide; leading: boolean }) {
   const { t } = useI18n();
+
   return (
     <section
       className={cx(
@@ -245,6 +253,7 @@ function DisplayClock({ match }: { match: Match }) {
   const { ms, over } = useMatchClock(match);
   const { t } = useI18n();
   const value = formatClock(ms);
+
   return (
     <DigitalReadout
       className={cx(
@@ -263,6 +272,7 @@ export function DisplayArena({ state, match }: { state: TournamentState; match: 
   const [a, b] = sidesOf(state, match);
   const leader = leaderOf(match);
   const { t } = useI18n();
+
   return (
     <div className="arena">
       <DisplayTeam side="A" data={a} leading={leader === 'A'} />
@@ -288,6 +298,7 @@ export function DisplayRows({ state, match }: { state: TournamentState; match: M
   const [a, b] = sidesOf(state, match);
   const leader = leaderOf(match);
   const { t } = useI18n();
+
   return (
     <div className="disp-board__body">
       {[
@@ -324,6 +335,7 @@ export function FieldTitleBar({
 }) {
   const field = state.fields[fieldId];
   const { t } = useI18n();
+
   return (
     <header className="field__head">
       <div className="row g3" style={{ minWidth: 0 }}>
@@ -348,16 +360,21 @@ export function FieldTitleBar({
 export function WaitingHint({ state, match }: { state: TournamentState; match: Match }) {
   const { t } = useI18n();
   const reason = waitingReason(state, match, asTranslate(t));
+
   if (!reason) return null;
+
   return <p className="hint">{reason}</p>;
 }
 
 export function WinnerLine({ state, match }: { state: TournamentState; match: Match }) {
   const { t } = useI18n();
+
   if (match.state !== 'FINISHED') return null;
+
   if (!match.winnerId) {
     return <p className="small dim">{t('score.endedAsDraw')}</p>;
   }
+
   return (
     <p className="small">
       {t('score.winner')}: <strong>{nameOf(state, match.winnerId)}</strong>

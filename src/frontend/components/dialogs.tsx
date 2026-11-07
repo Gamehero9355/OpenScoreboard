@@ -5,6 +5,7 @@
  * "END MATCH" behaves identically no matter which screen triggered it.
  */
 import { useMemo, useState } from 'react';
+import type { CommandPayload } from '../../shared/commands';
 import type { FieldId, Match, TournamentState } from '../../shared/types';
 import { fieldDisplayName, fieldIds, isRealMatch, nameOf, waitingReason } from '../../shared/matchUtils';
 import { live } from '../lib/live';
@@ -34,8 +35,10 @@ export function EndMatchDialog({
   const aName = state ? nameOf(state, match.participantAId) : t('score.side', { side: 'A' });
   const bName = state ? nameOf(state, match.participantBId) : t('score.side', { side: 'B' });
   const level = match.scoreA === match.scoreB;
+
   const winner: 'A' | 'B' | null =
     match.scoreA > match.scoreB ? 'A' : match.scoreB > match.scoreA ? 'B' : null;
+
   const allowDraws = state?.settings.allowDraws ?? false;
   const radballMeta = match.radball;
   const isDecision = radballMeta?.kind === 'decision';
@@ -45,12 +48,15 @@ export function EndMatchDialog({
 
   const confirm = async (side: 'A' | 'B' | null) => {
     setBusy(true);
+
     const result = await live.command('match.finish', {
       matchId: match.id,
       winner: side,
       force: false,
     });
+
     setBusy(false);
+
     if (result.ok) {
       onFinished?.(side === 'A' ? match.participantAId : side === 'B' ? match.participantBId : null);
       onClose();
@@ -64,12 +70,15 @@ export function EndMatchDialog({
 
   const confirmWithWinner = async () => {
     setBusy(true);
+
     const result = await live.command('match.finish', {
       matchId: match.id,
       winner: shootoutDecided ? null : winner,
       force: false,
     });
+
     setBusy(false);
+
     if (result.ok) {
       onFinished?.(null);
       onClose();
@@ -203,11 +212,13 @@ export function AssignMatchDialog({
   const candidates = useMemo(() => {
     const order = state.matchOrder;
     const rank = new Map(order.map((id, index) => [id, index]));
+
     return Object.values(state.matches)
       .filter((match) => match.state === 'READY' || (match.state === 'ASSIGNED' && match.fieldId !== fieldId))
       .filter((match) => {
         if (!filter.trim()) return true;
         const needle = filter.trim().toLowerCase();
+
         return `${nameOf(state, match.participantAId)} ${nameOf(state, match.participantBId)} ${match.roundName}`
           .toLowerCase()
           .includes(needle);
@@ -219,6 +230,7 @@ export function AssignMatchDialog({
     setBusyId(matchId);
     const result = await live.command('match.assign', { matchId, fieldId });
     setBusyId(null);
+
     if (result.ok) onClose();
   };
 
@@ -296,18 +308,24 @@ export function ScoreCorrectionDialog({ match, onClose }: { match: Match; onClos
   const submit = async () => {
     const scoreA = Number(a);
     const scoreB = Number(b);
+
     if (!Number.isInteger(scoreA) || !Number.isInteger(scoreB) || scoreA < 0 || scoreB < 0) {
       setError(t('dialog.scoreInvalid'));
+
       return;
     }
+
     setBusy(true);
+
     const result = await live.command('match.correct', {
       matchId: match.id,
       scoreA,
       scoreB,
       note: note.trim() || undefined,
     });
+
     setBusy(false);
+
     if (result.ok) onClose();
     else setError(result.error ?? t('err.generic'));
   };
@@ -373,28 +391,36 @@ export function ManualOverrideDialog({ match, onClose }: { match: Match; onClose
   const [error, setError] = useState<string | null>(null);
 
   if (!state) return null;
+
   const participants = state.participantOrder
     .map((id) => state.participants[id])
     .filter((participant) => Boolean(participant));
+
   const homeField = (fieldId: string | null): string => {
     if (!fieldId) return '';
     const index = Number(fieldId) - 1;
     const name = state.settings.fieldNames[index];
+
     return ` · ${fieldDisplayName(name, fieldId, asTranslate(t))}`;
   };
 
   const submit = async () => {
     if (a && a === b) {
       setError(t('dialog.selfMatch'));
+
       return;
     }
+
     setBusy(true);
+
     const result = await live.command('match.setParticipants', {
       matchId: match.id,
       participantAId: a || null,
       participantBId: b || null,
     });
+
     setBusy(false);
+
     if (result.ok) onClose();
     else setError(result.error ?? t('err.generic'));
   };
@@ -485,12 +511,16 @@ export function ManualScheduleDialog({ match, onClose }: { match: Match | null; 
   const [confirmRemove, setConfirmRemove] = useState(false);
 
   if (!state) return null;
+
   const participants = state.participantOrder
     .map((id) => state.participants[id])
     .filter((participant) => Boolean(participant));
+
   const running = match?.state === 'RUNNING' || match?.state === 'PAUSED' || match?.state === 'HALFTIME';
+
   const participantsChanged =
     match === null || a !== (match.participantAId ?? '') || b !== (match.participantBId ?? '');
+
   const roundChanged = match === null || round.trim() !== match.roundName;
   const fieldChanged = match !== null && (field || null) !== (match.fieldId ?? null);
 
@@ -501,26 +531,36 @@ export function ManualScheduleDialog({ match, onClose }: { match: Match | null; 
   const submit = async () => {
     if (a && a === b) {
       setError(t('dialog.selfMatch'));
+
       return;
     }
+
     if (!a || !b) {
       setError(t('setup.err.fillBothSides'));
+
       return;
     }
+
     setBusy(true);
     setError(null);
+
     if (match === null) {
-      const created = await live.command('match.add', {
-        participantAId: a,
-        participantBId: b,
-        ...(round.trim() ? { roundName: round.trim() } : {}),
-        ...(field ? { fieldId: field } : {}),
-      });
+      const createPayload: CommandPayload = { participantAId: a, participantBId: b };
+
+      if (round.trim()) createPayload.roundName = round.trim();
+
+      if (field) createPayload.fieldId = field;
+
+      const created = await live.command('match.add', createPayload);
+
       setBusy(false);
+
       if (created.ok) onClose();
       else setError(created.error ?? t('err.generic'));
+
       return;
     }
+
     // Participants first: the field assignment below needs both of them known,
     // and the round name is the one change that cannot invalidate anything.
     if (participantsChanged) {
@@ -529,42 +569,54 @@ export function ManualScheduleDialog({ match, onClose }: { match: Match | null; 
         participantAId: a,
         participantBId: b,
       });
+
       if (!moved.ok) {
         setBusy(false);
         setError(moved.error ?? t('err.generic'));
+
         return;
       }
     }
+
     if (fieldChanged && field) {
       const assigned = await live.command('match.assign', { matchId: match.id, fieldId: field });
+
       if (!assigned.ok) {
         setBusy(false);
         setError(assigned.error ?? t('err.generic'));
+
         return;
       }
     }
+
     if (fieldChanged && !field && match.fieldId) {
       // "Any field" while the fixture sits pinned: the pin has to go, or the
       // dialog would close as if it had worked and the fixture stayed where
       // it was.
       const released = await live.command('match.unassign', { fieldId: match.fieldId });
+
       if (!released.ok) {
         setBusy(false);
         setError(released.error ?? t('err.generic'));
+
         return;
       }
     }
+
     if (roundChanged) {
       const renamed = await live.command('match.setRoundName', {
         matchId: match.id,
         roundName: round.trim() || match.roundName,
       });
+
       if (!renamed.ok) {
         setBusy(false);
         setError(renamed.error ?? t('err.generic'));
+
         return;
       }
     }
+
     setBusy(false);
     onClose();
   };
@@ -574,6 +626,7 @@ export function ManualScheduleDialog({ match, onClose }: { match: Match | null; 
     setBusy(true);
     const result = await live.command('match.remove', { matchId: match.id });
     setBusy(false);
+
     if (result.ok) onClose();
     else setError(result.error ?? t('err.generic'));
   };
@@ -582,6 +635,7 @@ export function ManualScheduleDialog({ match, onClose }: { match: Match | null; 
   const homeField = (fieldId: string | null): string => {
     if (!fieldId) return '';
     const index = Number(fieldId) - 1;
+
     return ` · ${fieldDisplayName(state.settings.fieldNames[index], fieldId, asTranslate(t))}`;
   };
 
@@ -685,6 +739,7 @@ export function UnassignDialog({
 }) {
   const [busy, setBusy] = useState(false);
   const { t } = useI18n();
+
   return (
     <ConfirmDialog
       title={`${t('dialog.unassign')} — ${t('dialog.confirm')}`}
@@ -695,6 +750,7 @@ export function UnassignDialog({
         setBusy(true);
         const result = await live.command('match.unassign', { fieldId });
         setBusy(false);
+
         if (result.ok) onClose();
       }}
       body={

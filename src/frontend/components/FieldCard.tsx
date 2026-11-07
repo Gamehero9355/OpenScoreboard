@@ -97,7 +97,9 @@ function FieldQrCodes({
   // queue below the first screen by default.
   const [open, setOpen] = useState(false);
   const { t } = useI18n();
+
   if (!operatorLink && !displayLink) return null;
+
   return (
     <div className="stack g2" style={{ borderTop: '1px solid var(--line)', paddingTop: 'var(--space-3)' }}>
       <div className="between">
@@ -145,6 +147,7 @@ function FieldQrCodes({
 function FieldQrTile({ link, title, hint }: { link: JoinLink; title: string; hint: string }) {
   const { t } = useI18n();
   const [copied, setCopied] = useState(false);
+
   return (
     <div className="stack g2">
       <span className="tiny dim">{title}</span>
@@ -171,11 +174,14 @@ function IdleField({ state, fieldId, onAssign }: FieldCardProps) {
   const assignTop = async () => {
     if (!suggestion) {
       onAssign(fieldId);
+
       return;
     }
+
     setBusy(true);
     const result = await live.command('match.assign', { matchId: suggestion.id, fieldId });
     setBusy(false);
+
     if (!result.ok) live.pushToast('warn', result.error ?? t('err.generic'));
   };
 
@@ -226,6 +232,7 @@ function LiveMatch({
   const halftime = match.state === 'HALFTIME';
   const finished = match.state === 'FINISHED';
   const playable = Boolean(match.participantAId && match.participantBId);
+
   /**
    * Whether the break can still be called: a match played in two halves, still
    * in the first of them, and under way. The button appears exactly while it
@@ -435,7 +442,10 @@ function suggestNext(state: TournamentState, fieldId: FieldId): Match | null {
   const ready = openMatches(state).filter(
     (match) => match.state === 'READY' && !match.fieldId && match.participantAId && match.participantBId,
   );
+
   const own = ready.find((match) => homeFieldOf(state, match) === fieldId);
+
   if (own) return own;
+
   return ready.find((match) => homeFieldOf(state, match) === null) ?? null;
 }

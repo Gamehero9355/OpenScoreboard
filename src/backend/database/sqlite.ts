@@ -5,6 +5,7 @@
  */
 import { statSync } from 'node:fs';
 import type { DatabaseSync } from 'node:sqlite';
+import { isRecord } from '../../shared/types';
 import {
   type PersistedSnapshot,
   type StorageAdapter,
@@ -25,17 +26,23 @@ const SQLITE_MODULE = 'node:sqlite';
  * or undefined -- no resolution involved.
  */
 function loadSqliteModule(): SqliteModule | null {
+  // SAFETY: `getBuiltinModule` exists from Node 22.3 and is declared exactly as
+  // Node documents it; a runtime without it (or a module without DatabaseSync)
+  // is handled by the undefined checks and the try/catch around `new` below.
   const getBuiltin = (process as NodeJS.Process & {
-    getBuiltinModule?: (id: string) => unknown;
+    getBuiltinModule?: (id: string) => SqliteModule | undefined;
   }).getBuiltinModule;
-  if (typeof getBuiltin === 'function') {
-    try {
-      const mod = getBuiltin(SQLITE_MODULE) as SqliteModule | undefined;
-      if (mod && typeof mod.DatabaseSync === 'function') return mod;
-    } catch {
-      /* fall through to the dynamic import below */
-    }
+
+  if (getBuiltin === undefined) return null;
+
+  try {
+    const mod = getBuiltin(SQLITE_MODULE);
+
+    if (mod && 'DatabaseSync' in mod) return mod;
+  } catch {
+    /* fall through to the dynamic import below */
   }
+
   return null;
 }
 
@@ -43,9 +50,11 @@ function loadSqliteModule(): SqliteModule | null {
  * not provide it; the caller falls back to the JSON driver. */
 export async function createSqliteAdapter(filePath: string): Promise<StorageAdapter | null> {
   const mod = loadSqliteModule();
+
   if (!mod) return null;
 
   let db: DatabaseSync;
+
   try {
     db = new mod.DatabaseSync(filePath);
   } catch {
@@ -101,24 +110,35 @@ export async function createSqliteAdapter(filePath: string): Promise<StorageAdap
      */
     async loadSnapshot() {
       for (const table of ['snapshot', 'snapshot_shadow']) {
+        // SAFETY: the SELECT names exactly these four columns of a table whose
+        // DDL declares them NOT NULL, so `.get()` yields undefined or this row.
         const row = db.prepare(`SELECT version, saved_at, seq, data FROM ${table} WHERE id = 1`).get() as
           | { version: number; saved_at: number; seq: number; data: string }
           | undefined;
+
         if (!row) continue;
+
         try {
-          const state = JSON.parse(row.data) as PersistedSnapshot['state'];
-          if (!state || typeof state !== 'object') throw new Error('snapshot is not an object');
+          // SAFETY: JSON.parse yields `any`; `isRecord` re-verifies the state is
+          // a plain object and the store sanitises every slice of a restored
+          // state before anything reads its shape.
+          const state = JSON.parse(row.data) as PersistedSnapshot['state'] | null;
+
+          if (!isRecord(state)) throw new Error('snapshot is not an object');
+
           if (table === 'snapshot_shadow') {
             // eslint-disable-next-line no-console
             console.error(
               '[sqlite] the newest snapshot could not be read; recovered the previous one from the shadow copy.',
             );
           }
+
           return { version: row.version, savedAt: row.saved_at, seq: row.seq, state };
         } catch {
           continue;
         }
       }
+
       return null;
     },
 
@@ -148,10 +168,13 @@ export async function createSqliteAdapter(filePath: string): Promise<StorageAdap
 
     async appendEvents(events: StoredEvent[]) {
       if (events.length === 0) return;
+
       const insert = db.prepare(
         'INSERT OR REPLACE INTO events (seq, ts, type, match_id, field_id, actor, payload) VALUES (?, ?, ?, ?, ?, ?, ?)',
       );
+
       db.exec('BEGIN IMMEDIATE');
+
       try {
         for (const event of events) {
           insert.run(
@@ -164,6 +187,7 @@ export async function createSqliteAdapter(filePath: string): Promise<StorageAdap
             event.payload,
           );
         }
+
         db.exec('COMMIT');
       } catch (error) {
         db.exec('ROLLBACK');
@@ -172,6 +196,9 @@ export async function createSqliteAdapter(filePath: string): Promise<StorageAdap
     },
 
     async loadEvents(limit: number) {
+      // SAFETY: the SELECT names exactly these seven columns; the events DDL
+      // declares their types and NULL-ability, so `.all()` yields rows of this
+      // shape (match_id/field_id nullable per the table).
       const rows = db
         .prepare('SELECT seq, ts, type, match_id, field_id, actor, payload FROM events ORDER BY seq DESC LIMIT ?')
         .all(limit) as {
@@ -183,6 +210,7 @@ export async function createSqliteAdapter(filePath: string): Promise<StorageAdap
         actor: string;
         payload: string;
       }[];
+
       return rows.map((row) => ({
         seq: row.seq,
         ts: row.ts,
@@ -195,27 +223,37 @@ export async function createSqliteAdapter(filePath: string): Promise<StorageAdap
     },
 
     async pruneEvents(keepNewest: number) {
+      // SAFETY: `SELECT COUNT(*) AS count` always returns exactly one row with
+      // that single aliased integer column.
       const row = db.prepare('SELECT COUNT(*) AS count FROM events').get() as { count: number };
       const excess = row.count - keepNewest;
+
       if (excess <= 0) return 0;
       db.prepare('DELETE FROM events WHERE seq IN (SELECT seq FROM events ORDER BY seq ASC LIMIT ?)').run(excess);
+
       return excess;
     },
 
     stats(): StorageStats {
       let eventCount = 0;
+
       try {
+        // SAFETY: `SELECT COUNT(*) AS count` always returns exactly one row
+        // with that single aliased integer column.
         const row = db.prepare('SELECT COUNT(*) AS count FROM events').get() as { count: number };
         eventCount = row.count;
       } catch {
         eventCount = -1;
       }
+
       let sizeBytes = 0;
+
       try {
         sizeBytes = statSync(filePath).size;
       } catch {
         sizeBytes = 0;
       }
+
       return { kind: 'sqlite', path: filePath, eventCount, sizeBytes, healthy: eventCount >= 0 };
     },
 

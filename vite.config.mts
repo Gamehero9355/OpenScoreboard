@@ -33,6 +33,7 @@ export function buildFingerprint(emittedFilenames: string[]): string {
  */
 function stampServiceWorkerCache(): Plugin {
   let outDir = '';
+
   return {
     name: 'tsb-stamp-service-worker-cache',
     configResolved(config) {
@@ -44,6 +45,7 @@ function stampServiceWorkerCache(): Plugin {
     writeBundle(_options, bundle) {
       const buildId = buildFingerprint(Object.keys(bundle));
       const file = join(outDir, 'sw.js');
+
       try {
         writeFileSync(file, readFileSync(file, 'utf8').replace(/__BUILD_ID__/g, buildId), 'utf8');
       } catch {

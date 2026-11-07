@@ -10,5 +10,6 @@ export function normaliseRemoteAddress(address: string | null): string {
   if (!address) return 'unknown';
   const bare = address.startsWith('::ffff:') ? address.slice(7) : address;
   const zone = bare.indexOf('%');
+
   return zone === -1 ? bare : bare.slice(0, zone);
 }

@@ -46,6 +46,7 @@ export function QrTile({
 }) {
   const [copied, setCopied] = useState(false);
   const { t } = useI18n();
+
   return (
     <div className="stack g2 qr-tile" style={{ alignItems: 'stretch' }}>
       <div className="row g2 between qr-tile__head">
@@ -64,6 +65,7 @@ export function QrTile({
         label={copied ? t('fc.copied') : t('fc.copyLink')}
         onCopied={(ok) => {
           setCopied(ok);
+
           if (ok) onCopy?.(link.url);
           window.setTimeout(() => setCopied(false), 1500);
         }}
@@ -81,6 +83,7 @@ export function JoinCard({
 }) {
   const [copied, setCopied] = useState(false);
   const { t } = useI18n();
+
   return (
     <div className="stack g3">
       <div className="row g2 between">
@@ -109,6 +112,7 @@ export function JoinCard({
 
 export function QrGallery({ links, max }: { links: JoinLink[]; max?: number }) {
   const shown = max ? links.slice(0, max) : links;
+
   return (
     <div className="qr-grid">
       {shown.map((link) => (
@@ -120,6 +124,7 @@ export function QrGallery({ links, max }: { links: JoinLink[]; max?: number }) {
 
 export function PrintLinkRow({ links }: { links: JoinLink[] }) {
   const { t } = useI18n();
+
   return (
     <div className="btn-row">
       {links.map((link) => (

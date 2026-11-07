@@ -8,8 +8,8 @@
  * without a terminal.
  */
 import { useEffect, useId, useState } from 'react';
-import type { Settings, SystemStatus } from '../../shared/types';
-import { MAX_FIELDS } from '../../shared/types';
+import type { JsonValue, Settings, SystemStatus } from '../../shared/types';
+import { isNumber, isRecord, isString, MAX_FIELDS } from '../../shared/types';
 import { live } from '../lib/live';
 import { useLive, useNow } from '../lib/hooks';
 import { forgetAccess, resolveAccess } from '../lib/token';
@@ -43,7 +43,7 @@ type Tab =
   | 'developer';
 
 /** Tab labels are catalogue keys so the rail follows the language. */
-const TABS: { id: Tab; label: string }[] = [
+const TABS: { id: Tab; label: MessageKey }[] = [
   { id: 'general', label: 'settings.general' },
   { id: 'network', label: 'settings.network' },
   { id: 'appearance', label: 'settings.appearance' },
@@ -56,6 +56,20 @@ const TABS: { id: Tab; label: string }[] = [
   { id: 'developer', label: 'settings.developer' },
 ];
 
+/**
+ * The host's JSON answer as a plain record, or an empty one when the body was
+ * not JSON -- the shape every `/api/*` call below reads its fields from.
+ */
+async function jsonBody(response: Response): Promise<Record<string, JsonValue>> {
+  try {
+    const body: JsonValue = await response.json();
+
+    return isRecord(body) ? body : {};
+  } catch {
+    return {};
+  }
+}
+
 export function SettingsPage() {
   const snapshot = useLive();
   const settings = snapshot.state?.settings ?? null;
@@ -63,13 +77,15 @@ export function SettingsPage() {
   const isAdmin = snapshot.role === 'admin';
   const { t } = useI18n();
 
-  const patch = async (changes: Record<string, unknown>, message?: string) => {
+  const patch = async (changes: { [key: string]: JsonValue }, message?: string) => {
     const result = await live.command('settings.update', { patch: changes });
+
     if (result.ok) {
       if (message) live.pushToast('success', message);
     } else {
       live.pushToast('error', result.error ?? t('settings.rejected'));
     }
+
     return result.ok;
   };
 
@@ -102,7 +118,7 @@ export function SettingsPage() {
               style={{ width: '100%', justifyContent: 'flex-start' }}
               onClick={() => setTab(entry.id)}
             >
-              {t(entry.label as MessageKey)}
+              {t(entry.label)}
             </button>
           ))}
           <LanguageRail />
@@ -163,17 +179,22 @@ function LanguageRail() {
   const choose = (locale: Locale) => {
     if (!isAdmin) {
       i18n.setLocale(locale);
+
       return;
     }
+
     // Tapping the language that is already showing, while overridden, is how a
     // host means "make this the hall's language too" -- so it drops the override
     // instead of writing a setting that changes nothing.
     if (i18n.isOverridden && active === locale) {
       i18n.followHost();
+
       return;
     }
+
     void (async () => {
       const result = await live.command('settings.update', { patch: { language: locale } });
+
       if (!result.ok) live.pushToast('error', result.error ?? i18n.t('err.generic'));
     })();
   };
@@ -243,6 +264,7 @@ function DraftText({
   // not.
   const id = useId();
   const hintId = `${id}-hint`;
+
   return (
     <div className="field-row">
       <label className="label" htmlFor={id}>
@@ -280,7 +302,18 @@ function DraftText({
 /* Tabs                                                               */
 /* ================================================================== */
 
-type Patch = (changes: Record<string, unknown>, message?: string) => Promise<boolean>;
+type Patch = (changes: { [key: string]: JsonValue }, message?: string) => Promise<boolean>;
+
+/** The colour presets the appearance tab offers, labels as catalogue keys. */
+type ColorPreset = { label: MessageKey; primary: string; accent: string };
+
+const COLOR_PRESETS: ColorPreset[] = [
+  { label: 'settings.presetBlue', primary: '#2f7bf6', accent: '#f0b429' },
+  { label: 'settings.presetRed', primary: '#d1342f', accent: '#f5f7fa' },
+  { label: 'settings.presetGreen', primary: '#157a4a', accent: '#b7e04a' },
+  { label: 'settings.presetViolet', primary: '#6d4df0', accent: '#31d0d0' },
+  { label: 'settings.presetMono', primary: '#8a93a3', accent: '#e9edf3' },
+];
 
 function GeneralTab({ settings, patch }: { settings: Settings; patch: Patch }) {
   const snapshot = useLive();
@@ -474,20 +507,27 @@ function AppearanceTab({ settings, patch }: { settings: Settings; patch: Patch }
   const readLogo = async (file: File) => {
     if (file.size > 300_000) {
       live.pushToast('error', t('settings.logoTooLarge'));
+
       return;
     }
+
     setLogoBusy(true);
+
     const dataUrl = await new Promise<string>((resolve, reject) => {
       const reader = new FileReader();
       reader.onload = () => resolve(String(reader.result));
       reader.onerror = () => reject(new Error('read failed'));
       reader.readAsDataURL(file);
     }).catch(() => null);
+
     setLogoBusy(false);
+
     if (!dataUrl) {
       live.pushToast('error', t('settings.logoUnreadable'));
+
       return;
     }
+
     void patch({ logoDataUrl: dataUrl }, t('settings.logoUpdated'));
   };
 
@@ -541,13 +581,7 @@ function AppearanceTab({ settings, patch }: { settings: Settings; patch: Patch }
           </div>
         </div>
         <div className="btn-row" style={{ marginTop: 'var(--space-3)' }}>
-          {[
-            { label: 'settings.presetBlue', primary: '#2f7bf6', accent: '#f0b429' },
-            { label: 'settings.presetRed', primary: '#d1342f', accent: '#f5f7fa' },
-            { label: 'settings.presetGreen', primary: '#157a4a', accent: '#b7e04a' },
-            { label: 'settings.presetViolet', primary: '#6d4df0', accent: '#31d0d0' },
-            { label: 'settings.presetMono', primary: '#8a93a3', accent: '#e9edf3' },
-          ].map((preset) => (
+          {COLOR_PRESETS.map((preset) => (
             <Button
               key={preset.label}
               size="sm"
@@ -563,7 +597,7 @@ function AppearanceTab({ settings, patch }: { settings: Settings; patch: Patch }
                   display: 'inline-block',
                 }}
               />
-              {t(preset.label as MessageKey)}
+              {t(preset.label)}
             </Button>
           ))}
         </div>
@@ -590,6 +624,7 @@ function AppearanceTab({ settings, patch }: { settings: Settings; patch: Patch }
                 disabled={logoBusy}
                 onChange={(event) => {
                   const file = event.target.files?.[0];
+
                   if (file) void readLogo(file);
                   event.target.value = '';
                 }}
@@ -625,15 +660,19 @@ function ScoringTab({ settings, patch }: { settings: Settings; patch: Patch }) {
             ).padStart(2, '0')}`}
             onSave={(next) => {
               const match = /^(\d{1,3}):(\d{2})$/.exec(next.trim());
+
               const seconds = match
                 ? Number(match[1]) * 60 + Number(match[2])
                 : /^\d+$/.test(next.trim())
                   ? Number(next.trim()) * 60
                   : null;
+
               if (seconds === null || seconds < 10) {
                 live.pushToast('error', t('settings.durationInvalid'));
+
                 return;
               }
+
               void patch({ defaultMatchDurationSec: seconds }, t('settings.durationSaved'));
             }}
              hint={t('settings.durationHint')}
@@ -645,15 +684,19 @@ function ScoringTab({ settings, patch }: { settings: Settings; patch: Patch }) {
             ).padStart(2, '0')}`}
             onSave={(next) => {
               const match = /^(\d{1,3}):(\d{2})$/.exec(next.trim());
+
               const seconds = match
                 ? Number(match[1]) * 60 + Number(match[2])
                 : /^\d+$/.test(next.trim())
                   ? Number(next.trim()) * 60
                   : null;
+
               if (seconds === null || seconds < 10) {
                 live.pushToast('error', t('settings.breakInvalid'));
+
                 return;
               }
+
               void patch({ breakDurationSec: seconds }, t('settings.breakSaved'));
             }}
              hint={t('settings.breakHint')}
@@ -686,10 +729,13 @@ function ScoringTab({ settings, patch }: { settings: Settings; patch: Patch }) {
                     .split(',')
                     .map((entry) => Number(entry.trim()))
                     .filter((entry) => Number.isInteger(entry) && entry !== 0);
+
                   if (parsed.length === 0) {
                     live.pushToast('error', t('settings.incrementsInvalid'));
+
                     return;
                   }
+
                   void patch({ scoringIncrements: parsed }, t('settings.incrementsSaved'));
                 }}
               >
@@ -785,6 +831,7 @@ function FieldsTab({ settings, patch }: { settings: Settings; patch: Patch }) {
           {settings.fieldNames.map((fieldName, index) => {
             const fieldId = String(index + 1);
             const occupied = Boolean(fields?.[fieldId]?.matchId);
+
             return (
               <div key={fieldId} className="row g2" style={{ alignItems: 'flex-end' }}>
                 <div className="grow">
@@ -852,17 +899,23 @@ function SecurityTab({ settings, patch }: { settings: Settings; patch: Patch }) 
 
   const rotateToken = async (kind: string) => {
     const { token } = resolveAccess();
+
     const response = await fetch('/api/access/rotate', {
       method: 'POST',
       headers: { 'content-type': 'application/json', ...tokenHeader(token) },
       body: JSON.stringify({ kind }),
     });
-    const body = (await response.json().catch(() => ({}))) as { ok?: boolean; token?: string; error?: string };
-    if (!response.ok || !body.ok) {
-      live.pushToast('error', body.error ?? t('settings.rotateFailed'));
+
+    const body = await jsonBody(response);
+    const error = isString(body.error) ? body.error : null;
+
+    if (!response.ok || body.ok !== true) {
+      live.pushToast('error', error ?? t('settings.rotateFailed'));
+
       return;
     }
-    setNewToken(body.token ?? null);
+
+    setNewToken(isString(body.token) ? body.token : null);
     live.pushToast('success', t('settings.rotateDone'));
   };
 
@@ -971,14 +1024,18 @@ function BackupTab() {
   const [status, setStatus] = useState<SystemStatus | null>(null);
   const [busy, setBusy] = useState(false);
   const [restoreFile, setRestoreFile] = useState<File | null>(null);
-  const [confirmRestore, setConfirmRestore] = useState<unknown>(null);
+  const [confirmRestore, setConfirmRestore] = useState<JsonValue | null>(null);
 
   const loadStatus = async () => {
     const { token } = resolveAccess();
+
     try {
       const response = await fetch('/api/system', { headers: tokenHeader(token) });
+
       if (!response.ok) return;
-      setStatus((await response.json()) as SystemStatus);
+      const body: SystemStatus = await response.json();
+
+      setStatus(body);
     } catch {
       /* keep the previous status */
     }
@@ -991,22 +1048,28 @@ function BackupTab() {
   const writeBackup = async () => {
     setBusy(true);
     const { token } = resolveAccess();
+
     const response = await fetch('/api/backup', {
       method: 'POST',
       headers: tokenHeader(token),
     });
-    const body = (await response.json().catch(() => ({}))) as { file?: string; error?: string };
+
+    const body = await jsonBody(response);
     setBusy(false);
-    if (response.ok && body.file) live.pushToast('success', t('settings.backupWritten', { file: body.file }));
-    else live.pushToast('error', body.error ?? t('settings.backupFailed'));
+    const file = isString(body.file) ? body.file : null;
+    const error = isString(body.error) ? body.error : null;
+
+    if (response.ok && file) live.pushToast('success', t('settings.backupWritten', { file }));
+    else live.pushToast('error', error ?? t('settings.backupFailed'));
     void loadStatus();
   };
 
   const prune = async () => {
     const { token } = resolveAccess();
     const response = await fetch('/api/prune', { method: 'POST', headers: tokenHeader(token) });
-    const body = (await response.json().catch(() => ({}))) as { removed?: number };
-    live.pushToast('success', t('settings.pruned', { n: body.removed ?? 0 }));
+    const body = await jsonBody(response);
+
+    live.pushToast('success', t('settings.pruned', { n: isNumber(body.removed) ? body.removed : 0 }));
     void loadStatus();
   };
 
@@ -1020,7 +1083,7 @@ function BackupTab() {
               tone="primary"
               busy={busy}
               onClick={() => {
-                void downloadFromHost('/api/backup', 'tournament-backup.json').catch((error: unknown) =>
+                void downloadFromHost('/api/backup', 'tournament-backup.json').catch((error) =>
                   live.pushToast('error', error instanceof Error ? error.message : t('settings.downloadFailed')),
                 );
               }}
@@ -1068,19 +1131,23 @@ function BackupTab() {
                 style={{ display: 'none' }}
                 onChange={(event) => {
                   const file = event.target.files?.[0];
+
                   if (!file) return;
+
                   // Read whole into a string before anything is checked; the
                   // server accepts at most 12 MB on /api/restore, so a bigger
                   // pick can only be a mis-chosen file or a strangling one.
                   if (file.size > 12 * 1024 * 1024) {
                     live.pushToast('error', t('settings.fileTooLarge', { n: 12 }));
                     event.target.value = '';
+
                     return;
                   }
+
                   setRestoreFile(file);
                   void file.text().then((text) => {
                     try {
-                      setConfirmRestore(JSON.parse(text) as unknown);
+                      setConfirmRestore(JSON.parse(text));
                     } catch {
                       live.pushToast('error', t('settings.restore_failed'));
                     }
@@ -1145,9 +1212,10 @@ function BackupTab() {
               body: JSON.stringify(document),
             })
               .then(async (response) => {
-                const body = (await response.json().catch(() => ({}))) as { ok?: boolean; error?: string };
-                if (response.ok && body.ok) live.pushToast('success', t('settings.restore_ok'));
-                else live.pushToast('error', body.error ?? t('settings.restoreError'));
+                const body = await jsonBody(response);
+
+                if (response.ok && body.ok === true) live.pushToast('success', t('settings.restore_ok'));
+                else live.pushToast('error', isString(body.error) ? body.error : t('settings.restoreError'));
               })
               .catch(() => live.pushToast('error', t('settings.restoreError')));
           }}
@@ -1180,7 +1248,7 @@ function TransferTab() {
           <div className="btn-row">
             <Button
               onClick={() =>
-                void downloadFromHost('/api/export/results.csv', 'results.csv').catch((error: unknown) =>
+                void downloadFromHost('/api/export/results.csv', 'results.csv').catch((error) =>
                   live.pushToast('error', error instanceof Error ? error.message : t('settings.exportFailed')),
                 )
               }
@@ -1189,7 +1257,7 @@ function TransferTab() {
             </Button>
             <Button
               onClick={() =>
-                void downloadFromHost('/api/export/matches.csv', 'match-history.csv').catch((error: unknown) =>
+                void downloadFromHost('/api/export/matches.csv', 'match-history.csv').catch((error) =>
                   live.pushToast('error', error instanceof Error ? error.message : t('settings.exportFailed')),
                 )
               }
@@ -1198,7 +1266,7 @@ function TransferTab() {
             </Button>
             <Button
               onClick={() =>
-                void downloadFromHost('/api/export/participants.csv', 'participants.csv').catch((error: unknown) =>
+                void downloadFromHost('/api/export/participants.csv', 'participants.csv').catch((error) =>
                   live.pushToast('error', error instanceof Error ? error.message : t('settings.exportFailed')),
                 )
               }
@@ -1207,7 +1275,7 @@ function TransferTab() {
             </Button>
             <Button
               onClick={() =>
-                void downloadFromHost('/api/export/events.csv', 'event-history.csv').catch((error: unknown) =>
+                void downloadFromHost('/api/export/events.csv', 'event-history.csv').catch((error) =>
                   live.pushToast('error', error instanceof Error ? error.message : t('settings.exportFailed')),
                 )
               }
@@ -1216,7 +1284,7 @@ function TransferTab() {
             </Button>
             <Button
               onClick={() =>
-                void downloadFromHost('/api/export/tournament.json', 'tournament-export.json').catch((error: unknown) =>
+                void downloadFromHost('/api/export/tournament.json', 'tournament-export.json').catch((error) =>
                   live.pushToast('error', error instanceof Error ? error.message : t('settings.exportFailed')),
                 )
               }
@@ -1301,6 +1369,7 @@ function TransferTab() {
                 style={{ display: 'none' }}
                 onChange={(event) => {
                   const file = event.target.files?.[0];
+
                   if (file) void file.text().then(setImportText);
                   event.target.value = '';
                 }}
@@ -1317,13 +1386,17 @@ function TransferTab() {
                   .filter(Boolean)
                   .map((line) => {
                     const [name, team] = line.split(/[;,]/).map((cell) => cell.trim());
+
                     return { name, team: team || null, seed: null, checkedIn: true };
                   })
                   .filter((entry) => Boolean(entry.name));
+
                 if (participants.length === 0) {
                   live.pushToast('error', t('settings.noNames'));
+
                   return;
                 }
+
                 void live.command('participant.import', { participants, mode }).then((result) => {
                   if (result.ok) {
                     live.pushToast('success', t('participant.imported', { n: participants.length }));
@@ -1346,6 +1419,7 @@ function TransferTab() {
 
 function ShortcutsTab() {
   const { t } = useI18n();
+
   const rows: [string, MessageKey][] = [
     ['Space', 'settings.scSpace'],
     ['1', 'settings.scAddFirst'],
@@ -1359,6 +1433,7 @@ function ShortcutsTab() {
     ['0', 'settings.scZoomReset'],
     ['Ctrl + wheel', 'settings.scZoomWheel'],
   ];
+
   return (
     <Panel title={t('dialog.shortcuts')}>
       <div className="stack g4">
@@ -1399,19 +1474,26 @@ function DeveloperTab() {
     setBusy(true);
     const { token } = resolveAccess();
     const headers = tokenHeader(token);
+
     try {
       const [logResponse, statusResponse] = await Promise.all([
         fetch('/api/logs?limit=200', { headers }),
         fetch('/api/system', { headers }),
       ]);
+
       if (logResponse.ok) {
-        const body = (await logResponse.json()) as { lines?: HostLogLine[] };
+        const body: { lines?: HostLogLine[] } = await logResponse.json();
         setLogs(body.lines ?? []);
       }
-      if (statusResponse.ok) setStatus((await statusResponse.json()) as SystemStatus);
+
+      if (statusResponse.ok) {
+        const status: SystemStatus = await statusResponse.json();
+        setStatus(status);
+      }
     } catch {
       /* offline */
     }
+
     setBusy(false);
   };
 

@@ -14,6 +14,7 @@
 import {
   orderedSavedTournaments,
   type DrawMode,
+  type JsonValue,
   type RadballAgeCategory,
   type RadballFinalMode,
   type RadballSetupMode,
@@ -118,6 +119,19 @@ export function draftToSetup(draft: SetupDraftFields): SavedTournamentSetup {
 }
 
 /**
+ * A saved setup as it travels on the wire, field for field the shelf's shape.
+ * `SavedTournamentSetup` is an interface, and an interface carries no implicit
+ * index signature, so the command payload needs this copy to hand the host a
+ * `JsonValue` -- which is exactly what `setup.save` reads.
+ */
+export function setupForWire(setup: SavedTournamentSetup): JsonValue {
+  return {
+    ...setup,
+    manualMatches: setup.manualMatches.map((match) => ({ ...match })),
+  };
+}
+
+/**
  * The four wizard fields that are text in the draft and numbers on the shelf.
  * Returned as a patch rather than a whole draft so loading a setup replaces
  * every field it owns without touching the host's step position or the draft's
@@ -146,6 +160,7 @@ export function setupToDraft(
   base: SetupDraftFields,
 ): SetupDraftFields {
   const patch = setupToDraftPatch(setup);
+
   return {
     ...base,
     ...patch,
@@ -190,6 +205,7 @@ export function savedSetupLabel(entry: SavedTournamentEntry): string {
 /** Count the non-blank roster lines a setup carries. */
 export function savedSetupRosterCount(setup: SavedTournamentSetup): number {
   const bulk = setup.format === 'radball' ? setup.radballBulk : setup.fieldBulk;
+
   return bulk.reduce((sum, text) => sum + (text.trim() ? text.split(/\r?\n/).length : 0), 0);
 }
 
@@ -200,9 +216,13 @@ export function savedSetupFieldCount(setup: SavedTournamentSetup): number {
 /** "Single elimination", "Radball 2er", ... in the host's own vocabulary. */
 export function savedSetupFormatLabel(setup: SavedTournamentSetup, t?: Translate): string {
   const say = t ?? tr;
+
   if (setup.format === 'radball') return say('format.radball');
+
   if (setup.format === 'double-elimination') return say('format.double-elimination');
+
   if (setup.format === 'manual-schedule') return say('format.manual-schedule');
+
   return say('format.single-elimination');
 }
 
@@ -231,6 +251,7 @@ export function savedSetupSummary(setup: SavedTournamentSetup, t?: Translate): S
     setup.format === 'radball'
       ? tr('setup.countTeams', { n: savedSetupRosterCount(setup) })
       : tr('setup.countParticipants', { n: savedSetupRosterCount(setup) });
+
   return {
     format: savedSetupFormatLabel(setup, t),
     fields: savedSetupFieldCount(setup),
@@ -257,37 +278,51 @@ export function savedSetupFacts(
  */
 function savedSetupRule(setup: SavedTournamentSetup, t?: Translate): string | null {
   const say = t ?? tr;
+
   if (setup.format === 'radball') {
     if (setup.bdrPreset) return say('saved.bdrPreset');
+
     if (setup.setupMode === 'ten-team') return say('saved.worldCup10');
+
     if (setup.setupMode === 'advanced') {
       const parts = [
         say(setup.groupCount === 1 ? 'saved.groupOne' : 'saved.groupMany', {
           n: setup.groupCount,
         }),
       ];
+
       if (setup.doubleLeg) parts.push(say('saved.homeAway'));
+
       if (setup.finalMode !== 'none') {
         parts.push(say(setup.finalMode === 'ranking-matches' ? 'saved.rankingMatches' : 'saved.finalRoundRobin'));
       }
+
       if (setup.minRestMinutes > 0) parts.push(say('saved.minRest', { n: setup.minRestMinutes }));
+
       return `${setup.ageCategory} · ${parts.join(' · ')}`;
     }
+
     return `${setup.ageCategory} · ${say('saved.oneGroup')}`;
   }
+
   if (setup.drawMode === 'manual') return say('saved.placedByHand');
+
   // A manual schedule has no draw at all: the host wrote the fixtures down, so
   // the number of them is the one fact that separates two otherwise equal
   // setups. Everything else about it -- the roster, the fields, the clock -- is
   // already on the card.
   if (setup.format === 'manual-schedule') {
     const count = setup.manualMatches.filter((entry) => entry.a && entry.b).length;
+
     return say(count === 1 ? 'saved.manualOne' : 'saved.manualMany', { n: count });
   }
+
   if (!setup.seeded) return say('saved.randomDraw');
+
   if (setup.thirdPlace && setup.format === 'single-elimination') {
     return say('saved.seededBronze');
   }
+
   return say('saved.seededDraw');
 }
 
@@ -295,9 +330,13 @@ function savedSetupRule(setup: SavedTournamentSetup, t?: Translate): string | nu
 function relativeDate(ts: number, now: number): string {
   if (!Number.isFinite(ts) || ts <= 0) return tr('saved.unknownDate');
   const days = Math.floor((now - ts) / 86_400_000);
+
   if (days <= 0) return tr('saved.today');
+
   if (days === 1) return tr('saved.yesterday');
+
   if (days < 30) return tr('saved.daysAgo', { n: days });
   const date = new Date(ts);
+
   return tr('saved.date', { date: date.toLocaleDateString() });
 }

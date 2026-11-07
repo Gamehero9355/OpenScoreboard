@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
-import { RADBALL_AGE_CATEGORIES, type RadballAgeCategory, type TeamLibraryEntry } from '../../shared/types';
+import { isOneOf, isString, RADBALL_AGE_CATEGORIES, type RadballAgeCategory, type TeamLibraryEntry } from '../../shared/types';
 import { useLive, useLocalStorage } from '../lib/hooks';
 import { asTranslate, useI18n } from '../lib/useI18n';
 import { tr } from '../lib/i18n';
@@ -55,7 +55,12 @@ function draftFrom(entry: TeamLibraryEntry): TeamDraft {
 }
 
 function isAgeGroupTab(value: unknown): value is AgeGroupTab {
-  return typeof value === 'string' && (AGE_GROUP_TABS as string[]).includes(value);
+  return isString(value) && isOneOf(AGE_GROUP_TABS, value);
+}
+
+/** The age category a `<select>` chose; null for a value the options never offer. */
+function ageCategoryOf(value: string): RadballAgeCategory | null {
+  return isOneOf(RADBALL_AGE_CATEGORIES, value) ? value : null;
 }
 
 /** Mirror the server rules so the host sees the problem before pressing Add. */
@@ -64,16 +69,22 @@ function validateDraft(draft: TeamDraft): Partial<Record<keyof TeamDraft, string
   const name = draft.name.trim();
   const player1 = draft.player1.trim();
   const player2 = draft.player2.trim();
+
   if (!name) errors.name = tr('teams.err.name');
   else if (name.length > 60) errors.name = tr('teams.err.maxChars');
+
   if (draft.club.trim().length > 60) errors.club = tr('teams.err.maxChars');
+
   // The players are optional: a squad can be filed before its duo is known.
   // Only what was typed has to be usable, and two names have to be two people.
   if (player1.length > 60) errors.player1 = tr('teams.err.maxChars');
+
   if (player2.length > 60) errors.player2 = tr('teams.err.maxChars');
+
   if (player1 && player2 && player1.toLowerCase() === player2.toLowerCase()) {
     errors.player2 = tr('teams.err.differFromPlayer1');
   }
+
   return errors;
 }
 
@@ -118,7 +129,13 @@ export function TeamsPage() {
     setDraft((current) => ({ ...current, ...patch }));
     setDraftErrors((current) => {
       const next = { ...current };
-      for (const key of Object.keys(patch)) delete next[key as keyof TeamDraft];
+
+      for (const key of Object.keys(patch)) {
+        // SAFETY: `patch` is a Partial<TeamDraft>, so Object.keys can only name
+        // TeamDraft fields here.
+        delete next[key as keyof TeamDraft];
+      }
+
       return next;
     });
   };
@@ -126,9 +143,11 @@ export function TeamsPage() {
   const addTeam = async () => {
     const errors = validateDraft(draft);
     setDraftErrors(errors);
+
     if (Object.keys(errors).length > 0) return;
     setBusy(true);
     setError(null);
+
     const result = await live.command('team.add', {
       name: draft.name.trim(),
       club: draft.club.trim() || null,
@@ -136,13 +155,18 @@ export function TeamsPage() {
       ageCategory: draft.ageCategory,
       logo: draft.logo.trim() || null,
     });
+
     setBusy(false);
+
     if (!result.ok) {
       setError(result.error ?? t('err.generic'));
+
       return;
     }
+
     // Say it happened. A silent success is indistinguishable from a dead button.
     live.pushToast('success', t('team.filedUnder', { name: draft.name.trim(), age: draft.ageCategory }));
+
     // Land the host on the group they just filed the team under.
     if (tab === 'all') setTab(draft.ageCategory);
     setDraft({ ...EMPTY_DRAFT, ageCategory: draft.ageCategory });
@@ -151,6 +175,7 @@ export function TeamsPage() {
   const saveEdit = async (entry: TeamLibraryEntry, next: TeamDraft): Promise<string | null> => {
     setBusy(true);
     setError(null);
+
     const result = await live.command('team.update', {
       id: entry.id,
       team: {
@@ -161,10 +186,13 @@ export function TeamsPage() {
         logo: next.logo.trim() || null,
       },
     });
+
     setBusy(false);
+
     if (!result.ok) return result.error ?? t('err.generic');
     setEditing(null);
     live.pushToast('success', t('team.saved', { name: next.name.trim() }));
+
     return null;
   };
 
@@ -182,6 +210,7 @@ export function TeamsPage() {
         logo: entry.logo ?? null,
       },
     });
+
     if (result.ok) live.pushToast('success', t('team.movedTo', { name: entry.name, age }));
     else live.pushToast('error', result.error ?? t('err.generic'));
   };
@@ -191,6 +220,7 @@ export function TeamsPage() {
     setBusy(true);
     const result = await live.command('team.remove', { id: removing.id });
     setBusy(false);
+
     if (result.ok) live.pushToast('success', t('team.removed', { name: removing.name }));
     else live.pushToast('error', result.error ?? t('err.generic'));
     setRemoving(null);
@@ -203,6 +233,7 @@ export function TeamsPage() {
   const runImport = async (mode: 'append' | 'replace') => {
     setBusy(true);
     setError(null);
+
     const result = await live.command('team.import', {
       mode,
       teams: parsedBulk.map((team) => ({
@@ -212,12 +243,16 @@ export function TeamsPage() {
         ageCategory: team.ageCategory,
       })),
     });
+
     setBusy(false);
     setConfirmReplace(false);
+
     if (!result.ok) {
       setError(result.error ?? t('err.generic'));
+
       return;
     }
+
     setBulk('');
     live.pushToast('success', t('team.imported', { n: parsedBulk.length }));
   };
@@ -278,7 +313,7 @@ export function TeamsPage() {
           </span>
           {AGE_GROUP_TABS.map((entry, index) => {
             const selected = entry === tab;
-            const age = entry as RadballAgeCategory;
+
             return (
               <button
                 key={entry}
@@ -293,7 +328,7 @@ export function TeamsPage() {
                 onClick={() => selectTab(entry)}
               >
                 <span className="grow nowrap">
-                  {entry === 'all' ? t('team.all') : ageGroupLabel(age, asTranslate(t))}
+                  {entry === 'all' ? t('team.all') : ageGroupLabel(entry, asTranslate(t))}
                 </span>
                 <span className="tnum age-tab__count">{counts[entry]}</span>
               </button>
@@ -310,7 +345,7 @@ export function TeamsPage() {
         ) : null}
 
         <Panel
-          title={tab === 'all' ? t('team.all') : ageGroupLabel(tab as RadballAgeCategory, asTranslate(t))}
+          title={tab === 'all' ? t('team.all') : ageGroupLabel(tab, asTranslate(t))}
           actions={
             <>
               <Button size="sm" tone="ghost" onClick={downloadTemplate}>
@@ -341,7 +376,9 @@ export function TeamsPage() {
               {allTeams.length === 0
                 ? t('teams.emptyNone')
                 : t('teams.emptyGroup', {
-                    age: ageGroupLabel(tab as RadballAgeCategory, asTranslate(t)),
+                    // Reached only on a filtered tab: with tab === 'all' an empty
+                    // tab is an empty library, so the first branch answers.
+                    age: ageGroupLabel(defaultAge, asTranslate(t)),
                   })}
             </Empty>
           ) : (
@@ -388,7 +425,11 @@ export function TeamsPage() {
                               id={`age-${entry.id}`}
                               className="select select--sm"
                               value={entry.ageCategory}
-                              onChange={(event) => void moveTeam(entry, event.target.value as RadballAgeCategory)}
+                              onChange={(event) => {
+                                const age = ageCategoryOf(event.target.value);
+
+                                if (age) void moveTeam(entry, age);
+                              }}
                             >
                               {RADBALL_AGE_CATEGORIES.map((age) => (
                                 <option key={age} value={age}>
@@ -453,6 +494,7 @@ export function TeamsPage() {
               tabIndex={-1}
               onChange={(event) => {
                 const file = event.target.files?.[0];
+
                 if (file) void readFile(file);
                 event.target.value = '';
               }}
@@ -582,6 +624,7 @@ function TeamForm({
   onSubmit: () => void | Promise<void>;
 }) {
   const { t } = useI18n();
+
   return (
     <form
       className="team-form"
@@ -630,7 +673,11 @@ function TeamForm({
       <SelectField
         label={t('team.ageGroup')}
         value={draft.ageCategory}
-        onChange={(event) => onChange({ ageCategory: event.target.value as RadballAgeCategory })}
+        onChange={(event) => {
+          const age = ageCategoryOf(event.target.value);
+
+          if (age) onChange({ ageCategory: age });
+        }}
       >
         {RADBALL_AGE_CATEGORIES.map((age) => (
           <option key={age} value={age}>
@@ -786,8 +833,10 @@ function EditTeamDialog({
         onSubmit={async () => {
           if (!valid) {
             setError(Object.values(errors)[0] ?? tr('teams.checkDetails'));
+
             return;
           }
+
           await submit();
         }}
       />

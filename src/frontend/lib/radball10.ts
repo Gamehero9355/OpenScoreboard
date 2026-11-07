@@ -90,14 +90,19 @@ export interface GroupSlot {
  */
 export function groupSlots(state: TournamentState, t?: Translate): GroupSlot[] {
   const competition = state.radball;
+
   if (!competition) return [];
+
   return competition.groupOrder.slice(0, 2).map((groupId, index) => {
     const group = competition.groups[groupId];
     const letter: GroupLetter = index === 1 ? 'B' : 'A';
+
     const fixtures = Object.values(state.matches).filter(
       (match) => match.radball?.groupId === groupId && match.radball?.matchType === 'GROUP_MATCH',
     );
+
     const fieldId = group?.fieldId ?? null;
+
     return {
       groupId,
       letter,
@@ -144,7 +149,9 @@ export type FinalPhaseSpec = Radball10StructureEntry;
  */
 export function slotFeedKey(ref: SlotRef): string | null {
   if (ref.source === 'GROUP_A') return `A${ref.rank}`;
+
   if (ref.source === 'GROUP_B') return `B${ref.rank}`;
+
   return null;
 }
 
@@ -152,10 +159,13 @@ export function slotRefLabel(state: TournamentState, ref: SlotRef, t?: Translate
   if (ref.source === 'GROUP_A' || ref.source === 'GROUP_B') {
     const letter: GroupLetter = ref.source === 'GROUP_B' ? 'B' : 'A';
     const groupId = (state.radball?.groupOrder ?? [])[ref.source === 'GROUP_B' ? 1 : 0];
+
     return `${state.radball?.groups[groupId ?? '']?.name ?? groupLetterName(letter, t)} #${ref.rank}`;
   }
+
   const say = t ?? tr;
   const noun = say(ref.place === 'winner' ? 'score.winner' : 'score.loser');
+
   return `${noun} · ${say('round.semiFinal')} ${ref.number}`;
 }
 
@@ -166,17 +176,21 @@ export function slotSourceLabel(state: TournamentState, source: SlotSource, t?: 
       const group = state.radball?.groups[source.groupId];
       const index = (state.radball?.groupOrder ?? []).indexOf(source.groupId);
       const letter: GroupLetter = index === 1 ? 'B' : 'A';
+
       return `${group?.name ?? groupLetterName(letter, t)} #${source.rank}`;
     }
+
     case 'winner-of':
     case 'loser-of': {
       const feeder = state.matches[source.matchId];
       const say = t ?? tr;
       const noun = say(source.kind === 'winner-of' ? 'score.winner' : 'score.loser');
+
       return feeder
         ? `${noun} · ${feeder.roundName}`
         : (t ?? tr)('radball10.undecidedMatch', { noun });
     }
+
     case 'participant':
       return nameOf(state, source.participantId);
     default:
@@ -249,15 +263,19 @@ const FIXTURE_LABEL_KEY: Record<FixtureState, 'radball.fixturePlayed' | 'match.r
  */
 function fixtureLabel(status: FixtureState, match: Match, t?: Translate): string {
   if (status === 'live' && isLiveMatchState(match.state)) return t ? t('match.running') : 'Live';
+
   return t ? t(FIXTURE_LABEL_KEY[status]) : FIXTURE_LABEL[status];
 }
 
 function fixtureStatus(state: TournamentState, match: Match): FixtureState {
   if (match.state === 'FINISHED') return 'played';
+
   // A fixture that owns a ring, or is mid-match, is the one happening now.
   if (isOnField(state, match) || isLiveMatchState(match.state)) return 'live';
+
   // Both squads are known and nothing else is in the way: up next.
   if (match.state === 'READY') return 'next';
+
   return 'waiting';
 }
 
@@ -272,8 +290,10 @@ export function groupFixtures(state: TournamentState, groupId: string, t?: Trans
   const fixtures = Object.values(state.matches)
     .filter((match) => match.radball?.groupId === groupId && match.radball?.matchType === 'GROUP_MATCH')
     .sort((a, b) => a.round - b.round || a.position - b.position);
+
   return fixtures.map((match) => {
     const status = fixtureStatus(state, match);
+
     return {
       id: match.id,
       round: match.round + 1,
@@ -311,8 +331,10 @@ export interface GroupFixtureDigest {
 
 export function groupFixtureDigest(state: TournamentState, groupId: string): GroupFixtureDigest {
   const fixtures = groupFixtures(state, groupId);
+
   const short = (fixture: GroupFixture) =>
     `${fixture.nameA} ${fixture.scoreA}:${fixture.scoreB} ${fixture.nameB}`;
+
   return {
     played: fixtures.filter((f) => f.status === 'played').map(short),
     // Prefer the match actually being scored over one merely assigned. Tested
@@ -387,8 +409,11 @@ export interface FinalPhaseRow {
 /** The row's leading label: a place pair where it hands out places, else its round. */
 function shortLabelFor(entry: FinalPhaseSpec): string {
   if (entry.places) return `${entry.places[0]}/${entry.places[1]}`;
+
   if (entry.key === 'SEMIFINAL_1') return 'SF 1';
+
   if (entry.key === 'SEMIFINAL_2') return 'SF 2';
+
   return entry.roundName;
 }
 
@@ -406,8 +431,10 @@ function sideLabel(state: TournamentState, ref: SlotRef, t?: Translate): string 
     const groupId = groupIdOfRef(state, ref.source);
     const frozen = groupId ? state.radball?.ten?.groupFrozen[groupId] === true : false;
     const teamId = frozen ? state.radball?.ten?.rankings[groupId ?? '']?.[ref.rank - 1] : undefined;
+
     if (teamId) return nameOf(state, teamId);
   }
+
   return slotRefLabel(state, ref, t);
 }
 
@@ -429,14 +456,16 @@ export function finalPhaseRows(
 ): FinalPhaseRow[] {
   const semis = [state.matches[finalMatchId(state, 'SEMIFINAL_1')], state.matches[finalMatchId(state, 'SEMIFINAL_2')]];
   const settled = (match: Match | undefined) => match?.state === 'FINISHED';
-  const openSemis = semis.filter((match) => match && !settled(match)).map((match) => match!.roundName);
+  const openSemis = semis.flatMap((match) => (match && !settled(match) ? [match.roundName] : []));
 
   return structure.map((entry) => {
     const match = state.matches[finalMatchId(state, entry.key)] ?? null;
+
     const blockedBy =
       entry.dependsOn === 'semifinals-complete' && openSemis.length > 0
         ? openSemis.join(t?.('match.joinAnd') ?? ' and ')
         : null;
+
     return {
       key: entry.key,
       match,
@@ -470,12 +499,19 @@ export function finalPhaseRows(
  * than to a column inside each group's card -- which is also why the cards no
  * longer carry their own played-count badges.
  */
-export function preliminaryProgress(
-  groups: GroupSlot[],
-): { played: number; total: number; complete: boolean; label: string } {
+/** One sentence plus the counts behind it, for the preliminary-round header. */
+export type PreliminaryProgress = {
+  played: number;
+  total: number;
+  complete: boolean;
+  label: string;
+};
+
+export function preliminaryProgress(groups: GroupSlot[]): PreliminaryProgress {
   const played = groups.reduce((sum, group) => sum + group.played, 0);
   const total = groups.reduce((sum, group) => sum + group.total, 0);
   const complete = total > 0 && played >= total;
+
   return {
     played,
     total,
@@ -507,6 +543,7 @@ export interface FinalRankingRow {
 
 export function finalRankingRows(state: TournamentState): FinalRankingRow[] {
   const entries = state.radball?.ten?.ranking ?? [];
+
   return entries.map((entry) => ({
     place: entry.place,
     ordinal: ordinal(entry.place),
@@ -552,6 +589,7 @@ export const STAGE_ORDER: Radball10Stage[] = [
  */
 export function stageLabel(stage: Radball10Stage, t?: Translate): string {
   const say = t ?? tr;
+
   switch (stage) {
     case 'PLACEMENT_MATCHES':
       return say('radball10.stagePlacement');
@@ -610,6 +648,7 @@ export interface StageStep {
 export function stageTrail(state: TournamentState, t?: Translate): StageStep[] {
   const current = state.radball?.ten?.stage ?? 'SETUP';
   const index = STAGE_ORDER.indexOf(current);
+
   return STAGE_ORDER.map((stage, position) => ({
     stage,
     label: stageLabel(stage, t),
@@ -645,15 +684,19 @@ export function formatDocumentation(
 ): FormatDocLine[] {
   const pair = (key: RadballFinalKey): string => {
     const entry = structure.find((candidate) => candidate.key === key);
+
     if (!entry) return '';
+
     return `${slotRefLabel(state, entry.slots[0], t)} vs ${slotRefLabel(state, entry.slots[1], t)}`;
   };
+
   // Counts read off the competition, so a twelve-team tournament describes
   // itself correctly instead of claiming to be the ten-team one.
   const competition = state.radball;
   const groupSize = groupSizeOfState(state);
   const total = groupSize * 2;
   const perGroup = (groupSize * (groupSize - 1)) / 2;
+
   const fieldNames = (competition?.groupOrder ?? [])
     .map((groupId) => state.fields[competition?.groups[groupId]?.fieldId ?? '']?.name)
     .filter(Boolean);
@@ -677,10 +720,13 @@ export function formatDocumentation(
           : (t ?? tr)('radball10.docFieldsPinned')),
     },
   ];
+
   // Placement matches and the semifinals, in the structure's own order.
   for (const key of radballFinalKeys(groupSize)) {
     const entry = structure.find((candidate) => candidate.key === key);
+
     if (!entry) continue;
+
     if (key === 'THIRD_PLACE' || key === 'FINAL') continue;
     lines.push({
       label: entry.roundName,
@@ -693,6 +739,7 @@ export function formatDocumentation(
         : (t ?? tr)('radball10.docToSemifinal', { pair: pair(key) }),
     });
   }
+
   lines.push({
     label: (t ?? tr)('radball10.stageThirdPlace'),
     text: `${(t ?? tr)('score.loser')} ${(t ?? tr)('round.semiFinal')} 1 vs ${(t ?? tr)('score.loser')} ${(t ?? tr)('round.semiFinal')} 2`,
@@ -710,6 +757,7 @@ export function formatDocumentation(
       places: total,
     }),
   });
+
   return lines;
 }
 

@@ -60,15 +60,20 @@ export function RadballPage() {
   const fixtures = useMemo(() => (state ? fixturesForDisplay(state) : []), [state]);
   const callId = useMemo(() => (state ? nextFixtureToCall(state, fixtures) : null), [state, fixtures]);
   const progress = useMemo(() => (state ? competitionProgress(state) : { finished: 0, total: 0 }), [state]);
+
   // Phase name per match, so a fixture row says which part of the competition
   // it belongs to even though the lists are flat.
   const phaseNames = useMemo(() => {
     const map = new Map<string, string>();
+
     if (!competition) return map;
+
     for (const id of competition.phaseOrder) {
       const phase = competition.phases[id];
+
       if (phase) map.set(phase.id, phase.name);
     }
+
     return map;
   }, [competition]);
 
@@ -82,6 +87,7 @@ export function RadballPage() {
       </div>
     );
   }
+
   if (!competition) {
     return (
       <div className="empty stack g3" style={{ margin: 'auto' }}>
@@ -107,6 +113,7 @@ export function RadballPage() {
     setBusy(true);
     const result = await live.command('radball.qualify', {});
     setBusy(false);
+
     if (result.ok) live.pushToast('success', tr('radball.finalCreated'));
     else live.pushToast('warn', result.error ?? t('err.generic'));
   };
@@ -239,6 +246,7 @@ function FixtureListPanel({
 }) {
   const { t } = useI18n();
   const onNow = fixtures.filter((match) => fixtureRole(state, match, callId) === 'live').length;
+
   return (
     <Panel
       title={t('radball.matchesCount', { n: fixtures.length })}
@@ -258,12 +266,14 @@ function FixtureListPanel({
         <div className="compact-list rb-schedule">
           {fixtures.map((match) => {
             const role = fixtureRole(state, match, callId);
+
             // Only a decision match has anything to expand into: the 4-meter
             // board is the only control on this page that a one-line row cannot
             // carry. A group match stays a row whatever its role.
             if (match.radball?.kind === 'decision' && role !== 'done') {
               return <DecisionCard key={match.id} state={state} match={match} isAdmin={isAdmin} />;
             }
+
             return (
               <ScheduleRow
                 key={match.id}
@@ -302,6 +312,7 @@ function ScheduleRow({
   const meta = match.radball;
   const { locale, t } = useI18n();
   const level = match.state === 'FINISHED' && match.scoreA === match.scoreB;
+
   return (
     <div
       className={cx(
@@ -391,6 +402,7 @@ function DecisionCard({ state, match, isAdmin }: { state: TournamentState; match
     setBusy(true);
     const result = await live.command('radball.shootoutRecord', { matchId: match.id, side, shooter, hit });
     setBusy(false);
+
     if (!result.ok) live.pushToast('warn', result.error ?? t('err.generic'));
   };
 
@@ -398,6 +410,7 @@ function DecisionCard({ state, match, isAdmin }: { state: TournamentState; match
     setBusy(true);
     const result = await live.command('radball.shootoutReset', { matchId: match.id });
     setBusy(false);
+
     if (!result.ok) live.pushToast('warn', result.error ?? t('err.generic'));
   };
 
@@ -405,6 +418,7 @@ function DecisionCard({ state, match, isAdmin }: { state: TournamentState; match
     setBusy(true);
     const result = await live.command('match.finish', { matchId: match.id, force: true });
     setBusy(false);
+
     if (!result.ok) live.pushToast('warn', result.error ?? t('err.generic'));
   };
 

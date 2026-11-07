@@ -68,19 +68,24 @@ export function HostPage() {
   useEffect(() => {
     if (!isAdmin) return;
     let cancelled = false;
+
     const load = async () => {
       try {
         const { token } = resolveAccess();
         const response = await fetch('/api/system', { headers: tokenHeader(token) });
+
         if (!response.ok) return;
-        const body = (await response.json()) as SystemStatus;
+        const body: SystemStatus = await response.json();
+
         if (!cancelled) setSystem(body);
       } catch {
         /* the status line falls back to WebSocket data */
       }
     };
+
     void load();
     const id = window.setInterval(load, 10000);
+
     return () => {
       cancelled = true;
       window.clearInterval(id);
@@ -120,6 +125,7 @@ export function HostPage() {
   // tournament when fields are added or removed.
   const ids = fieldIds(state);
   const activeField = storedTab && ids.includes(storedTab) ? storedTab : (ids[0] ?? '1');
+
   const selectField = (fieldId: FieldId) => {
     setStoredTab(fieldId);
     // A field tab owns its control surface: dialogs scoped to another field
@@ -127,12 +133,17 @@ export function HostPage() {
     // lingers over the newly opened field. Global dialogs (QR, swap) stay.
     setDialog((current) => {
       if (!current) return current;
+
       if (current.kind === 'qr' || current.kind === 'swap') return current;
+
       if (current.kind === 'assign' || current.kind === 'unassign') {
         return current.fieldId === fieldId ? current : null;
       }
+
       const matchField = current.match?.fieldId ?? null;
+
       if (!matchField) return current;
+
       return matchField === fieldId ? current : null;
     });
   };
@@ -145,7 +156,8 @@ export function HostPage() {
     // Has to run in the click's own task; the browser rejects the request when
     // it comes later. A refusal is not fatal: the overlay is fixed to the
     // viewport anyway, so the tree still fills the window.
-    const root = document.documentElement as HTMLElement & { requestFullscreen?: () => Promise<void> };
+    const root = document.documentElement;
+
     if (root.requestFullscreen) void root.requestFullscreen().catch(() => undefined);
   };
 
@@ -153,6 +165,7 @@ export function HostPage() {
   // during a live event, so they never open a dialog.
   const assign = async (matchId: string, fieldId: FieldId) => {
     const result = await live.command('match.assign', { matchId, fieldId });
+
     if (!result.ok) live.pushToast('warn', result.error ?? t('err.generic'));
   };
 
@@ -315,6 +328,7 @@ export function HostPage() {
                 disabled={!isAdmin}
                 onClick={() => {
                   const ids = fieldIds(state);
+
                   if (ids.length === 2) void live.commandLoud('match.swapFields');
                   else setDialog({ kind: 'swap' });
                 }}
@@ -329,6 +343,7 @@ export function HostPage() {
               {fieldIds(state).map((fieldId) => {
                 const field = state.fields[fieldId];
                 const match = field.matchId ? state.matches[field.matchId] : null;
+
                 return (
                   <button
                     type="button"
@@ -531,13 +546,16 @@ function TreeFullscreen({
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') onClose();
     };
+
     // The browser leaves fullscreen on its own (F11, Esc, the window manager);
     // the overlay has to go with it.
     const onFullscreenChange = () => {
       if (!document.fullscreenElement) onClose();
     };
+
     window.addEventListener('keydown', onKey);
     document.addEventListener('fullscreenchange', onFullscreenChange);
+
     return () => {
       window.removeEventListener('keydown', onKey);
       document.removeEventListener('fullscreenchange', onFullscreenChange);
@@ -588,12 +606,14 @@ function SchedulePanel({
   onAdd: () => void;
 }) {
   const { t } = useI18n();
+
   // The host's own queue order, not the tree's: this list is meant to be read
   // top to bottom as "what is coming next".
   const matches = useMemo(
     () => state.matchOrder.map((id) => state.matches[id]).filter((match): match is Match => Boolean(match)),
     [state],
   );
+
   const played = matches.filter((match) => match.state === 'FINISHED').length;
 
   return (
@@ -614,6 +634,7 @@ function SchedulePanel({
         <div className="compact-list scroll" style={{ maxHeight: '28vh' }}>
           {matches.map((match) => {
             const field = match.fieldId ? state.fields[match.fieldId] : null;
+
             return (
               <button
                 type="button"
@@ -756,6 +777,7 @@ function NextMatchPanel({
   const { t } = useI18n();
   const fieldLabel = fieldDisplayName(state.fields[fieldId]?.name, fieldId, asTranslate(t));
   const queue = [...fieldQueue(state, fieldId), ...sharedQueue(state)];
+
   const next = queue.find(
     (match) => match.state === 'READY' && !match.fieldId,
   );
@@ -813,6 +835,7 @@ function QueueRow({
   // unsure which field is actually running it.
   const placed = isOnField(state, match);
   const shared = homeFieldOf(state, match) === null && !placed;
+
   return (
     <div className={cx('queue__item', match.state === 'READY' && 'queue__item--ready', placed && 'queue__item--current')}>
       <span className="queue__index">{index + 1}</span>
@@ -821,8 +844,8 @@ function QueueRow({
         <div className="queue__label">
           {match.roundName}
           {match.isThirdPlace ? ` · ${t('round.thirdPlace')}` : ''}
-          {placed
-            ? t('host.onField', { field: state.fields[match.fieldId as FieldId].name })
+          {placed && match.fieldId !== null
+            ? t('host.onField', { field: state.fields[match.fieldId].name })
             : shared
               ? ` · ${t('field.shared')}`
               : ''}
@@ -864,11 +887,14 @@ function FieldTabs({
   onSelect: (fieldId: FieldId) => void;
 }) {
   const { t } = useI18n();
+
   if (ids.length <= 1) return null;
+
   const move = (direction: 1 | -1) => {
     const index = Math.max(0, ids.indexOf(active));
     onSelect(ids[(index + direction + ids.length) % ids.length]);
   };
+
   return (
     <div
       className="field-tabs"
@@ -888,6 +914,7 @@ function FieldTabs({
         const field = state.fields[fieldId];
         const match = field?.matchId ? state.matches[field.matchId] ?? null : null;
         const selected = fieldId === active;
+
         return (
           <button
             key={fieldId}
@@ -939,11 +966,14 @@ function SwapFieldsDialog({ state, onClose }: { state: TournamentState; onClose:
   const submit = async () => {
     if (a === b) {
       setError(t('host.pickTwoFields'));
+
       return;
     }
+
     setBusy(true);
     const result = await live.command('match.swapFields', { fieldA: a, fieldB: b });
     setBusy(false);
+
     if (result.ok) onClose();
     else setError(result.error ?? t('err.generic'));
   };

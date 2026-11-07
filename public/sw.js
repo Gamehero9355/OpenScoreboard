@@ -16,6 +16,7 @@
  */
 
 const CACHE = 'tsb-shell-__BUILD_ID__';
+
 const SHELL = ['/', '/favicon.svg', '/manifest.webmanifest'];
 
 self.addEventListener('install', (event) => {
@@ -45,10 +46,13 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   const request = event.request;
+
   if (request.method !== 'GET') return;
 
   const url = new URL(request.url);
+
   if (url.origin !== self.location.origin) return;
+
   // Never serve live data or the service worker itself from the cache.
   if (url.pathname.startsWith('/api/') || url.pathname === '/sw.js') return;
 
@@ -58,6 +62,7 @@ self.addEventListener('fetch', (event) => {
         caches.match('/').then((cached) => cached || new Response('Offline', { status: 503 })),
       ),
     );
+
     return;
   }
 
@@ -71,9 +76,11 @@ self.addEventListener('fetch', (event) => {
             const copy = response.clone();
             caches.open(CACHE).then((cache) => cache.put(request, copy)).catch(() => undefined);
           }
+
           return response;
         })
         .catch(() => cached || new Response('', { status: 504 }));
+
       return cached || network;
     }),
   );

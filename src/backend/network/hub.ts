@@ -14,7 +14,8 @@
 import type { IncomingMessage, Server } from 'node:http';
 import { WebSocket, WebSocketServer } from 'ws';
 import { PROTOCOL_VERSION, parseClientMessage } from '../../shared/protocol';
-import type { Delta, NetworkInfo, PublicState, ServerMessage } from '../../shared/types';
+import type { Delta, JsonValue, NetworkInfo, PublicState, ServerMessage } from '../../shared/types';
+import { isRecord, isString } from '../../shared/types';
 import { isLoopback, type AccessControl, type SessionScope } from '../auth/access';
 import { allowedHostsFor } from '../net/interfaces';
 import { normaliseRemoteAddress } from '../util/remote';
@@ -24,6 +25,19 @@ import { actorLabel, dispatchCommand, type DispatchDeps, type DispatchOutcome } 
 import { claimField } from '../tournament/matchops';
 
 export const MAX_CLIENTS = 200;
+
+/** The ack the hub answers one command with. */
+type AckMessage = Extract<ServerMessage, { t: 'ack' }>;
+
+/** The toast frame the hub pushes alongside a delta or on its own. */
+type NotifyMessage = Extract<ServerMessage, { t: 'notify' }>;
+
+/** Live wire counts: total sockets and how many sit on each topic. */
+export type ClientStats = {
+  total: number;
+  byTopic: Record<string, number>;
+};
+
 /**
  * Sockets one non-loopback address may hold. A hall's devices each have their
  * own WLAN address; sixteen covers host, two operators, two displays, the
@@ -31,16 +45,26 @@ export const MAX_CLIENTS = 200;
  * 200 global slots. Loopback is exempt (see the upgrade check).
  */
 export const MAX_CLIENTS_PER_IP = 16;
+
 const MAX_MESSAGE_BYTES = 256 * 1024;
+
 /** Undrained bytes a client socket may hold before it is treated as wedged. */
 const MAX_BUFFERED_BYTES = 1024 * 1024;
+
 const HELLO_TIMEOUT_MS = 15_000;
+
 const HEARTBEAT_MS = 30_000;
+
 const TIMER_ANCHOR_MS = 15_000;
+
 const NETWORK_POLL_MS = 5_000;
+
 const RATE_CAPACITY = 120;
+
 const RATE_REFILL_PER_SEC = 30;
+
 const DEDUPE_WINDOW = 256;
+
 /** Operator PIN throttling.
  *
  * The PIN is checked during `hello`, which is the one message type that arrives
@@ -51,8 +75,11 @@ const DEDUPE_WINDOW = 256;
  * allowance either.
  */
 export const PIN_MAX_FAILURES = 5;
+
 export const PIN_LOCK_BASE_MS = 30_000;
+
 export const PIN_LOCK_MAX_MS = 15 * 60_000;
+
 /** Keep the failure table from growing without bound on a busy network. */
 const PIN_TRACKED_CLIENTS = 512;
 
@@ -63,6 +90,7 @@ const PIN_TRACKED_CLIENTS = 512;
  */
 export function pinLockoutMs(lockouts: number): number {
   const step = Math.min(Math.max(0, lockouts - 1), 6);
+
   return Math.min(PIN_LOCK_MAX_MS, PIN_LOCK_BASE_MS * 2 ** step);
 }
 
@@ -119,9 +147,11 @@ export class WsHub {
   /** Live sockets from one non-loopback address (the per-IP upgrade cap). */
   private countRemote(remote: string): number {
     let count = 0;
+
     for (const client of this.clients.values()) {
       if (client.remote === remote && !isLoopback(client.remote)) count += 1;
     }
+
     return count;
   }
 
@@ -131,16 +161,21 @@ export class WsHub {
 
     server.on('upgrade', (request: IncomingMessage, socket, head) => {
       let pathname = '/';
+
       try {
         pathname = new URL(request.url ?? '/', 'http://localhost').pathname;
       } catch {
         socket.destroy();
+
         return;
       }
+
       if (pathname !== path) {
         socket.destroy();
+
         return;
       }
+
       // A browser always announces the page that opened the socket. An origin
       // that does not name a host this server answers on is a cross-site
       // websocket hijack -- or a DNS-rebound page, which would otherwise be
@@ -150,23 +185,30 @@ export class WsHub {
       if (crossSiteUpgrade(request, this.options.network)) {
         socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
         socket.destroy();
+
         return;
       }
+
       if (this.clients.size >= MAX_CLIENTS) {
         socket.write('HTTP/1.1 503 Service Unavailable\r\n\r\n');
         socket.destroy();
+
         return;
       }
+
       // One device can hold every slot with idle sockets: a single hello keeps
       // a connection alive for good (the protocol auto-pongs), so the global
       // cap alone does not bound one misbehaving client. Per-IP instead, with
       // the host PC exempt -- loopback tooling and tests open sockets freely.
       const remote = normaliseRemoteAddress(request.socket.remoteAddress ?? '');
+
       if (!isLoopback(remote) && this.countRemote(remote) >= MAX_CLIENTS_PER_IP) {
         socket.write('HTTP/1.1 429 Too Many Requests\r\n\r\n');
         socket.destroy();
+
         return;
       }
+
       wss.handleUpgrade(request, socket, head, (ws) => {
         this.onConnection(ws, request);
       });
@@ -184,7 +226,9 @@ export class WsHub {
           client.socket.terminate();
           continue;
         }
+
         client.alive = false;
+
         try {
           client.socket.ping();
         } catch {
@@ -194,8 +238,9 @@ export class WsHub {
     }, HEARTBEAT_MS);
     this.timerAnchorTimer = setInterval(() => this.broadcastTimerAnchors(), TIMER_ANCHOR_MS);
     this.networkTimer = setInterval(() => this.checkNetwork(), NETWORK_POLL_MS);
+
     for (const timer of [this.heartbeatTimer, this.timerAnchorTimer, this.networkTimer]) {
-      if (timer && typeof timer.unref === 'function') timer.unref();
+      if (timer) timer.unref();
     }
   }
 
@@ -203,6 +248,7 @@ export class WsHub {
     for (const timer of [this.heartbeatTimer, this.timerAnchorTimer, this.networkTimer]) {
       if (timer) clearInterval(timer);
     }
+
     this.heartbeatTimer = null;
     this.timerAnchorTimer = null;
     this.networkTimer = null;
@@ -215,6 +261,7 @@ export class WsHub {
   private onConnection(ws: WebSocket, request: IncomingMessage): void {
     const id = `c${this.nextId++}`;
     const remote = request.socket.remoteAddress ?? null;
+
     const scope: SessionScope = isLoopback(remote)
       ? this.options.access.adminFromLoopback()
       : this.options.access.spectator();
@@ -237,22 +284,24 @@ export class WsHub {
       remote: normaliseRemoteAddress(remote),
       pendingRequestId: null,
     };
+
     this.clients.set(id, session);
 
     session.helloDeadline = setTimeout(() => {
       if (!session.greetingSent) ws.close(4400, 'hello timeout');
     }, HELLO_TIMEOUT_MS);
-    if (typeof session.helloDeadline.unref === 'function') session.helloDeadline.unref();
+
+    session.helloDeadline.unref();
 
     ws.on('pong', () => {
       session.alive = true;
     });
-    ws.on('message', (data: unknown) => {
+    ws.on('message', (data) => {
       session.alive = true;
       // `onMessage` is async and not serialised per socket, so a rejection here
       // would otherwise become an unhandled rejection and the client would sit
       // there until its own timeout expired. Always answer with an ack.
-      void this.onMessage(session, String(data)).catch((error: unknown) => {
+      void this.onMessage(session, String(data)).catch((error) => {
         const requestId = session.pendingRequestId;
         session.pendingRequestId = null;
         this.options.log?.(
@@ -279,8 +328,10 @@ export class WsHub {
     if (session.helloDeadline) clearTimeout(session.helloDeadline);
     this.clients.delete(session.id);
     const release = session.scope.role === 'operator' ? session.scope.fieldId : null;
+
     if (release) {
       const current = this.options.store.state.fields[release];
+
       if (current && current.controlledBy === session.actor) {
         try {
           // The field has to be looked up again inside the operation: `apply`
@@ -289,6 +340,7 @@ export class WsHub {
           this.options.store.apply(
             (state, _c, m) => {
               const field = state.fields[release];
+
               if (!field || field.controlledBy !== session.actor) return;
               field.controlledBy = null;
               field.controlledSince = null;
@@ -306,16 +358,19 @@ export class WsHub {
         }
       }
     }
+
     this.options.log?.(`client ${session.id} disconnected (${this.clients.size} left)`);
   }
 
   private greet(session: ClientSession): void {
     if (session.greetingSent) return;
     session.greetingSent = true;
+
     if (session.helloDeadline) {
       clearTimeout(session.helloDeadline);
       session.helloDeadline = null;
     }
+
     this.send(session, {
       t: 'hello',
       protocol: PROTOCOL_VERSION,
@@ -334,6 +389,7 @@ export class WsHub {
       // to keep the claim path total rather than trusting that invariant from
       // another method.
       const field = this.options.store.state.fields[fieldId];
+
       if (!field) {
         /* `hello` downgrades this case; nothing left to claim. */
       } else if (field.controlledBy && field.controlledBy !== session.actor) {
@@ -357,6 +413,7 @@ export class WsHub {
 
   private send(session: ClientSession, message: ServerMessage): void {
     if (session.socket.readyState !== WebSocket.OPEN) return;
+
     // A client whose TCP window has stalled answers pings at the OS level, so
     // the heartbeat reaper never sees it die -- but its send buffer keeps
     // growing. 1 MB of small deltas is already far past what a phone drains
@@ -364,8 +421,10 @@ export class WsHub {
     // and the client's own reconnect + resync does the repair.
     if (session.socket.bufferedAmount > MAX_BUFFERED_BYTES) {
       session.socket.terminate();
+
       return;
     }
+
     try {
       session.socket.send(JSON.stringify(message));
       this.messages += 1;
@@ -387,6 +446,7 @@ export class WsHub {
 
   private async onMessage(session: ClientSession, raw: string): Promise<void> {
     const parsed = parseClientMessage(raw, MAX_MESSAGE_BYTES);
+
     if (!parsed.ok) {
       // The validator drops everything it could not fully accept, so the id is
       // recovered from the raw frame. Without it a client whose frame was
@@ -394,16 +454,20 @@ export class WsHub {
       // what was wrong.
       const requestId = requestIdOf(raw);
       this.send(session, { t: 'notify', level: 'error', message: parsed.error });
+
       if (requestId) {
         this.send(session, { t: 'ack', requestId, ok: false, code: 'BAD_REQUEST', error: parsed.error });
       }
+
       return;
     }
+
     const message = parsed.value;
 
     if (message.t === 'hello') {
       if (message.token) {
         const scope = this.options.access.resolveToken(message.token);
+
         if (scope) {
           session.scope = scope;
         } else {
@@ -424,6 +488,7 @@ export class WsHub {
       // cannot simply be walked through on the venue WLAN.
       if (session.scope.role === 'operator' && this.options.access.requiresPin()) {
         const lockMs = this.pinLockedFor(session.remote);
+
         if (lockMs > 0) {
           this.send(session, {
             t: 'notify',
@@ -439,6 +504,7 @@ export class WsHub {
               `wrong operator PIN from ${session.remote} (${remaining} attempt${remaining === 1 ? '' : 's'} before lockout)`,
             );
           }
+
           this.send(session, {
             t: 'notify',
             level: 'warn',
@@ -452,6 +518,7 @@ export class WsHub {
           this.clearPinFailures(session.remote);
         }
       }
+
       // A token can outlive the field it names. `access.json` deliberately lives
       // outside tournament data, and its per-field tokens are never pruned, so a
       // printed `/field/5#t=…` QR code from an eight-field event keeps resolving
@@ -476,24 +543,29 @@ export class WsHub {
       if (message.readOnly && session.scope.role !== 'spectator') {
         session.scope = this.options.access.spectator();
       }
+
       session.actor = actorLabel(session.scope, message.clientLabel ?? null);
       session.topic =
         message.topic ?? (session.scope.role === 'operator' ? `field:${session.scope.fieldId}` : 'display');
       session.label = message.clientLabel ?? null;
       this.greet(session);
+
       return;
     }
 
     if (message.t === 'ping') {
       this.send(session, { t: 'pong', serverTime: Date.now() });
+
       return;
     }
 
     if (message.t === 'resync') {
       this.sendState(session);
+
       if (message.requestId) {
         this.send(session, { t: 'ack', requestId: message.requestId, ok: true });
       }
+
       return;
     }
 
@@ -506,23 +578,27 @@ export class WsHub {
           code: 'BAD_REQUEST',
           error: 'Session not ready yet, retry in a moment.',
         });
+
         return;
       }
+
       // The de-duplication lookup comes first: a retried `requestId` is a
       // double tap on a slow phone, and it must get its cached answer without
       // also being charged a rate token -- a burst of score taps on a flaky
       // connection would otherwise push the retry over the limit.
       const cached = session.seen.get(message.requestId);
+
       if (cached) {
-        this.send(session, {
-          t: 'ack',
-          requestId: message.requestId,
-          ok: cached.ok,
-          ...(cached.error ? { error: cached.error } : {}),
-          ...(cached.code ? { code: cached.code } : {}),
-        });
+        const ack: AckMessage = { t: 'ack', requestId: message.requestId, ok: cached.ok };
+
+        if (cached.error) ack.error = cached.error;
+
+        if (cached.code) ack.code = cached.code;
+        this.send(session, ack);
+
         return;
       }
+
       if (!this.consumeToken(session)) {
         this.send(session, {
           t: 'ack',
@@ -531,12 +607,15 @@ export class WsHub {
           code: 'TOO_MANY_REQUESTS',
           error: 'Too many actions in a row. Slow down for a second.',
         });
+
         return;
       }
+
       // Only armed for the dispatch itself, so the failure handler above always has
       // the id of the command that was genuinely in flight.
       session.pendingRequestId = message.requestId;
       let outcome: DispatchOutcome;
+
       try {
         outcome = await dispatchCommand(
           this.options.deps,
@@ -547,15 +626,17 @@ export class WsHub {
       } finally {
         session.pendingRequestId = null;
       }
+
       this.remember(session, message.requestId, outcome);
-      this.send(session, {
-        t: 'ack',
-        requestId: message.requestId,
-        ok: outcome.ok,
-        ...(outcome.error ? { error: outcome.error } : {}),
-        ...(outcome.code ? { code: outcome.code } : {}),
-        ...(outcome.detail ? { detail: outcome.detail } : {}),
-      });
+      const ack: AckMessage = { t: 'ack', requestId: message.requestId, ok: outcome.ok };
+
+      if (outcome.error) ack.error = outcome.error;
+
+      if (outcome.code) ack.code = outcome.code;
+
+      if (outcome.detail) ack.detail = outcome.detail;
+      this.send(session, ack);
+
       if (outcome.ok && outcome.message) {
         this.send(session, { t: 'notify', level: 'info', message: outcome.message });
       }
@@ -567,16 +648,21 @@ export class WsHub {
     const elapsed = (now - session.lastRefill) / 1000;
     session.lastRefill = now;
     session.tokens = Math.min(RATE_CAPACITY, session.tokens + elapsed * RATE_REFILL_PER_SEC);
+
     if (session.tokens < 1) return false;
     session.tokens -= 1;
+
     return true;
   }
 
   /** How long `remote` is still locked out, in milliseconds (0 when free). */
   private pinLockedFor(remote: string): number {
     const entry = this.pinFailures.get(remote);
+
     if (!entry) return 0;
+
     if (entry.lockedUntil <= Date.now()) return 0;
+
     return entry.lockedUntil - Date.now();
   }
 
@@ -585,6 +671,7 @@ export class WsHub {
     this.prunePinFailures();
     const entry = this.pinFailures.get(remote) ?? { failures: 0, lockedUntil: 0, lockouts: 0 };
     entry.failures += 1;
+
     if (entry.failures >= PIN_MAX_FAILURES) {
       // Back off exponentially per lockout, so repeated guessing gets slower.
       // `lockouts` is what makes the exponent move: `failures` is reset below,
@@ -594,7 +681,9 @@ export class WsHub {
       entry.lockedUntil = Date.now() + pinLockoutMs(entry.lockouts);
       entry.failures = 0;
     }
+
     this.pinFailures.set(remote, entry);
+
     return Math.max(0, PIN_MAX_FAILURES - entry.failures);
   }
 
@@ -605,11 +694,14 @@ export class WsHub {
   /** Drop entries whose lockout has expired, then bound the table's size. */
   private prunePinFailures(): void {
     const now = Date.now();
+
     for (const [remote, entry] of this.pinFailures) {
       if (entry.lockedUntil <= now && entry.failures === 0) this.pinFailures.delete(remote);
     }
+
     while (this.pinFailures.size > PIN_TRACKED_CLIENTS) {
       const oldest = this.pinFailures.keys().next();
+
       if (oldest.done) break;
       this.pinFailures.delete(oldest.value);
     }
@@ -618,8 +710,10 @@ export class WsHub {
   private remember(session: ClientSession, requestId: string, outcome: DispatchOutcome): void {
     session.seen.set(requestId, outcome);
     session.seenOrder.push(requestId);
+
     while (session.seenOrder.length > DEDUPE_WINDOW) {
       const oldest = session.seenOrder.shift();
+
       if (oldest) session.seen.delete(oldest);
     }
   }
@@ -631,20 +725,25 @@ export class WsHub {
   broadcastDelta(delta: Delta, mut: Mutation): void {
     if (this.clients.size === 0) return;
     const payload = JSON.stringify({ t: 'delta', delta } satisfies ServerMessage);
-    const notify = mut.notify
-      ? JSON.stringify({
-          t: 'notify',
-          level: mut.notify.level,
-          message: mut.notify.message,
-          ...(mut.notify.text ? { text: mut.notify.text } : {}),
-        } satisfies ServerMessage)
-      : null;
+
+    let notify: string | null = null;
+
+    if (mut.notify) {
+      const frame: NotifyMessage = { t: 'notify', level: mut.notify.level, message: mut.notify.message };
+
+      if (mut.notify.text) frame.text = mut.notify.text;
+      notify = JSON.stringify(frame);
+    }
+
     for (const client of this.clients.values()) {
       if (!client.greetingSent) continue;
+
       if (client.socket.readyState !== WebSocket.OPEN) continue;
+
       try {
         client.socket.send(payload);
         this.messages += 1;
+
         if (notify && client.scope.role !== 'spectator') {
           client.socket.send(notify);
           this.messages += 1;
@@ -663,9 +762,12 @@ export class WsHub {
   broadcastNotify(level: 'info' | 'warn' | 'error', message: string): void {
     if (this.clients.size === 0) return;
     const payload = JSON.stringify({ t: 'notify', level, message } satisfies ServerMessage);
+
     for (const client of this.clients.values()) {
       if (!client.greetingSent || client.scope.role !== 'admin') continue;
+
       if (client.socket.readyState !== WebSocket.OPEN) continue;
+
       try {
         client.socket.send(payload);
         this.messages += 1;
@@ -679,8 +781,10 @@ export class WsHub {
     if (this.clients.size === 0) return;
     const store = this.options.store;
     const running = Object.values(store.state.matches).filter((match) => match.timer.running);
+
     if (running.length === 0) return;
     const serverTime = Date.now();
+
     for (const match of running) {
       const payload = JSON.stringify({
         t: 'timer',
@@ -688,8 +792,10 @@ export class WsHub {
         timer: match.timer,
         serverTime,
       } satisfies ServerMessage);
+
       for (const client of this.clients.values()) {
         if (!client.greetingSent || client.socket.readyState !== WebSocket.OPEN) continue;
+
         try {
           client.socket.send(payload);
         } catch {
@@ -702,15 +808,19 @@ export class WsHub {
   private checkNetwork(): void {
     const network = this.options.network();
     const key = `${network.primaryIp}|${network.status}|${network.port}`;
+
     if (key === this.lastNetworkKey) return;
     const first = this.lastNetworkKey === '';
     this.lastNetworkKey = key;
+
     if (first) return;
     this.options.log?.(`network change detected: ${network.url ?? 'no LAN address'} (${network.status})`);
     const delta: Delta = { seq: this.options.store.state.seq, updatedAt: Date.now(), network };
     const payload = JSON.stringify({ t: 'delta', delta } satisfies ServerMessage);
+
     for (const client of this.clients.values()) {
       if (!client.greetingSent || client.socket.readyState !== WebSocket.OPEN) continue;
+
       try {
         client.socket.send(payload);
       } catch {
@@ -728,6 +838,7 @@ export class WsHub {
         code: 'TOKEN_INVALID',
         message: 'This tournament was replaced. Reconnect with the new field QR code to control the next event.',
       });
+
       try {
         client.socket.close(4401, 'tournament replaced');
       } catch {
@@ -743,11 +854,13 @@ export class WsHub {
     }
   }
 
-  clientStats(): { total: number; byTopic: Record<string, number> } {
+  clientStats(): ClientStats {
     const byTopic: Record<string, number> = {};
+
     for (const client of this.clients.values()) {
       byTopic[client.topic] = (byTopic[client.topic] ?? 0) + 1;
     }
+
     return { total: this.clients.size, byTopic };
   }
 
@@ -767,15 +880,18 @@ export class WsHub {
   async shutdown(): Promise<void> {
     this.stopTimers();
     const closing: Promise<void>[] = [];
+
     for (const client of this.clients.values()) {
       closing.push(
         new Promise<void>((resolve) => {
           const cap = setTimeout(resolve, 250);
-          if (typeof cap.unref === 'function') cap.unref();
+
+          cap.unref();
           client.socket.once('close', () => {
             clearTimeout(cap);
             resolve();
           });
+
           try {
             client.socket.close(1001, 'server shutting down');
           } catch {
@@ -785,6 +901,7 @@ export class WsHub {
         }),
       );
     }
+
     this.clients.clear();
     this.pinFailures.clear();
     this.wss?.close();
@@ -801,31 +918,39 @@ export class WsHub {
  */
 function crossSiteUpgrade(request: IncomingMessage, network: () => NetworkInfo): boolean {
   const origin = request.headers.origin;
-  if (typeof origin !== 'string' || origin === '') return false;
+
+  if (origin === undefined || origin === '') return false;
   const hostHeader = request.headers.host;
-  if (typeof hostHeader !== 'string' || hostHeader === '') return true;
+
+  if (hostHeader === undefined || hostHeader === '') return true;
   const info = network();
   let url: URL;
+
   try {
     url = new URL(origin);
   } catch {
     return true;
   }
+
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return true;
   // An absent port in an Origin means the scheme's default, which is not us
   // unless the server really is listening there.
   const originPort = url.port === '' ? (url.protocol === 'https:' ? 443 : 80) : Number(url.port);
+
   if (originPort !== info.port) return true;
+
   return !allowedHostsFor(info).has(url.hostname.toLowerCase());
 }
 
 /** Best-effort recovery of the request id from a frame that failed validation. */
 function requestIdOf(raw: string): string | null {
   try {
-    const parsed: unknown = JSON.parse(raw);
-    if (!parsed || typeof parsed !== 'object') return null;
-    const id = (parsed as { requestId?: unknown }).requestId;
-    return typeof id === 'string' && id.length > 0 && id.length <= 64 ? id : null;
+    const parsed: JsonValue = JSON.parse(raw);
+
+    if (!isRecord(parsed)) return null;
+    const id = parsed.requestId;
+
+    return isString(id) && id.length > 0 && id.length <= 64 ? id : null;
   } catch {
     return null;
   }

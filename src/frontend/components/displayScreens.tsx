@@ -45,6 +45,7 @@ export function DisplayScreenView({
   fieldIds?: FieldId[];
 }) {
   const resolved = message !== undefined ? message : (state.settings.displayMessage ?? null);
+
   switch (screen) {
     case 'pause':
       return <PauseScreen state={state} message={resolved} fieldIds={fieldIds} />;
@@ -125,6 +126,7 @@ function PlayingGamePanel({ state, game }: { state: TournamentState; game: Playi
   const { t } = useI18n();
   const say = asTranslate(t);
   const match = game.match;
+
   return (
     <section className="dsp__game">
       <header className="dsp__game-head">
@@ -154,7 +156,9 @@ function PlayingGamePanel({ state, game }: { state: TournamentState; game: Playi
  */
 function GameSide({ state, side }: { state: TournamentState; side: SideStanding | null }) {
   const { t } = useI18n();
+
   if (!side || !side.teamId) return <span className="dsp__game-side" />;
+
   return (
     <div className="dsp__game-side">
       <TeamCrest logo={logoOf(state, side.teamId)} size="xl" />
@@ -175,6 +179,7 @@ function GameSide({ state, side }: { state: TournamentState; side: SideStanding 
 function LogoScreen({ state, message }: { state: TournamentState; message?: string | null }) {
   const { t } = useI18n();
   const text = (message ?? state.settings.displayMessage ?? '').trim();
+
   return (
     <div className="dsp dsp--logo">
       {/* The host's uploaded crest, or the app's own mark. Never a remote
@@ -197,8 +202,11 @@ function LogoScreen({ state, message }: { state: TournamentState; message?: stri
 function ClockScreen({ state }: { state: TournamentState }) {
   const now = useNow(1000);
   const style = state.settings.clockStyle ?? 'classic';
+
   if (style === 'digital') return <DigitalClock state={state} now={now} />;
+
   if (style === 'analog') return <AnalogClock state={state} now={now} />;
+
   return <HallClock state={state} now={now} />;
 }
 
@@ -240,7 +248,9 @@ function ClockDuel({ state, match }: { state: TournamentState; match: Match }) {
 function RunningMatchList({ state }: { state: TournamentState }) {
   const { t } = useI18n();
   const running = runningMatches(state);
+
   if (running.length === 0) return null;
+
   return (
     <ul className="dsp__clocks">
       {running.map((match) => (
@@ -258,11 +268,13 @@ function RunningMatchList({ state }: { state: TournamentState }) {
 /** The original clock screen: wall time, date, and the match clocks under it. */
 function HallClock({ state, now }: { state: TournamentState; now: number }) {
   const { locale } = useI18n();
+
   const date = new Intl.DateTimeFormat(intlTag(locale, 'date'), {
     weekday: 'long',
     day: 'numeric',
     month: 'long',
   }).format(now);
+
   return (
     <div className="dsp dsp--clock">
       <time className="dsp__clock tnum" dateTime={new Date(now).toISOString()}>
@@ -282,14 +294,17 @@ function HallClock({ state, now }: { state: TournamentState; now: number }) {
  */
 function DigitalClock({ state, now }: { state: TournamentState; now: number }) {
   const { locale, t } = useI18n();
+
   const date = new Intl.DateTimeFormat(intlTag(locale, 'date'), {
     weekday: 'long',
     day: 'numeric',
     month: 'long',
   }).format(now);
+
   const time = new Date(now);
   const pad = (n: number) => String(n).padStart(2, '0');
   const value = `${pad(time.getHours())}:${pad(time.getMinutes())}:${pad(time.getSeconds())}`;
+
   return (
     <div className="dsp dsp--digital">
       <DigitalReadout
@@ -315,22 +330,27 @@ function DigitalClock({ state, now }: { state: TournamentState; now: number }) {
  */
 function AnalogClock({ state, now }: { state: TournamentState; now: number }) {
   const { locale } = useI18n();
+
   const date = new Intl.DateTimeFormat(intlTag(locale, 'date'), {
     weekday: 'long',
     day: 'numeric',
     month: 'long',
   }).format(now);
+
   const time = new Date(now);
   const second = time.getSeconds();
   const minute = time.getMinutes() + second / 60;
   const hour = (time.getHours() % 12) + minute / 60;
+
   // A point on the face from its centre: angles run clockwise from twelve,
   // the way a clock is read. A negative radius lands on the far side, which is
   // how a hand's tail is drawn without a second geometry helper.
   const point = (angleDeg: number, radius: number) => {
     const rad = (angleDeg * Math.PI) / 180;
+
     return { x: 100 + Math.sin(rad) * radius, y: 100 - Math.cos(rad) * radius };
   };
+
   const hourEnd = point(hour * 30, 41);
   const hourTail = point(hour * 30, -9);
   const minuteEnd = point(minute * 6, 67);
@@ -338,6 +358,7 @@ function AnalogClock({ state, now }: { state: TournamentState; now: number }) {
   const secondEnd = point(second * 6, 76);
   const secondTail = point(second * 6, -18);
   const running = runningMatches(state);
+
   return (
     <div className="dsp dsp--analog">
       <div className="dsp__analog-row">
@@ -356,6 +377,7 @@ function AnalogClock({ state, now }: { state: TournamentState; now: number }) {
             {Array.from({ length: 60 }, (_, i) => {
               const start = point(i * 6, i % 5 === 0 ? 78.5 : 84);
               const end = point(i * 6, 89);
+
               return (
                 <line
                   key={i}
@@ -370,6 +392,7 @@ function AnalogClock({ state, now }: { state: TournamentState; now: number }) {
             {/* The hours, as numbers: twelve sits at the top, then one to eleven. */}
             {Array.from({ length: 12 }, (_, i) => {
               const pos = point(i * 30, 65);
+
               return (
                 <text key={i} x={pos.x} y={pos.y} className="dsp__analog-numeral">
                   {i === 0 ? '12' : i}
@@ -422,6 +445,7 @@ function AnalogSideMatch({
   side: 'left' | 'right';
 }) {
   const { t } = useI18n();
+
   return (
     <div className={`dsp__analog-side dsp__analog-side--${side}`}>
       <span className="dsp__analog-side-field">
@@ -434,6 +458,7 @@ function AnalogSideMatch({
 
 function StandingsScreen({ state }: { state: TournamentState }) {
   const { t } = useI18n();
+
   // A Radball competition is ranked group by group and the server already
   // publishes those tables, so the display prints them as they are.
   if (state.radball) {
@@ -446,12 +471,14 @@ function StandingsScreen({ state }: { state: TournamentState }) {
       </div>
     );
   }
+
   return <GenericStandings state={state} />;
 }
 
 /** The ranked table for a knockout, derived from the live bracket. */
 function GenericStandings({ state }: { state: TournamentState }) {
   const { t } = useI18n();
+
   const rows = useMemo(
     () =>
       computeResults(state)
@@ -459,6 +486,7 @@ function GenericStandings({ state }: { state: TournamentState }) {
         .sort((a, b) => (a.place ?? 999) - (b.place ?? 999)),
     [state],
   );
+
   return (
     <div className="dsp dsp--standings">
       <h2 className="dsp__title">{t('nav.standings')}</h2>
@@ -474,6 +502,7 @@ function GenericStandings({ state }: { state: TournamentState }) {
 /** The table itself, so the pause screen can print the same one under its notice. */
 function GenericStandingsTable({ state, rows }: { state: TournamentState; rows: TournamentResults['rows'] }) {
   const { t } = useI18n();
+
   return (
     <table className="table dsp-table">
       <thead>
@@ -529,10 +558,12 @@ function ResultsScreen({ state }: { state: TournamentState }) {
   const say = asTranslate(t);
   const progress = useMemo(() => competitionProgress(state), [state]);
   const fixtures = useMemo(() => gamesForResults(state), [state]);
+
   const numbers = useMemo(
     () => new Map(fixtureList(state).map((match, index) => [match.id, index + 1])),
     [state],
   );
+
   return (
     <div className="dsp dsp--results">
       <div className="dsp__results-head">
@@ -565,6 +596,7 @@ function ResultsScreen({ state }: { state: TournamentState }) {
                 match.scoreB > 0 ||
                 match.state === 'FINISHED' ||
                 match.state === 'RUNNING';
+
               return (
                 <tr key={match.id}>
                   <td className="num faint tnum">{numbers.get(match.id) ?? index + 1}</td>
@@ -603,6 +635,7 @@ function ResultsScreen({ state }: { state: TournamentState }) {
 /** Every fixture to list, in playing order, dropping nothing but cancelled ones. */
 function fixtureList(state: TournamentState): Match[] {
   if (state.radball) return competitionFixtures(state);
+
   return state.matchOrder
     .map((id) => state.matches[id])
     .filter((match): match is Match => Boolean(match) && match.state !== 'CANCELLED');
@@ -633,6 +666,7 @@ function RotationScreen({ state }: { state: TournamentState }) {
       () => setPhase((current) => (current === 'standings' ? 'results' : 'standings')),
       ROTATION_PERIOD_MS,
     );
+
     return () => window.clearInterval(id);
   }, []);
 

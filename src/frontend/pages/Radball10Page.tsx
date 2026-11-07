@@ -62,10 +62,12 @@ export function Radball10Page() {
     () => (state ? competitionProgress(state) : { finished: 0, total: 0 }),
     [state],
   );
+
   const fixtures = useMemo(() => (state ? fixturesForDisplay(state) : []), [state]);
   const callId = useMemo(() => (state ? nextFixtureToCall(state, fixtures) : null), [state, fixtures]);
   const trail = useMemo(() => (state ? stageTrail(state, asTranslate(t)) : []), [state, t]);
   const issues = useMemo(() => (state ? validationIssues(state) : []), [state]);
+
   const docs = useMemo(
     () => (state ? formatDocumentation(state, structure, asTranslate(t)) : []),
     [state, structure, t],
@@ -81,6 +83,7 @@ export function Radball10Page() {
       </div>
     );
   }
+
   if (!competition || !ten) {
     return (
       <div className="empty stack g3" style={{ margin: 'auto' }}>
@@ -103,6 +106,7 @@ export function Radball10Page() {
     setBusy(true);
     const result = await live.command('radball.finalPhase', { confirm: true });
     setBusy(false);
+
     if (result.ok) live.pushToast('success', t('radball.finalPhase'));
     else live.pushToast('warn', result.error ?? t('err.generic'));
   };
@@ -285,21 +289,29 @@ interface GroupReadiness {
  * fixtures here would be a second implementation of the same rule, and a second
  * implementation is exactly how a banner and a refusal end up disagreeing.
  */
-function finalPhaseReadinessView(state: TournamentState): { ready: boolean; groups: GroupReadiness[] } {
+/** Whether the final phase may start, and each group's fixture counts behind that. */
+type FinalPhaseReadiness = { ready: boolean; groups: GroupReadiness[] };
+
+function finalPhaseReadinessView(state: TournamentState): FinalPhaseReadiness {
   const competition = state.radball;
+
   if (!competition) return { ready: false, groups: [] };
+
   const groups = competition.groupOrder.slice(0, 2).map((groupId) => {
     const fixtures = Object.values(state.matches).filter(
       (match) => match.radball?.groupId === groupId && match.radball?.matchType === 'GROUP_MATCH',
     );
+
     return {
       name: competition.groups[groupId]?.name ?? groupId,
       played: fixtures.filter((match) => match.state === 'FINISHED').length,
       total: fixtures.length,
     };
   });
+
   const frozen = competition.groupOrder.slice(0, 2).map(
     (groupId) => competition.ten?.groupFrozen[groupId] === true,
   );
+
   return { ready: frozen.length === 2 && frozen.every(Boolean), groups };
 }

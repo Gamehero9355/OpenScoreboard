@@ -23,8 +23,11 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+
 const buildInfo = join(root, 'node_modules', '.cache', 'tournament-scoreboard', 'server.tsbuildinfo');
+
 const entry = join(root, 'dist', 'server', 'backend', 'index.js');
+
 const stamp = join(root, 'dist', 'server', '.build-stamp');
 
 if (existsSync(buildInfo) && !existsSync(entry)) {

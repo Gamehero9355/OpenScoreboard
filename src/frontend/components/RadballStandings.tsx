@@ -28,9 +28,12 @@ import { CrestWithName } from './TeamCrest';
 export function RadballStandings({ state }: { state: TournamentState }) {
   const { t } = useI18n();
   const competition = state.radball;
+
   if (!competition) return null;
   const views = phaseViews(competition).filter((view) => view.groups.length > 0);
+
   if (views.length === 0) return <Empty>{t('radball.noGroups')}</Empty>;
+
   return (
     <>
       {views.map(({ phase, groups }) => (
@@ -95,7 +98,9 @@ export function StandingsTable({
   className?: string;
 }) {
   const { t } = useI18n();
+
   if (rows.length === 0) return <Empty>{t('results.noMatches')}</Empty>;
+
   return (
     <div className="rb-tablewrap">
       <table className={cx('table rb-table', className)}>
@@ -140,6 +145,7 @@ export function StandingsTable({
                   : row.status === 'eliminated'
                     ? 'rb-row rb-row--out'
                     : 'rb-row';
+
             return (
               <tr key={row.teamId} className={cls}>
                 <td className="num tnum">{row.rank}</td>

@@ -9,19 +9,14 @@ import { mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import type { DatabaseSync } from 'node:sqlite';
 import { MAX_BACKUP_FILES, pruneBackups } from '../src/backend/index';
 import { TournamentStore } from '../src/backend/store/store';
 import { EngineError } from '../src/backend/util/errors';
 import { assignMatchToField, startMatch } from '../src/backend/tournament/matchops';
 import { updateScore } from '../src/backend/tournament/scoring';
-import { adminCtx, createQuickTournament, createTestStore, playMatch, run, type TestStore } from './helpers';
-
-interface SqliteModule {
-  DatabaseSync: new (path: string) => {
-    prepare: (sql: string) => { run: (...args: unknown[]) => unknown };
-    close: () => void;
-  };
-}
+import { isRecord } from '../src/shared/types';
+import { adminCtx, createQuickTournament, createTestStore, playMatch, rawJson, run, type TestStore } from './helpers';
 
 /**
  * Reach `node:sqlite` without going through a module loader, for the same
@@ -29,17 +24,18 @@ interface SqliteModule {
  * specifier. Returns null when the runtime has no SQLite, in which case the
  * SQLite-specific tests below are skipped.
  */
-function sqlite(): SqliteModule | null {
-  const getBuiltin = (process as NodeJS.Process & { getBuiltinModule?: (id: string) => unknown }).getBuiltinModule;
-  return typeof getBuiltin === 'function' ? ((getBuiltin('node:sqlite') as SqliteModule | undefined) ?? null) : null;
+function sqlite(): typeof DatabaseSync | null {
+  return process.getBuiltinModule('node:sqlite')?.DatabaseSync ?? null;
 }
 
 const dirs: string[] = [];
+
 const stores: TestStore[] = [];
 
 function tempDir(label: string): string {
   const dir = mkdtempSync(join(tmpdir(), `tsb-durability-${label}-`));
   dirs.push(dir);
+
   return dir;
 }
 
@@ -52,6 +48,7 @@ afterEach(async () => {
       /* already closed */
     }
   }
+
   for (const dir of dirs.splice(0)) {
     try {
       rmSync(dir, { recursive: true, force: true });
@@ -70,6 +67,7 @@ describe('atomic commands', () => {
 
     const before = JSON.stringify(env.store.state);
     const firstMatch = Object.values(env.store.state.matches).find((m) => m.state !== 'CANCELLED');
+
     if (!firstMatch) throw new Error('expected a generated match');
 
     // The classic half-applied failure: a field is renamed, then renaming the
@@ -151,6 +149,7 @@ describe('atomic commands', () => {
     ).toThrow();
 
     const match = Object.values(env.store.state.matches).find((m) => m.participantAId && m.participantBId);
+
     if (!match) throw new Error('expected a match');
     run(env.store, ctx, (state, c, mut) => {
       assignMatchToField(state, match.id, '1', c, mut);
@@ -170,6 +169,7 @@ describe('event log sequence', () => {
 
     // Play enough to push the counter well past the first match.
     const match = Object.values(env.store.state.matches).find((m) => m.participantAId && m.participantBId);
+
     if (!match) throw new Error('expected a match');
     playMatch(env.store, match.id, '1', 5, 3, ctx);
     const highWater = env.store.state.seq;
@@ -180,7 +180,9 @@ describe('event log sequence', () => {
     expect(beforeBySeq.size).toBe(before.length);
 
     // An old backup carries a much lower sequence number.
-    const backup = JSON.parse(JSON.stringify(env.store.createBackup())) as { state: { seq: number } };
+    const backup = rawJson(JSON.parse(JSON.stringify(env.store.createBackup())));
+
+    if (!isRecord(backup) || !isRecord(backup.state)) throw new Error('fixture is not a backup document');
     backup.state.seq = 3;
     await env.store.restore(TournamentStore.parseBackup(backup));
 
@@ -188,8 +190,10 @@ describe('event log sequence', () => {
 
     const after = await env.store.adapter.loadEvents(2000);
     expect(after.map((event) => event.seq)).toEqual([...new Set(after.map((event) => event.seq))]);
+
     for (const event of after) {
       const previous = beforeBySeq.get(event.seq);
+
       if (!previous) continue;
       // A sequence number already on disk must still carry its original row:
       // re-using one would silently rewrite the audit trail.
@@ -238,7 +242,7 @@ describe('sqlite snapshot recovery', () => {
     await first.adapter.close();
 
     // Corrupt the live blob the way a damaged page or a partial write would.
-    const db = new sqliteModule!.DatabaseSync(join(dir, 'tournament.sqlite'));
+    const db = new sqliteModule!(join(dir, 'tournament.sqlite'));
     db.prepare('UPDATE snapshot SET data = ? WHERE id = 1').run('{ this is not json');
     db.close();
 
@@ -275,7 +279,7 @@ describe('sqlite snapshot recovery', () => {
     await first.flush();
     await first.adapter.close();
 
-    const db = new sqliteModule!.DatabaseSync(join(dir, 'tournament.sqlite'));
+    const db = new sqliteModule!(join(dir, 'tournament.sqlite'));
     db.prepare('UPDATE snapshot SET data = ? WHERE id = 1').run('{ truncated mid-write');
     db.close();
 
@@ -295,7 +299,7 @@ describe('sqlite snapshot recovery', () => {
     await first.flush();
     await first.adapter.close();
 
-    const db = new sqliteModule!.DatabaseSync(join(dir, 'tournament.sqlite'));
+    const db = new sqliteModule!(join(dir, 'tournament.sqlite'));
     db.prepare('UPDATE snapshot SET data = ? WHERE id = 1').run('garbage');
     db.prepare('UPDATE snapshot_shadow SET data = ? WHERE id = 1').run('also garbage');
     db.close();
@@ -321,6 +325,7 @@ describe('backup retention', () => {
     const written: string[] = [];
     // Three prefixes, so a name-sorted prune would delete the auto backups first.
     const prefixes = ['auto-backup', 'tournament-backup', 'before-restore'];
+
     for (let i = 0; i < 30; i += 1) {
       const when = new Date(Date.UTC(2026, 0, 1, 0, 0, i));
       const stamp = when.toISOString().replace(/[:.]/g, '-').slice(0, 19);
@@ -330,6 +335,7 @@ describe('backup retention', () => {
       await fsPromises.utimes(join(backupDir, name), when, when);
       written.push(name);
     }
+
     expect(readdirSync(backupDir)).toHaveLength(30);
 
     await pruneBackups(dir);
@@ -339,6 +345,7 @@ describe('backup retention', () => {
     // The newest files survive, whichever prefix they happen to carry.
     const newest = new Set(written.slice(30 - MAX_BACKUP_FILES));
     expect(remaining.filter((name) => newest.has(name))).toHaveLength(MAX_BACKUP_FILES);
+
     for (const name of remaining) {
       expect(statSync(join(backupDir, name)).size).toBe(2);
     }
@@ -362,11 +369,13 @@ describe('backup retention', () => {
       const stamp = new Date(Date.UTC(2025, 0, 1, 0, 0, i)).toISOString().replace(/[:.]/g, '-').slice(0, 19);
       await write(`tournament-backup-${stamp}.json`, new Date(Date.UTC(2025, 0, 1, 0, 0, i)));
     }
+
     for (let i = 0; i < 20; i += 1) {
       const when = new Date(Date.UTC(2026, 5, 1, 0, 0, i));
       const stamp = when.toISOString().replace(/[:.]/g, '-').slice(0, 19);
       await write(`auto-backup-${stamp}.json`, when);
     }
+
     expect(readdirSync(backupDir)).toHaveLength(25);
 
     await pruneBackups(dir);

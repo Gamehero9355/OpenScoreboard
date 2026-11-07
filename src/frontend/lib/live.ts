@@ -7,15 +7,20 @@
  * and sends commands that the host validates.
  */
 import type {
+  ClientCommandMessage,
+  ClientHelloMessage,
+  ClientMessage,
   Delta,
   FieldId,
   JoinLink,
+  JsonValue,
   NetworkInfo,
   Role,
   ServerMessage,
   TournamentState,
 } from '../../shared/types';
 import { PROTOCOL_VERSION } from '../../shared/types';
+import { type CommandPayload } from '../../shared/commands';
 import { tr } from './i18n';
 import { sentenceLine } from './eventText';
 
@@ -45,24 +50,39 @@ export function applyDeltaToState(previous: TournamentState, delta: Delta): Tour
     seq: delta.seq,
     updatedAt: delta.updatedAt,
   };
+
   if (delta.tournament !== undefined) state.tournament = delta.tournament;
+
   if (delta.settings) state.settings = delta.settings;
+
   if (delta.radball !== undefined) state.radball = delta.radball;
+
   if (delta.teamLibrary !== undefined) state.teamLibrary = delta.teamLibrary;
+
   if (delta.savedTournaments !== undefined) state.savedTournaments = delta.savedTournaments;
+
   if (delta.fields) for (const field of delta.fields) state.fields[field.id] = field;
+
   if (delta.removedFieldIds) for (const id of delta.removedFieldIds) delete state.fields[id];
+
   if (delta.participants) for (const participant of delta.participants) state.participants[participant.id] = participant;
+
   if (delta.removedParticipantIds) {
     for (const id of delta.removedParticipantIds) delete state.participants[id];
   }
+
   if (delta.matches) for (const match of delta.matches) state.matches[match.id] = match;
+
   if (delta.removedMatchIds) for (const id of delta.removedMatchIds) delete state.matches[id];
+
   if (delta.matchOrder) state.matchOrder = delta.matchOrder;
+
   if (delta.participantOrder) state.participantOrder = delta.participantOrder;
+
   if (delta.events && delta.events.length > 0) {
     state.events = [...state.events, ...delta.events].slice(-MAX_CLIENT_EVENTS);
   }
+
   return state;
 }
 
@@ -120,8 +140,25 @@ function fieldScope(value: string | null): FieldId | null {
 }
 
 const COMMAND_TIMEOUT_MS = 8000;
+
 const MAX_BACKOFF_MS = 8000;
+
 const PING_INTERVAL_MS = 25000;
+
+/**
+ * Drop a command payload's explicitly-undefined entries so the frame is a
+ * `JsonValue`. `JSON.stringify` skips those keys anyway, so the wire bytes are
+ * unchanged; this only makes the type honest about it.
+ */
+function jsonValueRecord(payload: CommandPayload) {
+  const out: { [key: string]: JsonValue } = {};
+
+  for (const [key, value] of Object.entries(payload)) {
+    if (value !== undefined) out[key] = value;
+  }
+
+  return out;
+}
 
 export class LiveClient {
   private socket: WebSocket | null = null;
@@ -159,6 +196,7 @@ export class LiveClient {
 
   subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);
+
     return () => this.listeners.delete(listener);
   };
 
@@ -171,6 +209,7 @@ export class LiveClient {
       version: this.version,
       toasts: this.snapshot.toasts,
     };
+
     for (const listener of this.listeners) listener();
   }
 
@@ -190,12 +229,14 @@ export class LiveClient {
 
   private url(): string {
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+
     return `${protocol}//${window.location.host}/ws`;
   }
 
   private open(): void {
     if (this.disposed) return;
     this.clearReconnect();
+
     // A superseded socket (StrictMode's double mount, connect() twice) is
     // neutralised by the identity checks below, but it would still hold a
     // server slot open until TCP gives up: close it before opening the new one.
@@ -204,13 +245,17 @@ export class LiveClient {
     } catch {
       /* ignore */
     }
+
     let socket: WebSocket;
+
     try {
       socket = new WebSocket(this.url());
     } catch {
       this.scheduleReconnect();
+
       return;
     }
+
     this.socket = socket;
     this.patch({ connection: this.reconnectAttempt > 0 ? 'reconnecting' : 'connecting' });
 
@@ -227,15 +272,21 @@ export class LiveClient {
       if (!current()) return;
       this.reconnectAttempt = 0;
       this.reconnectTimer = null;
-      this.sendRaw({
+
+      const hello: ClientHelloMessage = {
         t: 'hello',
         protocol: PROTOCOL_VERSION,
         token: this.options.token ?? null,
-        ...(this.options.pin ? { pin: this.options.pin } : {}),
-        ...(this.options.topic ? { topic: this.options.topic } : {}),
-        ...(this.options.label ? { clientLabel: this.options.label } : {}),
-        ...(this.options.readOnly ? { readOnly: true } : {}),
-      });
+      };
+
+      if (this.options.pin) hello.pin = this.options.pin;
+
+      if (this.options.topic) hello.topic = this.options.topic;
+
+      if (this.options.label) hello.clientLabel = this.options.label;
+
+      if (this.options.readOnly) hello.readOnly = true;
+      this.sendRaw(hello);
       this.startPing();
     };
 
@@ -252,10 +303,12 @@ export class LiveClient {
       if (!current()) return;
       this.stopPing();
       this.failPending(tr('live.lost'));
+
       if (this.disposed || this.suppressReconnect) return;
       this.patch({ connection: navigator.onLine === false ? 'offline' : 'reconnecting' });
       this.scheduleReconnect();
     };
+
     this.suppressReconnect = false;
   }
 
@@ -295,10 +348,13 @@ export class LiveClient {
   /** Called when the device comes back online or the tab is shown again. */
   revive(): void {
     if (this.disposed) return;
+
     if (this.socket && (this.socket.readyState === WebSocket.OPEN || this.socket.readyState === WebSocket.CONNECTING)) {
       this.resync();
+
       return;
     }
+
     this.reconnectAttempt = 0;
     this.open();
   }
@@ -317,10 +373,11 @@ export class LiveClient {
   /* Incoming                                                          */
   /* ---------------------------------------------------------------- */
 
-  private sendRaw(payload: unknown): void {
+  private sendRaw(message: ClientMessage): void {
     if (!this.socket || this.socket.readyState !== WebSocket.OPEN) return;
+
     try {
-      this.socket.send(JSON.stringify(payload));
+      this.socket.send(JSON.stringify(message));
     } catch {
       /* the close handler will take over */
     }
@@ -328,11 +385,16 @@ export class LiveClient {
 
   private handleMessage(raw: string): void {
     let message: ServerMessage;
+
     try {
+      // SAFETY: the host sends only the protocol.ts frames; every field access
+      // below is gated on `message.t`, and a frame with an unknown `t` falls
+      // through the switch to its default and is dropped.
       message = JSON.parse(raw) as ServerMessage;
     } catch {
       return;
     }
+
     this.snapshot.lastMessageAt = Date.now();
 
     switch (message.t) {
@@ -344,6 +406,7 @@ export class LiveClient {
         });
         break;
       }
+
       case 'state': {
         this.patch({
           connection: 'live',
@@ -358,13 +421,16 @@ export class LiveClient {
         });
         break;
       }
+
       case 'delta': {
         this.applyDelta(message.delta);
         break;
       }
+
       case 'timer': {
         const state = this.snapshot.state;
         const match = state?.matches[message.matchId];
+
         if (state && match) {
           this.snapshot = {
             ...this.snapshot,
@@ -375,43 +441,55 @@ export class LiveClient {
           };
           this.emit();
         }
+
         break;
       }
+
       case 'ack': {
         const pending = this.outbox.get(message.requestId);
+
         if (pending) {
           window.clearTimeout(pending.timer);
           this.outbox.delete(message.requestId);
           this.snapshot.pending = this.outbox.size;
-          pending.resolve({
-            ok: message.ok,
-            ...(message.error ? { error: message.error } : {}),
-            ...(message.code ? { code: message.code } : {}),
-            ...(message.detail ? { detail: message.detail } : {}),
-          });
+          const result: CommandResult = { ok: message.ok };
+
+          if (message.error) result.error = message.error;
+
+          if (message.code) result.code = message.code;
+
+          if (message.detail) result.detail = message.detail;
+          pending.resolve(result);
           this.emit();
         }
+
         break;
       }
+
       case 'notify': {
         // The engine's own sentence, in this device's language. Read once here so
         // the toast is written in the language it was shown in, which is what
         // `tr` is for: `live` has no hook to re-render a toast from.
         const line = sentenceLine(message.text, message.message);
+
         if (message.code === 'PIN_REQUIRED') {
           this.patch({ pinChallenge: true, authNotice: message.message });
         }
+
         if (message.code === 'TOKEN_INVALID') {
           this.patch({ authNotice: message.message });
         }
+
         if (message.level === 'error') this.pushToast('error', line);
         else if (message.level === 'warn') this.pushToast('warn', line);
         break;
       }
+
       case 'pong': {
         this.snapshot.serverTime = message.serverTime;
         break;
       }
+
       default:
         break;
     }
@@ -419,18 +497,23 @@ export class LiveClient {
 
   private applyDelta(delta: Delta): void {
     const previous = this.snapshot.state;
+
     if (!previous) {
       // A delta before the first full state means we joined mid-stream: ask for
       // a clean snapshot rather than trying to patch a state we never had.
       this.sendRaw({ t: 'resync' });
+
       return;
     }
-    this.snapshot = {
+
+    const next: LiveSnapshot = {
       ...this.snapshot,
       state: applyDeltaToState(previous, delta),
       serverTime: delta.updatedAt,
-      ...(delta.network ? { network: delta.network } : {}),
     };
+
+    if (delta.network) next.network = delta.network;
+    this.snapshot = next;
     this.emit();
   }
 
@@ -440,6 +523,7 @@ export class LiveClient {
 
   private nextRequestId(): string {
     this.counter += 1;
+
     return `${Date.now().toString(36)}-${this.counter.toString(36)}`;
   }
 
@@ -449,19 +533,20 @@ export class LiveClient {
    */
   async command(
     action: string,
-    payload: Record<string, unknown> = {},
+    payload: CommandPayload = {},
     options: { silent?: boolean } = {},
   ): Promise<CommandResult> {
     if (!this.socket || this.socket.readyState !== WebSocket.OPEN) {
-      const result: CommandResult = {
-        ok: false,
-        code: 'OFFLINE',
-        error: tr('live.notConnected'),
-      };
-      if (!options.silent) this.pushToast('error', result.error as string);
+      const error = tr('live.notConnected');
+      const result: CommandResult = { ok: false, code: 'OFFLINE', error };
+
+      if (!options.silent) this.pushToast('error', error);
+
       return result;
     }
+
     const requestId = this.nextRequestId();
+
     return new Promise<CommandResult>((resolve) => {
       const timer = window.setTimeout(() => {
         this.outbox.delete(requestId);
@@ -469,10 +554,12 @@ export class LiveClient {
         resolve({ ok: false, code: 'TIMEOUT', error: tr('live.timeout') });
         this.emit();
       }, COMMAND_TIMEOUT_MS);
+
       this.outbox.set(requestId, { resolve, timer });
       this.snapshot.pending = this.outbox.size;
       this.emit();
-      this.sendRaw({ t: 'cmd', requestId, action, payload });
+      const frame: ClientCommandMessage = { t: 'cmd', requestId, action, payload: jsonValueRecord(payload) };
+      this.sendRaw(frame);
     });
   }
 
@@ -489,11 +576,13 @@ export class LiveClient {
    */
   async commandLoud(
     action: string,
-    payload: Record<string, unknown> = {},
+    payload: CommandPayload = {},
     level: Toast['level'] = 'warn',
   ): Promise<CommandResult> {
     const result = await this.command(action, payload, { silent: true });
+
     if (!result.ok) this.pushToast(level, result.error ?? tr('err.generic'));
+
     return result;
   }
 
@@ -507,11 +596,13 @@ export class LiveClient {
     this.patch({ pinChallenge: false });
     const socket = this.socket;
     this.suppressReconnect = true;
+
     try {
       socket?.close();
     } catch {
       /* ignore */
     }
+
     this.clearReconnect();
     this.reconnectAttempt = 0;
     this.open();
@@ -519,11 +610,13 @@ export class LiveClient {
 
   private failPending(reason: string): void {
     if (this.outbox.size === 0) return;
+
     for (const [id, pending] of this.outbox) {
       window.clearTimeout(pending.timer);
       pending.resolve({ ok: false, code: 'DISCONNECTED', error: reason });
       this.outbox.delete(id);
     }
+
     this.snapshot.pending = 0;
   }
 
@@ -541,6 +634,7 @@ export class LiveClient {
 
   dismissToast(id: string): void {
     const toasts = this.snapshot.toasts.filter((toast) => toast.id !== id);
+
     if (toasts.length === this.snapshot.toasts.length) return;
     this.snapshot = { ...this.snapshot, toasts };
     this.emit();
@@ -555,15 +649,19 @@ export function installConnectivityHandlers(): () => void {
     live.pushToast('info', tr('live.networkBack'));
     live.revive();
   };
+
   const onOffline = () => {
     live.pushToast('warn', tr('live.deviceOffline'));
   };
+
   const onVisible = () => {
     if (document.visibilityState === 'visible') live.revive();
   };
+
   window.addEventListener('online', onOnline);
   window.addEventListener('offline', onOffline);
   document.addEventListener('visibilitychange', onVisible);
+
   return () => {
     window.removeEventListener('online', onOnline);
     window.removeEventListener('offline', onOffline);

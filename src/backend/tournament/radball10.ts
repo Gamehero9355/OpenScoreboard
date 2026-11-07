@@ -58,8 +58,11 @@ import {
 // The id and group-size helpers now live in shared/ (the view imports the same
 // ones); the engine keeps the names its callers know.
 export { radball10FinalMatchId, radball10GroupId };
+
 export const groupSizeOf = radball10GroupSizeOf;
+
 export const groupIdOfKey = radball10GroupIdOf;
+
 import { ordinal } from '../../shared/matchUtils';
 import { EngineError } from '../util/errors';
 import { groupComplete, rankedGroupTable, roundRobinFixtures } from './radball';
@@ -79,17 +82,23 @@ import {
 /* ------------------------------------------------------------------ */
 
 export const RADBALL10_TEAM_COUNT = 10;
+
 export const RADBALL10_GROUP_COUNT = 2;
+
 export const RADBALL10_GROUP_SIZE = 5;
+
 /** Every team meets every other team in its group once: 5 * 4 / 2. */
 export const RADBALL10_GROUP_MATCHES = 10;
+
 export const RADBALL10_PRELIMINARY_MATCHES = RADBALL10_GROUP_MATCHES * RADBALL10_GROUP_COUNT;
+
 /**
  * The final phase: three placement matches, two semifinals, the third-place
  * match and the final. Seven, not six -- the two semifinals are the part that is
  * easy to miscount, and they are what turns four group positions into a title.
  */
 export const RADBALL10_FINAL_MATCHES = RADBALL_FINAL_KEYS.length;
+
 export const RADBALL10_TOTAL_MATCHES = RADBALL10_PRELIMINARY_MATCHES + RADBALL10_FINAL_MATCHES;
 
 /**
@@ -109,7 +118,9 @@ export function structureFor(state: TournamentState): Radball10StructureEntry[] 
 /** Teams in the whole competition: both groups, added up. */
 export function teamCountOf(state: TournamentState): number {
   const competition = state.radball;
+
   if (!competition) return RADBALL10_TEAM_COUNT;
+
   return competition.groupOrder.reduce(
     (sum, groupId) => sum + (competition.groups[groupId]?.teamIds.length ?? 0),
     0,
@@ -130,8 +141,10 @@ export function validateRadball10Setup(groupSizes: number[]): void {
   if (groupSizes.length !== RADBALL10_GROUP_COUNT) {
     throw new EngineError('BAD_REQUEST', `The World Cup format uses exactly ${RADBALL10_GROUP_COUNT} groups.`);
   }
+
   // `RADBALL10_GROUP_COUNT` entries are checked above, so the first one exists.
   const first = groupSizes[0] ?? 0;
+
   // Two groups of the same size. Not a preference: every final-phase pair is
   // "Group A rank r against Group B rank r", and an unequal pair would leave a
   // position with nobody to meet.
@@ -143,6 +156,7 @@ export function validateRadball10Setup(groupSizes: number[]): void {
       );
     }
   }
+
   if (first < RADBALL_MIN_GROUP_SIZE) {
     throw new EngineError(
       'BAD_REQUEST',
@@ -171,9 +185,11 @@ export function radball10FinalPhaseId(tournamentId: string): string {
 /** The label the UI shows instead of a team name while the slot is empty. */
 export function slotSpecLabel(state: TournamentState, spec: Radball10SlotSpec): string {
   if (spec.source === 'GROUP_A') return `Group A #${spec.rank}`;
+
   if (spec.source === 'GROUP_B') return `Group B #${spec.rank}`;
   const match = semifinalMatch(state, spec.number);
   const noun = spec.place === 'winner' ? 'Winner' : 'Loser';
+
   return match ? `${noun} · ${match.roundName}` : `${noun} Semifinal ${spec.number}`;
 }
 
@@ -216,7 +232,9 @@ export function createRadball10Competition(
     minRestMinutes: setup.minRestMinutes,
     shootoutAttempts: setup.shootoutAttempts,
   };
+
   const phaseId = `${tournamentId}:rphase:10`;
+
   const competition: RadballCompetition = {
     config,
     system: 'radball-10-team',
@@ -268,12 +286,15 @@ export function createRadball10Competition(
       qualifies: 0,
       fieldId: setup.groupFields[groupIndex] ?? String(groupIndex + 1),
     };
+
     competition.groups[group.id] = group;
     competition.groupOrder.push(group.id);
     const phase = competition.phases[phaseId];
+
     // `phaseId` was resolved from the competition's own order above, so the
     // phase is present; a missing one is a corrupt competition, not a caller error.
     if (phase) phase.groupIds.push(group.id);
+
     return group;
   });
 
@@ -282,6 +303,7 @@ export function createRadball10Competition(
   const durationSec = radballMatchSec(config);
   groups.forEach((group, groupIndex) => {
     let position = 0;
+
     for (const fixture of roundRobinFixtures(group.teamIds, false)) {
       const match = makeRadball10Match({
         id: radball10GroupMatchId(tournamentId, groupIndex, fixture.round, position),
@@ -301,6 +323,7 @@ export function createRadball10Competition(
         durationSec,
         periodCount: 2,
       });
+
       state.matches[match.id] = match;
       state.matchOrder.push(match.id);
       mut.matches.add(match.id);
@@ -312,6 +335,7 @@ export function createRadball10Competition(
   mut.matchOrder = [...state.matchOrder];
   mut.radball = true;
   void ctx;
+
   return competition;
 }
 
@@ -353,10 +377,12 @@ interface Radball10MatchSpec {
  */
 function makeRadball10Match(spec: Radball10MatchSpec): Match {
   const derived = spec.dependsOn !== 'none';
+
   const playable =
     spec.slotA.kind === 'participant' && spec.slotB.kind === 'participant'
       ? Boolean(spec.slotA.participantId && spec.slotB.participantId)
       : false;
+
   return {
     id: spec.id,
     tournamentId: spec.tournamentId,
@@ -414,8 +440,11 @@ function makeRadball10Match(spec: Radball10MatchSpec): Match {
  */
 function radballKindOf(matchType: RadballMatchType): RadballMatchMeta['kind'] {
   if (matchType === 'GROUP_MATCH') return 'group';
+
   if (matchType === 'FINAL') return 'final';
+
   if (matchType === 'SEMIFINAL' || matchType === 'THIRD_PLACE') return 'knockout';
+
   return 'placement';
 }
 
@@ -429,9 +458,11 @@ function radballKindOf(matchType: RadballMatchType): RadballMatchMeta['kind'] {
  */
 export function requireTen(state: TournamentState): NonNullable<RadballCompetition['ten']> {
   const value = state.radball?.ten;
+
   if (!value) {
     throw new EngineError('BAD_REQUEST', 'This is not a 10-team Radball competition.');
   }
+
   return value;
 }
 
@@ -439,7 +470,9 @@ export function requireTen(state: TournamentState): NonNullable<RadballCompetiti
 export function radball10Matches(state: TournamentState, matchType?: RadballMatchType): Match[] {
   return Object.values(state.matches).filter((match) => {
     const type = match.radball?.matchType;
+
     if (!type) return false;
+
     return matchType === undefined || type === matchType;
   });
 }
@@ -447,6 +480,7 @@ export function radball10Matches(state: TournamentState, matchType?: RadballMatc
 /** Every final-phase match, in the structure's own (recommended) order. */
 export function finalPhaseMatches(state: TournamentState): Match[] {
   const tournamentId = state.tournament?.id ?? '';
+
   return structureFor(state)
     .map((entry) => state.matches[radball10FinalMatchId(tournamentId, entry.key)])
     .filter((match): match is Match => Boolean(match));
@@ -488,14 +522,17 @@ export interface FinalPhaseReadiness {
  */
 export function finalPhaseReadiness(state: TournamentState): FinalPhaseReadiness {
   const competition = state.radball;
+
   if (!competition?.ten) {
     return { ready: false, groups: [], reason: 'Not a 10-team Radball competition.' };
   }
+
   const groups = competition.groupOrder.map((groupId) => {
     const group = competition.groups[groupId];
     const fixtures = preliminaryMatches(state, groupId);
     const total = fixtures.filter((match) => match.state !== 'CANCELLED').length;
     const played = fixtures.filter((match) => match.state === 'FINISHED').length;
+
     return {
       name: group?.name ?? groupId,
       played,
@@ -503,7 +540,9 @@ export function finalPhaseReadiness(state: TournamentState): FinalPhaseReadiness
       fieldId: group?.fieldId ?? null,
     };
   });
+
   const outstanding = groups.filter((entry) => entry.played < entry.total);
+
   return {
     ready: outstanding.length === 0,
     groups,
@@ -529,22 +568,28 @@ export function generateFinalPhase(
 ): RadballFinalKey[] {
   const competition = state.radball;
   const tournament = state.tournament;
+
   if (!competition || !tournament) {
     throw new EngineError('BAD_REQUEST', 'This is not a 10-team Radball competition.');
   }
+
   const structure = requireTen(state).final;
   const readiness = finalPhaseReadiness(state);
+
   if (!readiness.ready) {
     throw new EngineError('INVALID_STATE', readiness.reason ?? 'The preliminary round is not complete.');
   }
+
   if (structure.status === 'GENERATED') {
     throw new EngineError('CONFLICT', 'The final phase has already been generated.');
   }
+
   if (structure.confirmed && options.confirm === false) {
     throw new EngineError('INVALID_STATE', 'The final phase was not confirmed.');
   }
 
   const phaseId = radball10FinalPhaseId(tournament.id);
+
   if (!competition.phases[phaseId]) {
     competition.phases[phaseId] = {
       id: phaseId,
@@ -562,16 +607,19 @@ export function generateFinalPhase(
   }
 
   const created: string[] = [];
+
   // Created in the *recommended* order, always: the stored queue order is the
   // host's schedule, but ids and structure must not depend on it. The entries
   // come from the competition's own group count, so a twelve-team competition
   // gets four placement matches rather than three.
   for (const [position, entry] of structureFor(state).entries()) {
     const id = radball10FinalMatchId(tournament.id, entry.key);
+
     if (state.matches[id]) {
       created.push(id);
       continue;
     }
+
     const match = makeRadball10Match({
       id,
       tournamentId: tournament.id,
@@ -594,6 +642,7 @@ export function generateFinalPhase(
       durationSec: radballMatchSec(competition.config),
       periodCount: 2,
     });
+
     state.matches[id] = match;
     state.matchOrder.push(id);
     mut.matches.add(id);
@@ -612,6 +661,7 @@ export function generateFinalPhase(
 
   for (const phaseIdToClose of competition.phaseOrder) {
     const phase = competition.phases[phaseIdToClose];
+
     if (phase && phase.id !== phaseId) phase.status = 'COMPLETED';
   }
 
@@ -631,6 +681,7 @@ export function generateFinalPhase(
   // complete, so walk the chain once and every placement match and semifinal is
   // filled before anyone sees them.
   resolveBracket(state, ctx, mut);
+
   return structure.order;
 }
 
@@ -645,14 +696,17 @@ export function normaliseFinalOrder(
   const valid = radballFinalKeys(groupSize);
   const seen = new Set<RadballFinalKey>();
   const out: RadballFinalKey[] = [];
+
   for (const key of requested ?? []) {
     if (!valid.includes(key) || seen.has(key)) continue;
     seen.add(key);
     out.push(key);
   }
+
   for (const key of valid) {
     if (!seen.has(key)) out.push(key);
   }
+
   return out;
 }
 
@@ -667,13 +721,17 @@ export function setFinalPhaseOrder(
   mut: Mutation,
 ): void {
   const tournament = state.tournament;
+
   if (!tournament) {
     throw new EngineError('BAD_REQUEST', 'This is not a 10-team Radball competition.');
   }
+
   const structure = requireTen(state).final;
+
   if (structure.status !== 'GENERATED') {
     throw new EngineError('INVALID_STATE', 'Generate the final phase before changing its order.');
   }
+
   const order = normaliseFinalOrder(requested, groupSizeOf(state));
   structure.order = order;
   reorderQueueAround(state, order.map((key) => radball10FinalMatchId(tournament.id, key)));
@@ -714,13 +772,17 @@ function reorderQueueAround(state: TournamentState, order: string[]): void {
 function slotSourceOf(state: TournamentState, spec: Radball10SlotSpec): SlotSource {
   if (spec.source === 'GROUP_A' || spec.source === 'GROUP_B') {
     const groupId = groupIdOfKey(state, spec.source);
+
     if (!groupId) return { kind: 'bye' };
+
     return { kind: 'group-rank', groupId, rank: spec.rank };
   }
+
   const matchId = radball10FinalMatchId(
     state.tournament?.id ?? '',
     spec.number === 1 ? 'SEMIFINAL_1' : 'SEMIFINAL_2',
   );
+
   return { kind: spec.place === 'winner' ? 'winner-of' : 'loser-of', matchId };
 }
 
@@ -737,6 +799,7 @@ function slotSourceOf(state: TournamentState, spec: Radball10SlotSpec): SlotSour
  */
 export function syncRadball10(state: TournamentState, ctx: Ctx, mut: Mutation): void {
   const competition = state.radball;
+
   if (!competition?.ten) return;
   const view = competition.ten;
   let touched = false;
@@ -752,14 +815,18 @@ export function syncRadball10(state: TournamentState, ctx: Ctx, mut: Mutation): 
     const frozen = groupComplete(state, groupId);
     const ranking = frozen ? rows.map((row) => row.teamId) : [];
     const current = view.rankings[groupId];
+
     if (!Array.isArray(current) || JSON.stringify(current) !== JSON.stringify(ranking)) {
       view.rankings[groupId] = ranking;
       touched = true;
     }
+
     const wasFrozen = view.groupFrozen[groupId] === true;
+
     if (view.groupFrozen[groupId] !== frozen) {
       view.groupFrozen[groupId] = frozen;
       touched = true;
+
       if (frozen && !wasFrozen) {
         pushEvent(mut, 'GROUP_FROZEN', {
           key: 'event.groupComplete',
@@ -776,6 +843,7 @@ export function syncRadball10(state: TournamentState, ctx: Ctx, mut: Mutation): 
 
   // 2. Final ranking 1-10 from the match results, plus its validation.
   const ranking = computeFinalRanking(state);
+
   if (JSON.stringify(ranking.entries) !== JSON.stringify(view.ranking)) {
     view.ranking = ranking.entries;
     touched = true;
@@ -787,9 +855,11 @@ export function syncRadball10(state: TournamentState, ctx: Ctx, mut: Mutation): 
         : { key: 'event.finalRankingUpdated' },
     );
   }
+
   if (JSON.stringify(ranking.issues) !== JSON.stringify(view.issues)) {
     view.issues = ranking.issues;
     touched = true;
+
     if (ranking.issues.length > 0) {
       pushEvent(mut, 'VALIDATION_FAILED', ranking.issues.join(' '), {
         matchId: radball10FinalMatchId(state.tournament?.id ?? '', 'FINAL'),
@@ -799,10 +869,12 @@ export function syncRadball10(state: TournamentState, ctx: Ctx, mut: Mutation): 
 
   // 3. Stage machine.
   const stage = deriveStage(state);
+
   if (view.stage !== stage) {
     const previous = view.stage;
     view.stage = stage;
     touched = true;
+
     if (stage === 'GROUP_PHASE_COMPLETE' && previous !== 'GROUP_PHASE_COMPLETE') {
       pushEvent(mut, 'FINAL_PHASE_READY', { key: 'event.finalPhaseReady' });
     }
@@ -811,11 +883,14 @@ export function syncRadball10(state: TournamentState, ctx: Ctx, mut: Mutation): 
   // 4. Champion and tournament status.
   const tournament = state.tournament;
   const champion = view.ranking.find((entry) => entry.place === 1)?.teamId ?? null;
+
   if (champion !== competition.championId) {
     competition.championId = champion;
     touched = true;
   }
+
   const complete = stage === 'COMPLETED' && view.issues.length === 0;
+
   if (complete && tournament?.status !== 'COMPLETED') {
     if (tournament) {
       tournament.status = 'COMPLETED';
@@ -823,6 +898,7 @@ export function syncRadball10(state: TournamentState, ctx: Ctx, mut: Mutation): 
       tournament.completedAt = ctx.now;
       mut.tournament = true;
     }
+
     pushEvent(mut, 'TOURNAMENT_UPDATED', {
       key: 'event.tournamentComplete',
       params: { name: participantName(state, champion) },
@@ -882,22 +958,29 @@ export function computeFinalRanking(state: TournamentState): FinalRankingResult 
   for (const entry of structureFor(state)) {
     const id = radball10FinalMatchId(tournamentId, entry.key);
     const match = state.matches[id];
+
     if (!entry.places) continue;
     const [better, worse] = entry.places;
+
     if (!match) {
       entries[better - 1] = { place: better, teamId: null, source: entry.key, matchId: id };
       entries[worse - 1] = { place: worse, teamId: null, source: entry.key, matchId: id };
+
       if (generated) issues.push(`Place ${better}/${worse}: the ${entry.roundName} match does not exist.`);
       continue;
     }
+
     if (match.state !== 'FINISHED' || !match.winnerId) {
       entries[better - 1] = { place: better, teamId: null, source: entry.key, matchId: id };
       entries[worse - 1] = { place: worse, teamId: null, source: entry.key, matchId: id };
+
       if (settled) {
         issues.push(`Place ${better}/${worse}: the ${entry.roundName} match is not finished (${match.state}).`);
       }
+
       continue;
     }
+
     entries[better - 1] = { place: better, teamId: match.winnerId, source: entry.key, matchId: id };
     entries[worse - 1] = { place: worse, teamId: match.loserId, source: entry.key, matchId: id };
   }
@@ -909,14 +992,19 @@ export function computeFinalRanking(state: TournamentState): FinalRankingResult 
   // An empty place is only a fault once nothing is left to play -- before that it
   // is a fixture still waiting on a result.
   const occupied = entries.filter((entry) => entry.teamId !== null);
+
   if (!generated) return { entries, issues };
+
   if (settled && occupied.length !== total && issues.length === 0) {
     issues.push(`${occupied.length} of ${total} places are decided.`);
   }
+
   const seen = new Map<string, number>();
+
   for (const entry of entries) {
     if (!entry.teamId) continue;
     const first = seen.get(entry.teamId);
+
     if (first !== undefined) {
       issues.push(
         `${participantName(state, entry.teamId)} holds both ${ordinal(first)} and ${ordinal(entry.place)} place -- a dependency is wrong.`,
@@ -925,8 +1013,10 @@ export function computeFinalRanking(state: TournamentState): FinalRankingResult 
       seen.set(entry.teamId, entry.place);
     }
   }
+
   const roster = state.participantOrder.filter((id) => state.participants[id]);
   const missing = roster.filter((id) => !seen.has(id));
+
   if (missing.length > 0 && issues.length > 0) {
     issues.push(`Still unplaced: ${missing.map((id) => participantName(state, id)).join(', ')}.`);
   }
@@ -937,11 +1027,13 @@ export function computeFinalRanking(state: TournamentState): FinalRankingResult 
 function dedupe(values: string[]): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
+
   for (const value of values) {
     if (seen.has(value)) continue;
     seen.add(value);
     out.push(value);
   }
+
   return out;
 }
 
@@ -960,7 +1052,9 @@ function dedupe(values: string[]): string[] {
  */
 export function deriveStage(state: TournamentState): Radball10Stage {
   const competition = state.radball;
+
   if (!competition?.ten) return 'SETUP';
+
   const open = (match: Match | undefined): boolean =>
     match !== undefined && match.state !== 'FINISHED' && match.state !== 'CANCELLED';
 
@@ -969,11 +1063,13 @@ export function deriveStage(state: TournamentState): Radball10Stage {
   if (competition.ten.final.status !== 'GENERATED') {
     return finalPhaseReadiness(state).ready ? 'GROUP_PHASE_COMPLETE' : 'GROUP_PHASE';
   }
+
   // Once it exists: "ready" is the moment the structure is there and nobody has
   // touched it yet. It is a real state, not a formality -- it is the window in
   // which the host can still change the recommended order or move a match to the
   // other field without anything running.
   const finalPhase = finalPhaseMatches(state);
+
   if (finalPhase.every((match) => !match.startedAt)) return 'FINAL_PHASE_READY';
 
   // Placements first: they only need the group tables, so a hall always has
@@ -985,9 +1081,13 @@ export function deriveStage(state: TournamentState): Radball10Stage {
   if (placementKeys(groupSizeOf(state)).some((key) => open(matchOfKey(state, key)))) {
     return 'PLACEMENT_MATCHES';
   }
+
   if (open(matchOfKey(state, 'SEMIFINAL_1')) || open(matchOfKey(state, 'SEMIFINAL_2'))) return 'SEMIFINALS';
+
   if (open(matchOfKey(state, 'THIRD_PLACE'))) return 'THIRD_PLACE';
+
   if (open(matchOfKey(state, 'FINAL'))) return 'FINAL';
+
   return 'COMPLETED';
 }
 
@@ -1000,18 +1100,25 @@ export function deriveStage(state: TournamentState): Radball10Stage {
  */
 export function assertFinalPhaseDependency(state: TournamentState, match: Match): void {
   const meta = match.radball;
+
   if (!meta?.matchType || meta.dependsOn === 'none') return;
+
   if (meta.dependsOn === 'group-complete') {
     const readiness = finalPhaseReadiness(state);
+
     if (!readiness.ready) {
       throw new EngineError('INVALID_STATE', readiness.reason ?? 'The preliminary round is not complete.');
     }
+
     return;
   }
+
   const semis = [matchOfKey(state, 'SEMIFINAL_1'), matchOfKey(state, 'SEMIFINAL_2')].filter(
     (entry): entry is Match => Boolean(entry),
   );
+
   const unfinished = semis.filter((entry) => entry.state !== 'FINISHED' && entry.state !== 'CANCELLED');
+
   if (unfinished.length > 0) {
     throw new EngineError(
       'INVALID_STATE',
@@ -1037,12 +1144,15 @@ export function assertFinalPhaseDependency(state: TournamentState, match: Match)
 export function tieResolutionOf(state: TournamentState, match: Match): 'shootout' | 'draw' {
   const config = state.radball?.config;
   const matchType = match.radball?.matchType;
+
   if (!config || !matchType || matchType === 'GROUP_MATCH') return 'draw';
+
   // Any placement match, whatever places it hands out: the pair in the name is
   // the label, not a closed set of three.
   if (matchType.startsWith('PLACEMENT_')) {
     return config.placementTieResolution;
   }
+
   return config.tieResolution;
 }
 

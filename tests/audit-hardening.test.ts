@@ -11,7 +11,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { COMMANDS } from '../src/shared/commands';
-import type { SavedTournamentSetup } from '../src/shared/types';
+import { isRecord, type JsonValue, type SavedTournamentSetup } from '../src/shared/types';
 import { TournamentStore } from '../src/backend/store/store';
 import { startServer } from '../src/backend/index';
 import { importTournamentSetups, saveTournamentSetup } from '../src/backend/tournament/saved';
@@ -31,6 +31,7 @@ import {
   createTestStore,
   createQuickTournament,
   playMatch,
+  rawJson,
   run,
 } from './helpers';
 
@@ -55,14 +56,16 @@ describe('record-key ids are refused at the wire', () => {
 
   it('setup.save with a prototype-keyed id is a NOT_FOUND, not a phantom entry', async () => {
     const { store, dispose } = await createTestStore('proto-shelf');
+
     try {
       expect(() =>
         run(store, adminCtx(store), (s, c, m) => {
-          saveTournamentSetup(s, { id: '__proto__', name: 'Evil', setup: demoSetup() as unknown as SavedTournamentSetup }, c, m);
+          saveTournamentSetup(s, { id: '__proto__', name: 'Evil', setup: demoSetup() }, c, m);
         }),
       ).toThrow(/no longer on the shelf/);
       // The pollution would have been global and undeletable; none happened.
-      expect(({} as Record<string, unknown>).name).toBeUndefined();
+      const probe: Record<string, JsonValue> = {};
+      expect(probe.name).toBeUndefined();
       expect(Object.keys(store.state.savedTournaments.entries)).toHaveLength(0);
     } finally {
       await dispose();
@@ -71,14 +74,16 @@ describe('record-key ids are refused at the wire', () => {
 
   it('team.update with a prototype-keyed id cannot write onto Object.prototype', async () => {
     const { store, dispose } = await createTestStore('proto-teams');
+
     try {
       expect(() =>
         run(store, adminCtx(store), (s, _c, m) => {
           updateLibraryTeam(s, '__proto__', { name: 'Evil' }, adminCtx(store), m);
         }),
       ).toThrow(/no longer in the library/);
-      expect(({} as Record<string, unknown>).name).toBeUndefined();
-      expect(({} as Record<string, unknown>).players).toBeUndefined();
+      const probe: Record<string, JsonValue> = {};
+      expect(probe.name).toBeUndefined();
+      expect(probe.players).toBeUndefined();
     } finally {
       await dispose();
     }
@@ -86,11 +91,12 @@ describe('record-key ids are refused at the wire', () => {
 
   it('setup.import files an unsafe incoming id under a fresh one', async () => {
     const { store, dispose } = await createTestStore('proto-import');
+
     try {
       run(store, adminCtx(store), (s, c, m) => {
         importTournamentSetups(
           s,
-          [{ id: '__proto__', name: 'From File', setup: demoSetup() as unknown as SavedTournamentSetup }],
+          [{ id: '__proto__', name: 'From File', setup: rawJson(demoSetup()) }],
           c,
           m,
         );
@@ -98,7 +104,8 @@ describe('record-key ids are refused at the wire', () => {
       const entries = Object.values(store.state.savedTournaments.entries);
       expect(entries).toHaveLength(1);
       expect(entries[0]?.id).not.toBe('__proto__');
-      expect(({} as Record<string, unknown>).name).toBeUndefined();
+      const probe: Record<string, JsonValue> = {};
+      expect(probe.name).toBeUndefined();
     } finally {
       await dispose();
     }
@@ -107,29 +114,31 @@ describe('record-key ids are refused at the wire', () => {
   it('a hand-edited backup loses its ghost keys, ghost field pointers and NaN backup interval', () => {
     // JSON.parse is the only way to give a document an own "__proto__" key --
     // exactly what a hand-edited state file has after a text editor visit.
-    const raw = JSON.parse(
-      JSON.stringify({
-        app: 'tournament-scoreboard',
-        schema: 1,
-        appVersion: '1.0.0',
-        exportedAt: 0,
-        state: {
-          seq: 5,
-          settings: { autoBackupIntervalMin: 'abc' },
-          participants: { p1: { id: 'p1', name: 'Anna', team: null, seed: null, checkedIn: true } },
-          matches: { m1: { id: 'm1', round: 0, position: 0, state: 'READY', fieldId: '9' } },
-        },
-      }),
-    ) as { state: { participants: Record<string, unknown> } };
+    const raw = rawJson(
+      JSON.parse(
+        JSON.stringify({
+          app: 'tournament-scoreboard',
+          schema: 1,
+          appVersion: '1.0.0',
+          exportedAt: 0,
+          state: {
+            seq: 5,
+            settings: { autoBackupIntervalMin: 'abc' },
+            participants: { p1: { id: 'p1', name: 'Anna', team: null, seed: null, checkedIn: true } },
+            matches: { m1: { id: 'm1', round: 0, position: 0, state: 'READY', fieldId: '9' } },
+          },
+        }),
+      ),
+    );
+
+    if (!isRecord(raw) || !isRecord(raw.state) || !isRecord(raw.state.participants)) {
+      throw new Error('fixture is not a backup document');
+    }
+
     raw.state.participants['__proto__'] = { id: 'x', name: 'Ghost' };
 
-    const state = TournamentStore.parseBackup({
-      app: 'tournament-scoreboard',
-      schema: 1,
-      appVersion: '1.0.0',
-      exportedAt: 0,
-      state: raw.state,
-    });
+    const state = TournamentStore.parseBackup(raw);
+
     expect(Object.keys(state.participants)).toEqual(['p1']);
     expect(state.matches.m1?.fieldId).toBeNull();
     expect(state.settings.autoBackupIntervalMin).toBe(30);
@@ -143,6 +152,7 @@ describe('record-key ids are refused at the wire', () => {
 describe('engine guards from the audit', () => {
   it('cancelling a fixture that already feeds a played round is refused', async () => {
     const { store, dispose } = await createTestStore('audit-cancel');
+
     try {
       createQuickTournament(store, { participants: 4, thirdPlaceMatch: false });
       const semis = Object.values(store.state.matches).filter((m) => m.round === 0);
@@ -166,6 +176,7 @@ describe('engine guards from the audit', () => {
 
   it('setParticipants refuses to re-pair a Radball fixture', async () => {
     const { store, dispose } = await createTestStore('audit-repair');
+
     try {
       run(store, adminCtx(store), (s, c, m) => {
         buildRadballDemo(s, c, m);
@@ -184,10 +195,12 @@ describe('engine guards from the audit', () => {
 
   it('shrinking the fields under a pinned Radball group is refused', async () => {
     const { store, dispose } = await createTestStore('audit-pins');
+
     try {
       run(store, adminCtx(store), (s, c, m) => {
         buildRadball10Demo(s, c, m);
       });
+
       // The demo has opening fixtures sitting on the fields, and the pre-existing
       // FIELD_BUSY guard fires before the pinning guard. Cancel them so the test
       // pins exactly one behaviour: the competition's group field-pinning.
@@ -196,6 +209,7 @@ describe('engine guards from the audit', () => {
           cancelMatch(s, match.id, c, m);
         });
       }
+
       expect(() =>
         run(store, adminCtx(store), (s, _c, m) => {
           setFieldNames(s, ['Only field'], m);
@@ -214,6 +228,7 @@ describe('engine guards from the audit', () => {
 
   it('a bracket draw order is an instruction: unknown, duplicate and wrong-length orders are refused', async () => {
     const { store, dispose } = await createTestStore('audit-order');
+
     try {
       const quick = createQuickTournament(store, { participants: 4, thirdPlaceMatch: false });
       const ctx = adminCtx(store);
@@ -252,6 +267,7 @@ describe('the single-instance lock', () => {
     const dir = mkdtempSync(join(tmpdir(), 'tsb-lock-'));
     const clientDir = mkdtempSync(join(tmpdir(), 'tsb-lock-client-'));
     const first = await startServer({ port: 0, dataDir: dir, clientDir, quiet: true, autoPort: true });
+
     try {
       await expect(
         startServer({ port: 0, dataDir: dir, clientDir, quiet: true, autoPort: true }),
@@ -259,6 +275,7 @@ describe('the single-instance lock', () => {
     } finally {
       await first.close();
     }
+
     // After a clean close the lock is gone, so the next start is not blocked.
     const again = await startServer({ port: 0, dataDir: dir, clientDir, quiet: true, autoPort: true });
     await again.close();
@@ -271,7 +288,7 @@ describe('the single-instance lock', () => {
 /* Local helpers                                                      */
 /* ------------------------------------------------------------------ */
 
-function demoSetup(): Record<string, unknown> {
+function demoSetup(): SavedTournamentSetup {
   return {
     version: 1,
     name: 'Demo',
@@ -292,7 +309,9 @@ function demoSetup(): Record<string, unknown> {
     ageCategory: 'ELITE',
     reducedTime: false,
     minRestMinutes: 0,
-    setupMode: 'open',
+    // The sanitiser normalises any other value to this default, so the shelf
+    // entry the two tests exercise is the same one 'open' would have produced.
+    setupMode: 'standard',
     groupCount: 1,
     doubleLeg: false,
     finalMode: 'ranking-matches',

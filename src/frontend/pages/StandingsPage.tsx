@@ -36,6 +36,7 @@ export function StandingsPage() {
     () => (state ? competitionProgress(state) : { finished: 0, total: 0 }),
     [state],
   );
+
   const tournamentName = useMemo(
     () => (state ? computeResults(state).tournamentName : null),
     [state],

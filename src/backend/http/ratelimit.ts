@@ -50,34 +50,45 @@ export class TokenBucketLimiter {
 
   consume(key: string, now = Date.now()): RateLimitDecision {
     const entry = this.buckets.get(key);
+
     if (!entry) {
       this.evictIfNeeded(now);
       // The bucket starts full, and this request is the first one to draw from
       // it, so it is seeded with one token already spent -- otherwise a fresh
       // key would be good for `capacity + 1` requests.
       this.buckets.set(key, { tokens: this.options.capacity - 1, lastRefill: now });
+
       return { allowed: true, retryAfterSec: 0, remaining: this.options.capacity - 1 };
     }
+
     const elapsedSec = Math.max(0, (now - entry.lastRefill) / 1000);
     entry.tokens = Math.min(this.options.capacity, entry.tokens + elapsedSec * this.options.refillPerSec);
     entry.lastRefill = now;
+
     if (entry.tokens < 1) {
       const retryAfterSec = Math.max(1, Math.ceil((1 - entry.tokens) / this.options.refillPerSec));
+
       return { allowed: false, retryAfterSec, remaining: 0 };
     }
+
     entry.tokens -= 1;
+
     return { allowed: true, retryAfterSec: 0, remaining: Math.floor(entry.tokens) };
   }
 
   private evictIfNeeded(now: number): void {
     if (this.buckets.size < this.maxBuckets) return;
+
     for (const [key, entry] of this.buckets) {
       if (now - entry.lastRefill > this.idleTtlMs) this.buckets.delete(key);
+
       if (this.buckets.size < this.maxBuckets) return;
     }
+
     // Still full of live clients: drop the oldest insertion, which is close
     // enough to oldest-inserted and costs nothing to maintain.
     const oldest = this.buckets.keys().next();
+
     if (!oldest.done) this.buckets.delete(oldest.value);
   }
 
@@ -116,22 +127,32 @@ export const HTTP_LIMITS = {
  * overall ceiling by spreading its requests over endpoints; the per-class
  * limiters then stop any single expensive route from eating the whole budget.
  */
-export function createHttpLimiters(): {
+/** The two calls the HTTP layer needs from the limiter set. */
+export type HttpLimiters = {
   check: (className: string, key: string) => RateLimitDecision;
   reset: () => void;
-} {
+};
+
+export function createHttpLimiters(): HttpLimiters {
   const limiters = new Map<string, TokenBucketLimiter>();
+
   for (const [name, options] of Object.entries(HTTP_LIMITS)) {
     limiters.set(name, new TokenBucketLimiter(options));
   }
+
+  // SAFETY: the loop above inserts one limiter per HTTP_LIMITS key and
+  // HTTP_LIMITS always contains `global`, so the entry exists.
   const global = limiters.get('global') as TokenBucketLimiter;
+
   return {
     check(className, key) {
       // The global budget is spent first, so exhausting it refuses regardless of
       // which endpoint is being asked for.
       const overall = global.consume(key);
+
       if (!overall.allowed) return overall;
       const scoped = limiters.get(className);
+
       return scoped ? scoped.consume(key) : overall;
     },
     reset() {
@@ -149,10 +170,15 @@ export function createHttpLimiters(): {
  */
 export function limitClassFor(path: string): string {
   if (path === '/api/network') return 'network';
+
   if (path === '/api/qr') return 'qr';
+
   if (path === '/api/state') return 'state';
+
   if (path.startsWith('/api/export/')) return 'export';
+
   if (path.startsWith('/api/')) return 'global';
+
   return 'static_';
 }
 
@@ -171,10 +197,13 @@ export function rateLimitMiddleware(
   return (request, response, next) => {
     const decision = check(limitClassFor(request.path), rateLimitKey(request));
     response.setHeader('X-RateLimit-Remaining', String(decision.remaining));
+
     if (decision.allowed) {
       next();
+
       return;
     }
+
     response.setHeader('Retry-After', String(decision.retryAfterSec));
     // 429 rather than 403: the request was understood and is temporarily
     // refused, which is what a client can act on by waiting.

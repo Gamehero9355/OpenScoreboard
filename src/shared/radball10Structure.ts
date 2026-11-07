@@ -62,6 +62,7 @@ export interface Radball10StructureEntry {
 
 /** The smallest group this structure is defined for: two, so rank 2 exists. */
 export const RADBALL_MIN_GROUP_SIZE = 2;
+
 /** The documented World Cup shape. */
 export const RADBALL_WORLD_CUP_GROUP_SIZE = 5;
 
@@ -71,6 +72,8 @@ export function placementKey(better: number, worse: number): RadballFinalKey {
 }
 
 function placementMatchType(rank: number): RadballMatchType {
+  // SAFETY: placementKey only ever forms `PLACEMENT_<better>_<worse>` keys, and
+  // the RadballMatchType union carries exactly that template as its placement member.
   return placementKey(2 * rank - 1, 2 * rank) as RadballMatchType;
 }
 
@@ -89,9 +92,11 @@ export function radballFinalKeys(groupSize: number): RadballFinalKey[] {
 /** Just the placement keys, ascending by the place they hand out. */
 export function placementKeys(groupSize: number): RadballFinalKey[] {
   const out: RadballFinalKey[] = [];
+
   for (let rank = groupSize; rank >= 3; rank -= 1) {
     out.push(placementKey(2 * rank - 1, 2 * rank));
   }
+
   return out;
 }
 
@@ -118,6 +123,7 @@ export function radball10FinalStructure(groupSize: number): Radball10StructureEn
   }
 
   const placement: Radball10StructureEntry[] = [];
+
   for (let rank = groupSize; rank >= 3; rank -= 1) {
     const better = 2 * rank - 1;
     const worse = 2 * rank;
@@ -214,13 +220,16 @@ export function radball10GroupSizeOf(state: TournamentState): number {
   const competition = state.radball;
   const first = competition?.groupOrder[0];
   const group = first ? competition?.groups[first] : null;
+
   return group?.teamIds.length ?? RADBALL_WORLD_CUP_GROUP_SIZE;
 }
 
 /** The group id a symbolic reference (`GROUP_A`/`GROUP_B`) points at. */
 export function radball10GroupIdOf(state: TournamentState, key: 'GROUP_A' | 'GROUP_B'): string | null {
   const competition = state.radball;
+
   if (!competition) return null;
   const index = key === 'GROUP_A' ? 0 : 1;
+
   return competition.groupOrder[index] ?? radball10GroupId(state.tournament?.id ?? '', index);
 }

@@ -41,6 +41,7 @@
  *    passed through untouched -- including field names, which are the
  *    organiser's words and never translated.
  */
+import { isString } from './types';
 
 /** Values substituted into a `{placeholder}`. */
 export type EventTextParams = Record<string, string | number>;
@@ -202,17 +203,21 @@ export type EventSentence = EventText | string;
  */
 export function renderEventText(key: EventTextKey, params?: EventTextParams): string {
   const template = EVENT_TEXTS[key];
+
   if (!params) return template;
+
   return template.replace(/\{(\w+)\}/g, (match, name: string) => {
     const value = params[name];
+
     return value === undefined || value === null ? match : String(value);
   });
 }
 
 /** The English wording of a pushed sentence, for storage and export. */
 export function sentenceMessage(sentence: EventSentence): string {
-  return typeof sentence === 'string' ? sentence : renderEventText(sentence.key, sentence.params);
+  return isString(sentence) ? sentence : renderEventText(sentence.key, sentence.params);
 }
 
-/** Every key in the table, for the catalogue completeness test. */
+// SAFETY: EVENT_TEXTS is written with exactly the catalogue keys, so its own key
+// list is the EventTextKey set by construction.
 export const EVENT_TEXT_KEYS = Object.keys(EVENT_TEXTS) as EventTextKey[];

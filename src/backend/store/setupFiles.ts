@@ -14,7 +14,8 @@
 import { mkdir, readdir, readFile, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { savedSetupSlug, savedTournamentsJson } from '../../shared/exports';
-import type { SavedTournamentLibrary } from '../../shared/types';
+import { isNumber, isRecord, isString } from '../../shared/types';
+import type { JsonValue, SavedTournamentLibrary } from '../../shared/types';
 import type { ImportSetupEntry } from '../tournament/saved';
 
 export const SETUP_FOLDER = 'setups';
@@ -35,27 +36,33 @@ function setupFolderPath(dataDir: string): string {
 function mirrorFilenames(library: SavedTournamentLibrary): Map<string, string> {
   const used = new Set<string>();
   const names = new Map<string, string>();
+
   for (const id of library.order) {
     const entry = library.entries[id];
+
     if (!entry) continue;
     const slug = savedSetupSlug(entry.name) || 'setup';
     let file = `saved-tournament-${slug}.json`;
+
     for (let n = 2; used.has(file.toLowerCase()); n += 1) {
       file = `saved-tournament-${slug}-${n}.json`;
     }
+
     // Case-insensitive on purpose: on Windows `A.json` and `a.json` are one
     // file, so two entries must not be handed names that differ in case only.
     used.add(file.toLowerCase());
     names.set(id, file);
   }
+
   return names;
 }
 
 /** Whether a file's text is one the mirror wrote (and may therefore remove). */
 function isMirrorDocument(raw: string): boolean {
   try {
-    const doc = JSON.parse(raw) as { mirror?: unknown } | null;
-    return typeof doc === 'object' && doc !== null && doc.mirror === true;
+    const doc: JsonValue = JSON.parse(raw);
+
+    return isRecord(doc) && doc.mirror === true;
   } catch {
     return false;
   }
@@ -71,6 +78,7 @@ async function reconcile(
   const names = mirrorFilenames(library);
 
   let listing: string[] = [];
+
   try {
     listing = await readdir(folder);
   } catch {
@@ -81,18 +89,23 @@ async function reconcile(
   // otherwise see its old file as extraneous *after* the new name was written
   // to the very same physical file on a case-insensitive file system.
   const desiredLower = new Set([...names.values()].map((name) => name.toLowerCase()));
+
   for (const name of listing) {
     if (!prune) break;
+
     if (!name.toLowerCase().endsWith('.json')) continue;
+
     if (desiredLower.has(name.toLowerCase())) continue;
     const path = join(folder, name);
     const raw = await readFile(path, 'utf8').catch(() => null);
+
     if (raw === null || !isMirrorDocument(raw)) continue;
     await unlink(path).catch(() => undefined);
   }
 
   for (const [id, file] of names) {
     const entry = library.entries[id];
+
     // Removed after the map was built; the reconcile this removal triggered
     // will not list the file at all.
     if (!entry) continue;
@@ -102,6 +115,7 @@ async function reconcile(
     const content = savedTournamentsJson([entry], entry.updatedAt, true);
     const path = join(folder, file);
     const existing = await readFile(path, 'utf8').catch(() => null);
+
     if (existing === content) continue;
     await writeFile(path, content, 'utf8');
   }
@@ -124,11 +138,14 @@ export function reconcileSetupFiles(
   options: { prune?: boolean } = {},
 ): Promise<void> {
   const prune = options.prune ?? true;
+
   const queued = queue.then(
     () => reconcile(dataDir, library, prune),
     () => reconcile(dataDir, library, prune),
   );
+
   queue = queued.catch(() => undefined);
+
   return queued;
 }
 
@@ -146,24 +163,19 @@ export interface SetupFolderContents {
 }
 
 /** One entry as it arrives from a portable shelf file. */
-function importEntryFrom(raw: unknown): ImportSetupEntry | null {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
-  const record = raw as {
-    id?: unknown;
-    name?: unknown;
-    setup?: unknown;
-    createdAt?: unknown;
-    updatedAt?: unknown;
-  };
-  if (typeof record.name !== 'string' || typeof record.setup !== 'object' || record.setup === null) {
-    return null;
-  }
+function importEntryFrom(raw: JsonValue | undefined): ImportSetupEntry | null {
+  if (!isRecord(raw)) return null;
+
+  const setup = raw.setup;
+
+  if (!isString(raw.name) || !(isRecord(setup) || Array.isArray(setup))) return null;
+
   return {
-    id: typeof record.id === 'string' && record.id ? record.id : null,
-    name: record.name,
-    setup: record.setup,
-    createdAt: typeof record.createdAt === 'number' ? record.createdAt : null,
-    updatedAt: typeof record.updatedAt === 'number' ? record.updatedAt : null,
+    id: isString(raw.id) && raw.id ? raw.id : null,
+    name: raw.name,
+    setup,
+    createdAt: isNumber(raw.createdAt) ? raw.createdAt : null,
+    updatedAt: isNumber(raw.updatedAt) ? raw.updatedAt : null,
   };
 }
 
@@ -175,37 +187,46 @@ function importEntryFrom(raw: unknown): ImportSetupEntry | null {
  */
 export async function readSetupFiles(dataDir: string): Promise<SetupFolderContents> {
   let listing: string[] = [];
+
   try {
     listing = await readdir(setupFolderPath(dataDir));
   } catch {
     return { files: [], unreadable: 0 };
   }
+
   const files: SetupFileEntry[] = [];
   let unreadable = 0;
+
   for (const name of listing.filter((entry) => entry.toLowerCase().endsWith('.json')).sort()) {
     const path = join(setupFolderPath(dataDir), name);
-    let doc: unknown;
+    let doc: JsonValue;
+
     try {
       doc = JSON.parse(await readFile(path, 'utf8'));
     } catch {
       unreadable += 1;
       continue;
     }
-    const record = doc as { kind?: unknown; entries?: unknown } | null;
-    if (!record || typeof record !== 'object' || record.kind !== 'saved-tournaments' || !Array.isArray(record.entries)) {
+
+    if (!isRecord(doc) || doc.kind !== 'saved-tournaments' || !Array.isArray(doc.entries)) {
       unreadable += 1;
       continue;
     }
+
     let usable = 0;
-    for (const raw of record.entries) {
+
+    for (const raw of doc.entries) {
       const entry = importEntryFrom(raw);
+
       if (entry) {
         files.push({ path, entry });
         usable += 1;
       }
     }
+
     if (usable === 0) unreadable += 1;
   }
+
   return { files, unreadable };
 }
 

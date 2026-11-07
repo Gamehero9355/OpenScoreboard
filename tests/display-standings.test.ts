@@ -30,6 +30,7 @@ afterEach(async () => {
 async function makeStore(label: string): Promise<TestStore> {
   const store = await createTestStore(label);
   openStores.push(store);
+
   return store;
 }
 
@@ -39,6 +40,7 @@ async function makeWorldCup(label: string): Promise<TestStore> {
   run(store.store, adminCtx(store.store), (state, ctx, mut) => {
     buildRadball10Demo(state, ctx, mut);
   });
+
   return store;
 }
 
@@ -101,6 +103,7 @@ describe('the game a paused display shows', () => {
     // Two unpinned groups: the match on the field is the only thing that says
     // which group that field is running.
     const store = await makeStore('pause-game-unpinned');
+
     const participants: ParticipantInput[] = Array.from({ length: 6 }, (_, index) => ({
       name: `Team ${index + 1}`,
       team: null,
@@ -108,6 +111,7 @@ describe('the game a paused display shows', () => {
       checkedIn: true,
       players: [`P${index + 1}a`, `P${index + 1}b`],
     }));
+
     run(store.store, adminCtx(store.store), (state, ctx, mut) => {
       createTournament(
         state,
@@ -129,17 +133,20 @@ describe('the game a paused display shows', () => {
     const state = store.store.state;
     const groups = state.radball?.groupOrder ?? [];
     expect(groups).toHaveLength(2);
+
     // The second group's fixture onto Field 1. The fields are emptied first:
     // the other group's fixture already sits on Field 2, and a team cannot
     // play on two fields at once.
     const foreign = Object.values(state.matches).find(
       (match) => match.radball?.groupId === groups[1] && !match.fieldId,
     );
+
     expect(foreign).toBeDefined();
     run(store.store, adminCtx(store.store), (s, c, mut) => {
       for (const field of Object.values(s.fields)) {
         if (field.matchId) unassignField(s, field.id, c, mut);
       }
+
       assignMatchToField(s, foreign!.id, '1', c, mut);
     });
     const after = store.store.state;

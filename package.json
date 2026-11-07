@@ -37,6 +37,7 @@
     "ws": "^8.18.0"
   },
   "devDependencies": {
+    "@oxlint/plugins": "1.87.0",
     "@types/express": "^4.17.21",
     "@types/node": "^22.10.1",
     "@types/qrcode": "^1.5.5",

@@ -56,10 +56,13 @@ export function SavedTournamentsPanel({
     setBusy(true);
     const result = await live.command('setup.rename', { id: renaming.id, name });
     setBusy(false);
+
     if (!result.ok) {
       live.pushToast('error', result.error ?? t('err.generic'));
+
       return;
     }
+
     setRenaming(null);
     live.pushToast('success', t('saved.renamedToast', { name }));
   };
@@ -69,10 +72,13 @@ export function SavedTournamentsPanel({
     setBusy(true);
     const result = await live.command('setup.remove', { id: removing.id });
     setBusy(false);
+
     if (!result.ok) {
       live.pushToast('error', result.error ?? t('err.generic'));
+
       return;
     }
+
     setRemoving(null);
     live.pushToast('info', t('saved.removedToast', { name: removing.name }));
   };
@@ -112,6 +118,7 @@ export function SavedTournamentsPanel({
                         // One summary per example, not three translations of
                         // the same sentence per render.
                         const summary = savedSetupSummary(example.setup, asTranslate(t));
+
                         return `${summary.format} · ${summary.roster} · ${summary.rule} · ${t('saved.shipsWithApp')}`;
                       })()}
                     </span>
@@ -187,6 +194,7 @@ function SavedSetupCard({
   const { t } = useI18n();
   const label = savedSetupLabel(entry);
   const facts = savedSetupFacts(entry, Date.now(), t);
+
   return (
     <li className={cx('setup-shelf__card', active && 'setup-shelf__card--active')}>
       <div className="setup-shelf__main">
@@ -259,6 +267,7 @@ export function SaveSetupDialog({
   const tooLong = trimmed.length > MAX_LABEL;
   const replaces = clash !== null && trimmed.toLowerCase() === clash.name.toLowerCase();
   const canSave = trimmed.length > 0 && !tooLong;
+
   return (
     <Modal
       title={t('action.save')}
@@ -319,6 +328,7 @@ function RenameSetupDialog({
   const trimmed = name.trim();
   const tooLong = trimmed.length > MAX_LABEL;
   const unchanged = trimmed === entry.name;
+
   return (
     <Modal
       title={t('action.rename')}

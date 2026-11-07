@@ -33,14 +33,14 @@ import { activeLocale, hasMessage, tr, type MessageKey } from './i18n';
 import { decisionReasonLabel, groupNameLabel, roundNameLabel } from './radball';
 
 /** Score action kinds as the engine names them, for the "Undo: …" lines. */
-const ACTION_KEYS: Record<string, MessageKey> = {
-  score: 'eventAction.score',
-  undo: 'eventAction.undo',
-  redo: 'eventAction.redo',
-  correct: 'eventAction.correct',
-  reset: 'eventAction.reset',
-  auto: 'eventAction.auto',
-};
+const ACTION_KEYS = new Map<string, MessageKey>([
+  ['score', 'eventAction.score'],
+  ['undo', 'eventAction.undo'],
+  ['redo', 'eventAction.redo'],
+  ['correct', 'eventAction.correct'],
+  ['reset', 'eventAction.reset'],
+  ['auto', 'eventAction.auto'],
+]);
 
 /**
  * Translate one value before it is substituted.
@@ -54,11 +54,13 @@ const ACTION_KEYS: Record<string, MessageKey> = {
  */
 function localiseParam(name: string, value: string | number, all: EventTextParams): string | number {
   const text = String(value);
+
   switch (name) {
     case 'round':
       return roundNameLabel(text);
     case 'label':
       if (activeLocale() !== 'de' || all.labelTitle === undefined) return value;
+
       return roundNameLabel(String(all.labelTitle));
     case 'rounds':
       // A ' → '-joined schedule ("Semifinals → Final"); the separator is a
@@ -69,11 +71,13 @@ function localiseParam(name: string, value: string | number, all: EventTextParam
     case 'reason':
       return decisionReasonLabel(text);
     case 'action': {
-      const key = ACTION_KEYS[text];
+      const key = ACTION_KEYS.get(text);
+
       // An unknown kind is a machine enum this module has never seen; it is
       // passed through rather than guessed at, exactly as decision reasons are.
       return key ? tr(key) : text;
     }
+
     default:
       return value;
   }
@@ -82,9 +86,11 @@ function localiseParam(name: string, value: string | number, all: EventTextParam
 function localiseParams(params?: EventTextParams): EventTextParams | undefined {
   if (!params) return undefined;
   const out: EventTextParams = {};
+
   for (const [name, value] of Object.entries(params)) {
     out[name] = localiseParam(name, value, params);
   }
+
   return out;
 }
 
@@ -97,6 +103,7 @@ function localiseParams(params?: EventTextParams): EventTextParams | undefined {
  */
 export function sentenceLine(text: EventText | undefined, message: string): string {
   if (!text || !hasMessage(text.key)) return message;
+
   return tr(text.key, localiseParams(text.params));
 }
 

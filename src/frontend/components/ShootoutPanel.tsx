@@ -20,13 +20,16 @@ interface AttemptDotProps {
 
 function AttemptDot({ hit, suddenDeath, index }: AttemptDotProps) {
   const { t } = useI18n();
+
   const outcome = suddenDeath
     ? ` · ${t('radball.suddenDeathLabel')}`
     : hit
       ? ` · ${t('radball.goal')}`
       : ` · ${t('radball.miss')}`;
+
   const attempt = `${t('radball.shootout')} ${index + 1}`;
   const result = hit ? t('radball.goal') : t('radball.miss');
+
   return (
     <span
       className={cx('rb-dot', hit ? 'rb-dot--hit' : 'rb-dot--miss', suddenDeath && 'rb-dot--sd')}
@@ -57,6 +60,7 @@ function SideRow({
 }) {
   const { t } = useI18n();
   const hits = attempts.filter((attempt) => attempt.hit).length;
+
   return (
     <div className={cx('rb-shootout__side', active && 'rb-shootout__side--active')}>
       <div className="rb-shootout__team">

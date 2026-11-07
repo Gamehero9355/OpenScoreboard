@@ -30,6 +30,8 @@ import {
 } from '../../shared/types';
 import { EngineError } from '../util/errors';
 import { isRecordKeySafe } from '../../shared/protocol';
+import { isBoolean, isNumber, isRecord, isString } from '../../shared/types';
+import type { JsonValue } from '../../shared/types';
 import type { Ctx, Mutation } from './state';
 import { pushEvent } from './state';
 
@@ -39,13 +41,21 @@ import { pushEvent } from './state';
  * client cannot grow the snapshot without bound.
  */
 export const MAX_SAVED_TOURNAMENTS = 64;
+
 const MAX_LABEL = 80;
+
 const MAX_NAME = 24;
+
 const MAX_ROSTER_ROWS = 512;
+
 const MAX_MANUAL_SLOTS = 512;
+
 const MAX_INCREMENTS = 6;
+
 const MIN_DURATION_SEC = 10;
+
 const MAX_DURATION_SEC = 120 * 60;
+
 /** A round label is what the match itself shows, so it is the same 24 as a field name. */
 const MAX_ROUND_NAME = 24;
 
@@ -60,10 +70,6 @@ export interface SaveTournamentSetupInput {
   setup: SavedTournamentSetup;
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
 /**
  * Library records are plain objects, so a lookup of `entries["__proto__"]`
  * resolves through the prototype chain and comes back truthy -- an id from a
@@ -73,17 +79,16 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  */
 function ownEntry(library: SavedTournamentLibrary, id: string): SavedTournamentEntry | undefined {
   if (!Object.prototype.hasOwnProperty.call(library.entries, id)) return undefined;
+
   return library.entries[id];
 }
 
-function bool(value: unknown, fallback: boolean): boolean {
-  return typeof value === 'boolean' ? value : fallback;
+function bool(value: JsonValue | undefined, fallback: boolean): boolean {
+  return isBoolean(value) ? value : fallback;
 }
 
-function int(value: unknown, fallback: number, min: number, max: number): number {
-  return typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max
-    ? value
-    : fallback;
+function int(value: JsonValue | undefined, fallback: number, min: number, max: number): number {
+  return isNumber(value) && Number.isInteger(value) && value >= min && value <= max ? value : fallback;
 }
 
 /**
@@ -93,21 +98,24 @@ function int(value: unknown, fallback: number, min: number, max: number): number
  * they get back, and silently dropping the tail of one would lose teams without
  * a word. Oversized input is refused by `assertUsable` instead, with a reason.
  */
-function rosterText(value: unknown, fieldCount: number): string[] {
+function rosterText(value: JsonValue | undefined, fieldCount: number): string[] {
   const source = Array.isArray(value) ? value : [];
   const out: string[] = [];
+
   for (let index = 0; index < fieldCount; index += 1) {
     const raw = source[index];
-    out.push(typeof raw === 'string' ? raw : '');
+    out.push(isString(raw) ? raw : '');
   }
+
   return out;
 }
 
-function manualSlots(value: unknown): (string | null)[] {
+function manualSlots(value: JsonValue | undefined): (string | null)[] {
   if (!Array.isArray(value)) return [];
+
   return value
     .slice(0, MAX_MANUAL_SLOTS)
-    .map((entry) => (typeof entry === 'string' && entry.length > 0 ? entry.slice(0, 200) : null));
+    .map((entry) => (isString(entry) && entry.length > 0 ? entry.slice(0, 200) : null));
 }
 
 /**
@@ -121,20 +129,26 @@ function manualSlots(value: unknown): (string | null)[] {
  * fields becomes null, because pinning a fixture to a field that does not exist
  * is exactly the kind of silent surprise the shelf should not carry.
  */
-function manualMatches(value: unknown, fieldCount: number): SavedManualMatch[] {
+function manualMatches(value: JsonValue | undefined, fieldCount: number): SavedManualMatch[] {
   if (!Array.isArray(value)) return [];
   const out: SavedManualMatch[] = [];
+
   for (const raw of value.slice(0, MAX_MANUAL_MATCHES)) {
     if (!isRecord(raw)) continue;
-    const side = (entry: unknown): string | null =>
-      typeof entry === 'string' && entry.length > 0 ? entry.slice(0, 200) : null;
-    const round = typeof raw.round === 'string' ? raw.round.trim().slice(0, MAX_ROUND_NAME) : '';
+
+    const side = (entry: JsonValue | undefined): string | null =>
+      isString(entry) && entry.length > 0 ? entry.slice(0, 200) : null;
+
+    const round = isString(raw.round) ? raw.round.trim().slice(0, MAX_ROUND_NAME) : '';
+
     const fieldIndex =
-      typeof raw.fieldIndex === 'number' && Number.isInteger(raw.fieldIndex) && raw.fieldIndex >= 0 && raw.fieldIndex < fieldCount
+      isNumber(raw.fieldIndex) && Number.isInteger(raw.fieldIndex) && raw.fieldIndex >= 0 && raw.fieldIndex < fieldCount
         ? raw.fieldIndex
         : null;
+
     out.push({ a: side(raw.a), b: side(raw.b), round, fieldIndex });
   }
+
   return out;
 }
 
@@ -144,17 +158,21 @@ function manualMatches(value: unknown, fieldCount: number): SavedManualMatch[] {
  * throws the whole list away rather than quietly leaving the host with a
  * half-populated bracket and no warning.
  */
-function scoringIncrements(value: unknown): number[] {
+function scoringIncrements(value: JsonValue | undefined): number[] {
   const fallback = [1, 2, 3];
+
   if (!Array.isArray(value) || value.length === 0 || value.length > MAX_INCREMENTS) return fallback;
   const out: number[] = [];
+
   for (const entry of value) {
-    if (typeof entry !== 'number' || !Number.isInteger(entry) || entry === 0 || Math.abs(entry) > 99) {
+    if (!isNumber(entry) || !Number.isInteger(entry) || entry === 0 || Math.abs(entry) > 99) {
       return fallback;
     }
+
     if (out.includes(entry)) return fallback;
     out.push(entry);
   }
+
   return out;
 }
 
@@ -163,25 +181,31 @@ function scoringIncrements(value: unknown): number[] {
  * silently except a genuinely malformed row, and the field roster trimmed to
  * the fields the setup actually has.
  */
-export function sanitiseSavedTournamentSetup(input: unknown): SavedTournamentSetup {
+export function sanitiseSavedTournamentSetup(
+  input: JsonValue | SavedTournamentSetup | undefined,
+): SavedTournamentSetup {
   const base = emptySavedTournamentSetup();
+
   if (!isRecord(input)) return base;
+
   const names = Array.isArray(input.fieldNames)
     ? input.fieldNames
-        .filter((entry): entry is string => typeof entry === 'string')
+        .filter((entry): entry is string => isString(entry))
         .map((entry) => entry.trim().slice(0, MAX_NAME))
         .filter(Boolean)
         .slice(0, MAX_FIELDS)
     : [];
+
   const fieldNames = names.length > 0 ? names : base.fieldNames;
   const age = isRadballAgeCategory(input.ageCategory) ? input.ageCategory : base.ageCategory;
   const setupMode = isRadballSetupMode(input.setupMode) ? input.setupMode : base.setupMode;
   const finalMode = isRadballFinalMode(input.finalMode) ? input.finalMode : base.finalMode;
-  const seedValue =
-    typeof input.seedValue === 'string' ? input.seedValue.trim().slice(0, 20) : base.seedValue;
+
+  const seedValue = isString(input.seedValue) ? input.seedValue.trim().slice(0, 20) : base.seedValue;
+
   return {
     version: 1,
-    name: typeof input.name === 'string' ? input.name.trim().slice(0, MAX_LABEL) : '',
+    name: isString(input.name) ? input.name.trim().slice(0, MAX_LABEL) : '',
     format: isTournamentFormat(input.format) ? input.format : base.format,
     fieldNames,
     fieldBulk: rosterText(input.fieldBulk, fieldNames.length),
@@ -215,16 +239,22 @@ export function sanitiseSavedTournamentSetup(input: unknown): SavedTournamentSet
  */
 function assertUsable(entry: { name: string; setup: SavedTournamentSetup }): void {
   if (!entry.name) throw new EngineError('BAD_REQUEST', 'Give this setup a name so you can find it again.');
+
   if (entry.name.length > MAX_LABEL) {
     throw new EngineError('BAD_REQUEST', `The name must be ${MAX_LABEL} characters or fewer.`);
   }
+
   const { setup } = entry;
+
   if (!setup.name) throw new EngineError('BAD_REQUEST', 'The setup needs a tournament name.');
+
   if (setup.fieldNames.length < 1) {
     throw new EngineError('BAD_REQUEST', 'A setup needs at least one playing field.');
   }
+
   const roster = setup.format === 'radball' ? setup.radballBulk : setup.fieldBulk;
   const rows = roster.reduce((sum, text) => sum + (text.trim() ? text.split(/\r?\n/).length : 0), 0);
+
   if (setup.format === 'radball' ? rows < 3 : rows < 2) {
     throw new EngineError(
       'BAD_REQUEST',
@@ -233,15 +263,18 @@ function assertUsable(entry: { name: string; setup: SavedTournamentSetup }): voi
         : 'A setup needs at least 2 participants.',
     );
   }
+
   if (rows > MAX_ROSTER_ROWS) {
     throw new EngineError('BAD_REQUEST', `A setup holds at most ${MAX_ROSTER_ROWS} roster rows.`);
   }
+
   // A manual schedule with no fixture in it cannot create a tournament: the
   // engine has nothing to put on the board and nothing the host could fix on the
   // review step. Refused here, where the wizard is still open and the roster is
   // still in front of them.
   if (setup.format === 'manual-schedule') {
     const usable = setup.manualMatches.filter((entry) => entry.a && entry.b).length;
+
     if (usable === 0) {
       throw new EngineError(
         'BAD_REQUEST',
@@ -249,11 +282,13 @@ function assertUsable(entry: { name: string; setup: SavedTournamentSetup }): voi
       );
     }
   }
+
   for (const text of roster) {
-    if (typeof text === 'string' && text.length > MAX_ROSTER_CHARS) {
+    if (text.length > MAX_ROSTER_CHARS) {
       throw new EngineError('BAD_REQUEST', `One field's roster is too long to save (max ${MAX_ROSTER_CHARS} characters).`);
     }
   }
+
   // The World Cup preset plays one group per field, so the shelf refuses exactly
   // what the wizard refuses: a team on a third field, or two field rosters that
   // are not the two equal groups of at least two the final phase pairs A-rank
@@ -265,16 +300,19 @@ function assertUsable(entry: { name: string; setup: SavedTournamentSetup }): voi
         'The World Cup format needs two playing fields: Group A on field 1, Group B on field 2.',
       );
     }
+
     const counts = setup.radballBulk.map((text) => text.split(/\r?\n/).filter((line) => line.trim()).length);
     const groupA = counts[0] ?? 0;
     const groupB = counts[1] ?? 0;
     const [fieldA = 'field 1', fieldB = 'field 2'] = setup.fieldNames;
+
     if (counts.slice(2).some((count) => count > 0)) {
       throw new EngineError(
         'BAD_REQUEST',
         `The World Cup format plays one group per field: put every team on ${fieldA} or ${fieldB}.`,
       );
     }
+
     if (groupA !== groupB) {
       throw new EngineError(
         'BAD_REQUEST',
@@ -308,20 +346,26 @@ export function saveTournamentSetup(
   const library = state.savedTournaments;
   const setup = sanitiseSavedTournamentSetup(input.setup);
   const existing = input.id ? ownEntry(library, input.id) : undefined;
+
   if (input.id && !existing) {
     throw new EngineError('NOT_FOUND', 'That saved setup is no longer on the shelf.');
   }
+
   const fallbackLabel = setup.name;
   const name = (input.name ?? '').trim() || (existing?.name ?? fallbackLabel);
+
   const clash = Object.values(library.entries).find(
     (entry) => entry.id !== existing?.id && entry.name.toLowerCase() === name.toLowerCase(),
   );
+
   if (clash) {
     throw new EngineError('CONFLICT', `The shelf already holds a setup called "${clash.name}".`);
   }
+
   if (!existing && library.order.length >= MAX_SAVED_TOURNAMENTS) {
     throw new EngineError('BAD_REQUEST', `The shelf holds at most ${MAX_SAVED_TOURNAMENTS} saved setups.`);
   }
+
   const entry: SavedTournamentEntry = existing
     ? { ...existing, name, setup, updatedAt: ctx.now }
     : {
@@ -331,8 +375,10 @@ export function saveTournamentSetup(
         createdAt: ctx.now,
         updatedAt: ctx.now,
       };
+
   assertUsable(entry);
   library.entries[entry.id] = entry;
+
   if (!existing) library.order.push(entry.id);
   markDirty(mut);
   pushEvent(
@@ -341,6 +387,7 @@ export function saveTournamentSetup(
     { key: existing ? 'event.setupUpdated' : 'event.setupSaved', params: { name: entry.name } },
     { data: { setupId: entry.id } },
   );
+
   return entry;
 }
 
@@ -354,21 +401,26 @@ export function renameTournamentSetup(
 ): SavedTournamentEntry {
   const library = state.savedTournaments;
   const entry = ownEntry(library, id);
+
   if (!entry) throw new EngineError('NOT_FOUND', 'That saved setup is no longer on the shelf.');
   const name = rawName.trim();
   assertUsable({ name, setup: entry.setup });
+
   const clash = Object.values(library.entries).find(
     (other) => other.id !== id && other.name.toLowerCase() === name.toLowerCase(),
   );
+
   if (clash) {
     throw new EngineError('CONFLICT', `The shelf already holds a setup called "${clash.name}".`);
   }
+
   entry.name = name;
   entry.updatedAt = ctx.now;
   markDirty(mut);
   pushEvent(mut, 'SETUP_UPDATED', { key: 'event.setupRenamed', params: { name } }, {
     data: { setupId: id },
   });
+
   return entry;
 }
 
@@ -379,6 +431,7 @@ export function removeTournamentSetup(
 ): SavedTournamentEntry {
   const library = state.savedTournaments;
   const entry = ownEntry(library, id);
+
   if (!entry) throw new EngineError('NOT_FOUND', 'That saved setup is no longer on the shelf.');
   delete library.entries[id];
   library.order = library.order.filter((entryId) => entryId !== id);
@@ -386,6 +439,7 @@ export function removeTournamentSetup(
   pushEvent(mut, 'SETUP_REMOVED', { key: 'event.setupRemoved', params: { name: entry.name } }, {
     data: { setupId: id },
   });
+
   return entry;
 }
 
@@ -395,10 +449,16 @@ export interface ImportSetupEntry {
   id?: string | null;
   name: string;
   /** Judged only by `sanitiseSavedTournamentSetup`, as everywhere else. */
-  setup: unknown;
+  setup: JsonValue;
   createdAt?: number | null;
   updatedAt?: number | null;
 }
+
+/** How a bulk import went: entries filed on the shelf and rows skipped. */
+export type ImportSetupsOutcome = {
+  added: number;
+  skipped: number;
+};
 
 /**
  * Bulk-file entries from another installation's shelf.
@@ -414,30 +474,38 @@ export function importTournamentSetups(
   inputs: ImportSetupEntry[],
   ctx: Ctx,
   mut: Mutation,
-): { added: number; skipped: number } {
+): ImportSetupsOutcome {
   const library = state.savedTournaments;
   const claimed = new Set(Object.values(library.entries).map((entry) => entry.name.toLowerCase()));
   const taken = (name: string): boolean => claimed.has(name.toLowerCase());
+
   const claim = (name: string): string => {
     claimed.add(name.toLowerCase());
+
     return name;
   };
+
   const uniqueName = (name: string): string => {
     if (!taken(name)) return claim(name);
     let n = 2;
+
     while (taken(`${name} (${n})`)) n += 1;
+
     return claim(`${name} (${n})`);
   };
+
   const stamp = (value: number | null | undefined): number =>
-    typeof value === 'number' && Number.isFinite(value) ? value : ctx.now;
+    isNumber(value) && Number.isFinite(value) ? value : ctx.now;
 
   let added = 0;
   let skipped = 0;
+
   for (const raw of inputs) {
     if (library.order.length >= MAX_SAVED_TOURNAMENTS) {
       skipped += 1;
       continue;
     }
+
     const setup = sanitiseSavedTournamentSetup(raw.setup);
     const name = (raw.name ?? '').trim().slice(0, MAX_LABEL) || setup.name.trim().slice(0, MAX_LABEL);
     // An incoming id is ADOPTED when it is free, so it becomes a record key:
@@ -445,6 +513,7 @@ export function importTournamentSetups(
     // validator refuses it) is ignored and the entry files under a fresh id.
     const adoptId = raw.id && isRecordKeySafe(raw.id) ? raw.id : null;
     const existing = adoptId ? ownEntry(library, adoptId) : undefined;
+
     if (
       existing &&
       existing.name === name &&
@@ -453,12 +522,14 @@ export function importTournamentSetups(
       skipped += 1;
       continue;
     }
+
     try {
       assertUsable({ name, setup });
     } catch {
       skipped += 1;
       continue;
     }
+
     const entry: SavedTournamentEntry = {
       // A known id with different content gets a fresh identity, so importing
       // never overwrites a shelf entry the host already has.
@@ -467,16 +538,17 @@ export function importTournamentSetups(
       setup,
       createdAt: stamp(raw.createdAt),
       updatedAt:
-        typeof raw.updatedAt === 'number' && Number.isFinite(raw.updatedAt)
-          ? raw.updatedAt
-          : stamp(raw.createdAt),
+        isNumber(raw.updatedAt) && Number.isFinite(raw.updatedAt) ? raw.updatedAt : stamp(raw.createdAt),
     };
+
     library.entries[entry.id] = entry;
     library.order.push(entry.id);
     added += 1;
   }
+
   if (added > 0) {
     markDirty(mut);
+
     // Four shapes, the same reason `importLibraryTeams` splits one/many: the
     // singular needs its own sentence in both languages.
     const key =
@@ -487,8 +559,10 @@ export function importTournamentSetups(
         : skipped > 0
           ? 'event.setupsImportedSkipped'
           : 'event.setupsImported';
+
     pushEvent(mut, 'SETUPS_IMPORTED', { key, params: { n: added, skipped } });
   }
+
   return { added, skipped };
 }
 
@@ -497,48 +571,63 @@ export function importTournamentSetups(
  * that cannot be made sense of are dropped rather than refusing to start, so a
  * hand-edited file can never take the whole scoreboard down with it.
  */
-export function sanitiseSavedTournamentLibrary(input: unknown): SavedTournamentLibrary {
+export function sanitiseSavedTournamentLibrary(
+  input: JsonValue | SavedTournamentLibrary | undefined,
+): SavedTournamentLibrary {
   if (!isRecord(input)) return emptySavedTournamentLibrary();
   const source = isRecord(input.entries) ? input.entries : {};
   const entries: Record<string, SavedTournamentEntry> = {};
+
   for (const [id, value] of Object.entries(source)) {
     if (!id || !isRecordKeySafe(id) || !isRecord(value)) continue;
-    const name = typeof value.name === 'string' ? value.name.trim().slice(0, MAX_LABEL) : '';
+    const name = isString(value.name) ? value.name.trim().slice(0, MAX_LABEL) : '';
+
     if (!name) continue;
     const setup = sanitiseSavedTournamentSetup(value.setup);
+
     // A shelf entry with nothing to create is noise the host cannot act on.
     if (setup.format === 'radball' ? countRows(setup.radballBulk) < 3 : countRows(setup.fieldBulk) < 2) {
       continue;
     }
-    const createdAt = typeof value.createdAt === 'number' ? value.createdAt : Date.now();
+
+    const createdAt = isNumber(value.createdAt) ? value.createdAt : Date.now();
     entries[id] = {
       id,
       name,
       setup,
       createdAt,
-      updatedAt: typeof value.updatedAt === 'number' ? value.updatedAt : createdAt,
+      updatedAt: isNumber(value.updatedAt) ? value.updatedAt : createdAt,
     };
   }
+
   // The first name to claim a spelling keeps it, so two cards that say the same
   // thing can never leave the host choosing between identical entries.
   const claimed = new Set<string>();
+
   for (const id of Object.keys(entries)) {
     const entry = entries[id];
+
     if (!entry) continue;
     const key = entry.name.toLowerCase();
+
     if (claimed.has(key)) {
       delete entries[id];
       continue;
     }
+
     claimed.add(key);
   }
+
   const order = Array.isArray(input.order)
-    ? input.order.filter((id): id is string => typeof id === 'string' && Boolean(entries[id]))
+    ? input.order.filter((id): id is string => isString(id) && Boolean(entries[id]))
     : [];
+
   const seen = new Set(order);
+
   for (const id of Object.keys(entries)) {
     if (!seen.has(id)) order.push(id);
   }
+
   return { entries, order };
 }
 

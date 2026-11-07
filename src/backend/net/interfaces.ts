@@ -36,15 +36,20 @@ const VIRTUAL_HINTS = [
 ];
 
 const WIFI_HINTS = ['wi-fi', 'wifi', 'wlan', 'wireless'];
+
 const WIRED_HINTS = ['ethernet', 'eth', 'lan'];
 
 export function isPrivateIpv4(address: string): boolean {
   // A dotted quad is four octets by definition, so after the length check the
   // first two are always present -- `noUncheckedIndexedAccess` cannot see that.
   const [a = -1, b = -1] = address.split('.').map(Number);
+
   if (a === 10) return true;
+
   if (a === 172 && b >= 16 && b <= 31) return true;
+
   if (a === 192 && b === 168) return true;
+
   return false;
 }
 
@@ -54,25 +59,33 @@ function isLinkLocal(address: string): boolean {
 
 function looksVirtual(name: string): boolean {
   const lower = name.toLowerCase();
+
   return VIRTUAL_HINTS.some((hint) => lower.includes(hint));
 }
 
 export function listCandidates(): Candidate[] {
   const candidates: Candidate[] = [];
   const interfaces = networkInterfaces();
+
   for (const [name, entries] of Object.entries(interfaces)) {
     for (const entry of entries ?? []) {
       if (entry.family !== 'IPv4') continue;
+
       if (entry.internal) continue;
       const lower = name.toLowerCase();
       const virtual = looksVirtual(lower);
       const isPrivate = isPrivateIpv4(entry.address);
       const linkLocal = isLinkLocal(entry.address);
       let score = 0;
+
       if (isPrivate) score += 100;
+
       if (!linkLocal) score += 20;
+
       if (WIFI_HINTS.some((hint) => lower.includes(hint))) score += 30;
+
       if (WIRED_HINTS.some((hint) => lower.includes(hint))) score += 25;
+
       if (virtual) score -= 80;
       candidates.push({
         iface: name,
@@ -85,17 +98,23 @@ export function listCandidates(): Candidate[] {
       });
     }
   }
+
   return candidates.sort((a, b) => b.score - a.score || a.iface.localeCompare(b.iface));
 }
 
 export function pickPrimaryIp(preferred: string | null = null): string | null {
   const candidates = listCandidates();
+
   if (preferred) {
     const match = candidates.find((c) => c.address === preferred);
+
     if (match) return match.address;
   }
+
   const best = candidates.find((c) => !c.isLinkLocal && !c.isVirtual);
+
   if (best) return best.address;
+
   return candidates.find((c) => !c.isLinkLocal)?.address ?? null;
 }
 
@@ -111,9 +130,12 @@ export function buildNetworkInfo(options: NetworkOptions): NetworkInfo {
   const candidates = listCandidates();
   const primaryIp = pickPrimaryIp(options.preferredHost);
   const usable = candidates.filter((c) => !c.isLinkLocal);
+
   const status: NetworkInfo['status'] =
     usable.length === 0 ? 'NO_NETWORK_CONNECTION' : primaryIp === null ? 'LOOPBACK_ONLY' : 'CONNECTED';
+
   const host = options.preferredHost && !isIpLiteral(options.preferredHost) ? options.preferredHost : primaryIp;
+
   return {
     primaryIp,
     allIps: usable.map((c) => ({ iface: c.iface, address: c.address, family: c.family })),
@@ -143,10 +165,15 @@ export function isIpLiteral(value: string): boolean {
  */
 export function allowedHostsFor(network: NetworkInfo): Set<string> {
   const hosts = new Set<string>(['localhost', '127.0.0.1', '0.0.0.0', '[::1]', '::1', '::']);
+
   if (network.mdnsName) hosts.add(network.mdnsName.toLowerCase());
+
   if (network.hostname) hosts.add(network.hostname.toLowerCase());
+
   if (network.primaryIp) hosts.add(network.primaryIp);
+
   for (const candidate of network.allIps) hosts.add(candidate.address);
+
   return hosts;
 }
 

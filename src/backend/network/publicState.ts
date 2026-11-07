@@ -21,6 +21,7 @@ export function buildPublicState(args: {
   linkContext: () => LinkContext;
 }): PublicState {
   const { state, network, scope, linkContext } = args;
+
   return {
     protocol: PROTOCOL_VERSION,
     state: { ...state, events: state.events.slice(-CLIENT_EVENT_LIMIT) },

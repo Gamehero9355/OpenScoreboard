@@ -17,12 +17,14 @@ import {
   normaliseLocale,
   translate,
   translatedKeyCount,
+  type Locale,
   type MessageKey,
 } from '../src/frontend/lib/i18n';
 import { localeOverrideStore } from '../src/frontend/lib/useI18n';
 import { validateSettingsPatch } from '../src/shared/protocol';
 import { DEFAULT_SETTINGS } from '../src/backend/tournament/defaults';
 
+// SAFETY: the English catalogue is the source of truth, so its own keys are exactly the MessageKey union; Object.keys only sees strings
 const ALL_KEYS = Object.keys(MESSAGES.en) as MessageKey[];
 
 describe('the catalogue', () => {
@@ -84,6 +86,7 @@ describe('the catalogue', () => {
     // A template whose placeholders disagree between languages produces a
     // string with a literal `{n}` on screen, which is worse than English.
     const placeholders = (template: string) => (template.match(/\{(\w+)\}/g) ?? []).sort();
+
     for (const key of ALL_KEYS) {
       expect(placeholders(MESSAGES.de[key]), `${key} (de)`).toEqual(placeholders(MESSAGES.en[key]));
     }
@@ -91,6 +94,7 @@ describe('the catalogue', () => {
 
   it('keeps every placeholder name the same on both sides', () => {
     const names = (template: string) => [...(template.match(/\{(\w+)\}/g) ?? [])].map((m) => m.slice(1, -1)).sort();
+
     for (const key of ALL_KEYS) {
       expect(names(MESSAGES.de[key]), `${key} (de)`).toEqual(names(MESSAGES.en[key]));
     }
@@ -185,14 +189,17 @@ describe('the per-device override is shared, not per component', () => {
     // private copy, which is the regression this test exists for.
     let seenByFirst = store.get();
     let seenBySecond = store.get();
+
     const offA = store.subscribe(() => {
       first += 1;
       seenByFirst = store.get();
     });
+
     const offB = store.subscribe(() => {
       second += 1;
       seenBySecond = store.get();
     });
+
     try {
       store.set('de');
       expect(first).toBeGreaterThan(0);
@@ -218,9 +225,11 @@ describe('the per-device override is shared, not per component', () => {
     const store = localeOverrideStore;
     const original = store.get();
     let count = 0;
+
     const off = store.subscribe(() => {
       count += 1;
     });
+
     store.set('de');
     const afterFirst = count;
     off();
@@ -232,10 +241,13 @@ describe('the per-device override is shared, not per component', () => {
   it('survives a value that is not a language', () => {
     const store = localeOverrideStore;
     const original = store.get();
+
     try {
       // Written by an older build or hand-edited storage: it must not reach the
       // catalogue and render as an empty screen.
-      store.set('fr' as never);
+      const bogus: string = 'fr';
+      // SAFETY: hand-edited storage can hold any string; the override store has to survive one
+      store.set(bogus as Locale);
       expect(normaliseLocale(store.get())).toBe(DEFAULT_LOCALE);
     } finally {
       store.set(original);
@@ -252,13 +264,14 @@ describe('the language setting', () => {
     for (const locale of ['en', 'de'] as const) {
       const result = validateSettingsPatch({ language: locale }, DEFAULT_SETTINGS);
       expect(result.ok).toBe(true);
+
       if (result.ok) expect(result.value.language).toBe(locale);
     }
   });
 
   it('refuses anything else, server-side', () => {
     for (const bad of ['fr', 'EN', '', null, 7, {}]) {
-      const result = validateSettingsPatch({ language: bad } as never, DEFAULT_SETTINGS);
+      const result = validateSettingsPatch({ language: bad }, DEFAULT_SETTINGS);
       expect(result.ok, `language: ${JSON.stringify(bad)}`).toBe(false);
     }
   });
@@ -268,6 +281,7 @@ describe('the language setting', () => {
     // settings must still go through.
     const result = validateSettingsPatch({ theme: 'light' }, DEFAULT_SETTINGS);
     expect(result.ok).toBe(true);
+
     if (result.ok) expect(result.value.theme).toBe('light');
   });
 
@@ -276,6 +290,7 @@ describe('the language setting', () => {
     // settings slice, so every screen follows the host for free.
     const result = validateSettingsPatch({ language: 'de' }, DEFAULT_SETTINGS);
     expect(result.ok).toBe(true);
+
     if (result.ok) expect('language' in result.value).toBe(true);
   });
 });
@@ -303,10 +318,11 @@ describe('the German wording', () => {
     ['err.fieldBusy', 'Auf diesem Platz läuft noch ein Match.', /läuft noch ein Match/],
   ];
 
-  for (const [key, expected, shape] of cases) {
+  for (const [key, expected, pattern] of cases) {
     it(`${key} reads as "${expected}"`, () => {
       expect(translate('de', key)).toBe(expected);
-      expect(translate('de', key)).toMatch(shape);
+      expect(translate('de', key)).toMatch(pattern);
+
       // And it is genuinely different from English, or the check is vacuous.
       if (MESSAGES.en[key] !== expected) expect(translate('de', key)).not.toBe(translate('en', key));
     });

@@ -30,6 +30,7 @@ function routePageMemo(source: string): string {
   expect(start, 'App.tsx should still choose the page in a useMemo').toBeGreaterThan(-1);
   // Walk to the `}, [ ... ]);` that closes it.
   const end = source.indexOf(']);', start);
+
   return source.slice(start, end + 3);
 }
 
@@ -37,6 +38,7 @@ function routePageMemo(source: string): string {
 function dependencies(memo: string): string[] {
   const match = /\},\s*\[([^\]]*)\]\);/.exec(memo);
   expect(match, 'the route memo should end in a dependency array').not.toBeNull();
+
   return (match![1] ?? '')
     .split(',')
     .map((entry) => entry.trim())

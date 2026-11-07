@@ -17,6 +17,7 @@ import type { DisplayScreen } from '../../shared/types';
 
 /** The wireframe box every miniature is drawn in: a projector is wider than tall. */
 const VIEW_W = 48;
+
 const VIEW_H = 32;
 
 /**
@@ -28,6 +29,7 @@ const VIEW_H = 32;
  */
 export function ScreenPreview({ screen, width = 46 }: { screen: DisplayScreen; width?: number }) {
   const height = Math.round((width * VIEW_H) / VIEW_W);
+
   return (
     <svg
       className="screen-preview"
@@ -38,12 +40,12 @@ export function ScreenPreview({ screen, width = 46 }: { screen: DisplayScreen; w
       aria-hidden="true"
       focusable="false"
     >
-      {shapes(screen)}
+      {wireframe(screen)}
     </svg>
   );
 }
 
-function shapes(screen: DisplayScreen) {
+function wireframe(screen: DisplayScreen) {
   switch (screen) {
     /* The board: a clock on top, then one panel per team with the score in it. */
     case 'scores':
@@ -83,6 +85,7 @@ function shapes(screen: DisplayScreen) {
           <circle cx="24" cy="16" r="12.5" />
           {[0, 3, 6, 9].map((i) => {
             const rad = (i * Math.PI) / 6;
+
             return (
               <circle
                 key={i}

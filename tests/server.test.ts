@@ -3,15 +3,30 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
-import { PROTOCOL_VERSION, emptySavedTournamentSetup, orderedSavedTournaments, type ClientMessage, type Delta, type ServerMessage } from '../src/shared/types';
+import {
+  PROTOCOL_VERSION,
+  emptySavedTournamentSetup,
+  orderedSavedTournaments,
+  type ClientHelloMessage,
+  type ClientMessage,
+  type Delta,
+  type JsonValue,
+  type ServerMessage,
+} from '../src/shared/types';
+import type { CommandPayload } from '../src/shared/commands';
 import { savedTournamentsJson } from '../src/shared/exports';
 import { startServer, type RunningServer } from '../src/backend/index';
 import { homeFieldOf, periodLeftSec } from '../src/shared/matchUtils';
+import { rawJson, readFrame, readJson } from './helpers';
 
 let server: RunningServer;
+
 let dataDir: string;
+
 let clientDir: string;
+
 let baseUrl: string;
+
 let wsUrl: string;
 
 beforeAll(async () => {
@@ -32,6 +47,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await server?.close();
+
   for (const dir of [dataDir, clientDir]) {
     try {
       rmSync(dir, { recursive: true, force: true });
@@ -59,9 +75,10 @@ class TestClient {
 
   constructor(url: string = wsUrl) {
     this.socket = new WebSocket(url);
-    this.socket.on('message', (raw: unknown) => {
-      const parsed = JSON.parse(String(raw)) as ServerMessage;
+    this.socket.on('message', (raw) => {
+      const parsed = readFrame(raw);
       this.messages.push(parsed);
+
       for (const waiter of [...this.waiters]) {
         if (waiter.predicate(parsed)) {
           clearTimeout(waiter.timer);
@@ -74,6 +91,7 @@ class TestClient {
 
   open(): Promise<void> {
     if (this.socket.readyState === WebSocket.OPEN) return Promise.resolve();
+
     return new Promise((resolve, reject) => {
       this.socket.once('open', () => resolve());
       this.socket.once('error', reject);
@@ -81,26 +99,31 @@ class TestClient {
   }
 
   hello(payload: Partial<ClientMessage & { t: 'hello' }> = {}): void {
-    this.socket.send(
-      JSON.stringify({
-        t: 'hello',
-        protocol: PROTOCOL_VERSION,
-        token: payload.token ?? null,
-        ...(payload.topic ? { topic: payload.topic } : {}),
-        ...(payload.clientLabel ? { clientLabel: payload.clientLabel } : {}),
-        ...(payload.readOnly ? { readOnly: true } : {}),
-      }),
-    );
+    const frame: ClientHelloMessage = {
+      t: 'hello',
+      protocol: PROTOCOL_VERSION,
+      token: payload.token ?? null,
+    };
+
+    if (payload.topic) frame.topic = payload.topic;
+
+    if (payload.clientLabel) frame.clientLabel = payload.clientLabel;
+
+    if (payload.readOnly) frame.readOnly = true;
+    this.socket.send(JSON.stringify(frame));
   }
 
   waitFor(predicate: (message: ServerMessage) => boolean, timeoutMs = 4000): Promise<ServerMessage> {
     const existing = this.messages.find(predicate);
+
     if (existing) return Promise.resolve(existing);
+
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.waiters = this.waiters.filter((entry) => entry.timer !== timer);
         reject(new Error('timed out waiting for a message'));
       }, timeoutMs);
+
       this.waiters.push({ predicate, resolve, reject, timer });
     });
   }
@@ -109,18 +132,21 @@ class TestClient {
     return this.waitFor((message) => message.t === 'state');
   }
 
-  async command(action: string, payload?: unknown, requestId = nextRequestId()): Promise<{
+  async command(action: string, payload?: CommandPayload, requestId = nextRequestId()): Promise<{
     ok: boolean;
     error?: string;
     code?: string;
     requestId: string;
   }> {
     this.socket.send(JSON.stringify({ t: 'cmd', requestId, action, payload }));
+
     const ack = await this.waitFor(
       (message) => message.t === 'ack' && message.requestId === requestId,
       5000,
     );
+
     if (ack.t !== 'ack') throw new Error('unexpected message');
+
     return { ok: ack.ok, error: ack.error, code: ack.code, requestId };
   }
 
@@ -128,19 +154,27 @@ class TestClient {
     const found = this.messages
       .filter((message): message is Extract<ServerMessage, { t: 'delta' }> => message.t === 'delta')
       .find((message) => predicate(message.delta));
+
     if (found) return Promise.resolve(found.delta);
+
     return this.waitFor(
       (message) => message.t === 'delta' && predicate(message.delta),
       timeoutMs,
-    ).then((message) => (message as Extract<ServerMessage, { t: 'delta' }>).delta);
+    ).then((message) => {
+      if (message.t !== 'delta') throw new Error('unexpected message');
+
+      return message.delta;
+    });
   }
 
   close(): Promise<void> {
     return new Promise((resolve) => {
       if (this.socket.readyState === WebSocket.CLOSED) {
         resolve();
+
         return;
       }
+
       this.socket.once('close', () => resolve());
       this.socket.close();
     });
@@ -148,12 +182,15 @@ class TestClient {
 }
 
 let requestCounter = 0;
+
 function nextRequestId(): string {
   requestCounter += 1;
+
   return `req-${requestCounter}`;
 }
 
 const openClients: TestClient[] = [];
+
 async function connect(
   options: { token?: string | null; readOnly?: boolean; topic?: string; label?: string } = {},
 ): Promise<TestClient> {
@@ -167,6 +204,7 @@ async function connect(
     clientLabel: options.label,
   });
   await client.waitForState();
+
   return client;
 }
 
@@ -182,7 +220,7 @@ describe('http api', () => {
   it('reports health without leaking anything', async () => {
     const response = await fetch(`${baseUrl}/api/health`);
     expect(response.status).toBe(200);
-    const body = (await response.json()) as Record<string, unknown>;
+    const body = await readJson<{ ok: boolean; app: string }>(response);
     expect(body.ok).toBe(true);
     expect(body.app).toBe('tournament-scoreboard');
     expect(JSON.stringify(body)).not.toMatch(/token/i);
@@ -205,20 +243,19 @@ describe('http api', () => {
     expect(deep.status).toBe(200);
     expect(await deep.text()).toContain('Tournament Scoreboard');
 
-    const state = (await (await fetch(`${baseUrl}/api/state?readonly=1`)).json()) as { links: { purpose: string; url: string }[] };
+    const stateResponse = await fetch(`${baseUrl}/api/state?readonly=1`);
+    const state = await readJson<{ links: { purpose: string; url: string }[] }>(stateResponse);
     const results = state.links.find((link) => link.purpose === 'results');
     expect(results?.url).toContain('/results?bare=1');
   });
 
   it('lists the host logo folder and serves only image files from it', async () => {
-    const index = (await (await fetch(`${baseUrl}/api/logos`)).json()) as {
-      files: string[];
-      defaultFile: string | null;
-      dir: string;
-    };
+    const logosResponse = await fetch(`${baseUrl}/api/logos`);
+    const index = await readJson<{ files: string[]; defaultFile: string | null; dir: string }>(logosResponse);
+
     expect(Array.isArray(index.files)).toBe(true);
     // The folder path comes back so a host who cannot find it is told where it is.
-    expect(typeof index.dir).toBe('string');
+    expect(index.dir).toBeTruthy();
 
     // A crest is readable by a spectator: it is drawn on the boards. The
     // repository ships files in `logos/`, so this path is required rather than
@@ -227,11 +264,13 @@ describe('http api', () => {
     expect(index.files.length).toBeGreaterThan(0);
     const first = index.files[0];
     expect(first).toBeDefined();
+
     if (first) {
       const image = await fetch(`${baseUrl}/logos/${encodeURIComponent(first)}`);
       expect(image.status).toBe(200);
       expect(image.headers.get('content-type')).toMatch(/^image\//);
     }
+
     // The token file lives next door in the data directory. This route must not
     // become a way to read it, by traversal or by extension.
     for (const attempt of ['..%2F..%2Fdata%2Faccess.json', 'access.json', '..%2F..%2Fpackage.json']) {
@@ -242,10 +281,9 @@ describe('http api', () => {
 
   it('never exposes control tokens to a read-only caller', async () => {
     const readonly = await fetch(`${baseUrl}/api/state?readonly=1`);
-    const body = (await readonly.json()) as {
-      role: string;
-      links: { token?: string; url: string }[];
-    };
+
+    const body = await readJson<{ role: string; links: { token?: string; url: string }[] }>(readonly);
+
     expect(body.role).toBe('spectator');
     expect(body.links.length).toBeGreaterThan(3);
     expect(body.links.every((link) => !link.token)).toBe(true);
@@ -254,7 +292,7 @@ describe('http api', () => {
 
   it('gives the host interface the control links', async () => {
     const response = await fetch(`${baseUrl}/api/state`);
-    const body = (await response.json()) as { role: string; links: { purpose: string; token?: string }[] };
+    const body = await readJson<{ role: string; links: { purpose: string; token?: string }[] }>(response);
     expect(body.role).toBe('admin');
     const fieldLinks = body.links.filter((link) => link.purpose === 'field-1' || link.purpose === 'field-2');
     expect(fieldLinks).toHaveLength(2);
@@ -264,13 +302,12 @@ describe('http api', () => {
     // carry a control token and must not be one of the read-only links.
     expect(hostLink).toBeDefined();
     expect(hostLink?.token).toBeTruthy();
-    expect(typeof hostLink?.token).toBe('string');
   });
 
   it('blocks host-only endpoints for a read-only caller', async () => {
     const response = await fetch(`${baseUrl}/api/system?readonly=1`);
     expect(response.status).toBe(403);
-    const body = (await response.json()) as { code: string };
+    const body = await readJson<{ code: string }>(response);
     expect(body.code).toBe('FORBIDDEN');
   });
 
@@ -305,7 +342,7 @@ describe('http api', () => {
     const response = await fetch(`${baseUrl}/api/backup`);
     expect(response.status).toBe(200);
     expect(response.headers.get('content-disposition')).toContain('tournament-backup-');
-    const body = (await response.json()) as { app: string; state: unknown };
+    const body = await readJson<{ app: string; state: JsonValue }>(response);
     expect(body.app).toBe('tournament-scoreboard');
     expect(body.state).toBeTruthy();
   });
@@ -313,7 +350,7 @@ describe('http api', () => {
   it('rejects an unknown API endpoint with a JSON error', async () => {
     const response = await fetch(`${baseUrl}/api/nope`);
     expect(response.status).toBe(404);
-    const body = (await response.json()) as { code: string };
+    const body = await readJson<{ code: string }>(response);
     expect(body.code).toBe('NOT_FOUND');
   });
 
@@ -323,8 +360,9 @@ describe('http api', () => {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ hello: 'world' }),
     });
+
     expect(response.status).toBe(400);
-    const body = (await response.json()) as { error: string };
+    const body = await readJson<{ error: string }>(response);
     expect(body.error).toMatch(/not a Tournament Scoreboard backup/i);
   });
 });
@@ -353,10 +391,12 @@ describe('websocket api', () => {
     const score = await spectator.command('match.score', { fieldId: '1', side: 'A', delta: 1 });
     expect(score.ok).toBe(false);
     expect(score.code).toBe('FORBIDDEN');
+
     const create = await spectator.command('tournament.create', {
       name: 'Hacked',
       participants: ['a', 'b'],
     });
+
     expect(create.ok).toBe(false);
     expect(create.code).toBe('FORBIDDEN');
     await spectator.close();
@@ -406,6 +446,7 @@ describe('websocket api', () => {
       format: 'manual-schedule',
       participants: ['Ana', 'Ben', 'Cleo'],
     });
+
     expect(emptySchedule.ok).toBe(false);
     expect(emptySchedule.code).toBe('BAD_REQUEST');
 
@@ -415,6 +456,7 @@ describe('websocket api', () => {
       participants: ['Ana', 'Ben', 'Cleo'],
       manualMatches: [{ a: 0, b: 0 }],
     });
+
     expect(selfMatch.ok).toBe(false);
     expect(selfMatch.code).toBe('BAD_REQUEST');
 
@@ -427,6 +469,7 @@ describe('websocket api', () => {
       fieldNames: ['Field 1'],
       manualMatches: [{ a: 0, b: 1, fieldId: '4' }],
     });
+
     expect(missingField.ok).toBe(false);
     expect(missingField.code).toBe('BAD_REQUEST');
 
@@ -438,6 +481,7 @@ describe('websocket api', () => {
       participants: ['Ana', 'Ben', 'Cleo'],
       manualMatches: [{ a: 0, b: 1 }],
     });
+
     expect(wrongFormat.ok).toBe(false);
     expect(wrongFormat.code).toBe('BAD_REQUEST');
 
@@ -446,21 +490,24 @@ describe('websocket api', () => {
 
   it('moves a saved setup across the wire and re-importing the file is a no-op', async () => {
     const client = await connect({ label: 'Exporter' });
+
     try {
       const saved = await client.command('setup.save', {
         name: 'Net Cup',
-        setup: {
+        setup: rawJson({
           ...emptySavedTournamentSetup(),
           name: 'Net Cup',
           fieldNames: ['Hall'],
           fieldBulk: ['Anna,Bulls\nBen,Bulls'],
-        },
+        }),
       });
+
       expect(saved.ok).toBe(true);
 
       const before = orderedSavedTournaments(server.store.state.savedTournaments);
       expect(before.map((entry) => entry.name)).toContain('Net Cup');
-      const doc = JSON.parse(savedTournamentsJson(before)) as { kind: string; entries: unknown[] };
+      // SAFETY: the document is written by the server's own shelf export, which emits the documented setup-file shape
+      const doc = JSON.parse(savedTournamentsJson(before)) as { kind: string; entries: JsonValue[] };
       expect(doc.kind).toBe('saved-tournaments');
 
       const imported = await client.command('setup.import', { entries: doc.entries });
@@ -475,6 +522,7 @@ describe('websocket api', () => {
 
   it('runs a full two-field tournament over the wire', async () => {
     const host = await connect({ label: 'Host PC' });
+
     const setup = await host.command('tournament.create', {
       name: 'Integration Cup',
       participants: ['Ana', 'Ben', 'Cleo', 'Dara', 'Eli', 'Fay', 'Gus', 'Hana'],
@@ -483,13 +531,14 @@ describe('websocket api', () => {
       seeded: true,
       seedValue: 7,
     });
+
     expect(setup.ok).toBe(true);
     expect(server.store.state.participants && Object.keys(server.store.state.participants)).toHaveLength(8);
 
     const assign = await host.command('match.autoAssign', {});
     expect(assign.ok).toBe(true);
-    const fieldOne = server.store.state.fields['1'].matchId as string;
-    const fieldTwo = server.store.state.fields['2'].matchId as string;
+    const fieldOne = server.store.state.fields['1'].matchId!;
+    const fieldTwo = server.store.state.fields['2'].matchId!;
     expect(fieldOne).toBeTruthy();
     expect(fieldTwo).toBeTruthy();
     expect(fieldOne).not.toBe(fieldTwo);
@@ -504,13 +553,16 @@ describe('websocket api', () => {
     const delta = await spectator.waitForDelta(
       (update) => (update.matches ?? []).some((match) => match.id === fieldOne && match.state === 'RUNNING'),
     );
+
     expect(delta.matches?.length).toBeGreaterThan(0);
 
     const score = await host.command('match.score', { matchId: fieldOne, side: 'A', delta: 2 });
     expect(score.ok).toBe(true);
+
     const scoreDelta = await spectator.waitForDelta(
       (update) => (update.matches ?? []).some((match) => match.id === fieldOne && match.scoreA === 2),
     );
+
     expect(scoreDelta.seq).toBeGreaterThan(0);
 
     // Both finish; the winners must meet in the next round automatically.
@@ -528,7 +580,7 @@ describe('websocket api', () => {
       [fieldTwo, '2'],
     ] as const) {
       const played = server.store.state.matches[matchId];
-      const next = server.store.state.matches[played.nextWinMatchId as string];
+      const next = server.store.state.matches[played.nextWinMatchId!];
       expect(next, `${played.roundName} has no next match`).toBeTruthy();
       expect([next.participantAId, next.participantBId]).toContain(played.winnerId);
       expect(homeFieldOf(server.store.state, next)).toBe(expectedField);
@@ -551,7 +603,7 @@ describe('websocket api', () => {
       format: 'single-elimination',
     });
     await host.command('match.autoAssign', {});
-    const matchId = server.store.state.fields['1'].matchId as string;
+    const matchId = server.store.state.fields['1'].matchId!;
     expect(matchId).toBeTruthy();
     expect(server.store.state.matches[matchId].timer.periodCount).toBe(2);
 
@@ -601,7 +653,7 @@ describe('websocket api', () => {
   it('applies a repeated request id only once', async () => {
     const host = await connect({ label: 'Host PC' });
     await host.command('match.autoAssign', {});
-    const matchId = server.store.state.fields['1'].matchId as string;
+    const matchId = server.store.state.fields['1'].matchId!;
     expect(matchId).toBeTruthy();
     const start = await host.command('match.start', { matchId });
     expect(start.ok).toBe(true);
@@ -621,9 +673,9 @@ describe('websocket api', () => {
   }, 20000);
 
   it('scopes an operator token to its own field', async () => {
-    const links = (await (await fetch(`${baseUrl}/api/links`)).json()) as {
-      links: { purpose: string; token?: string }[];
-    };
+    const linksResponse = await fetch(`${baseUrl}/api/links`);
+    const links = await readJson<{ links: { purpose: string; token?: string }[] }>(linksResponse);
+
     const fieldOneToken = links.links.find((link) => link.purpose === 'field-1')?.token;
     const fieldTwoToken = links.links.find((link) => link.purpose === 'field-2')?.token;
     expect(fieldOneToken).toBeTruthy();
@@ -640,12 +692,12 @@ describe('websocket api', () => {
     expect(autoAssign.ok).toBe(true);
     const fieldOneMatch = server.store.state.fields['1'].matchId;
     expect(fieldOneMatch).toBeTruthy();
-    await host.command('match.start', { matchId: fieldOneMatch as string });
+    await host.command('match.start', { matchId: fieldOneMatch! });
 
     const ownScore = await operator.command('match.score', { matchId: fieldOneMatch, side: 'A', delta: 1 });
     expect(ownScore.ok).toBe(true);
 
-    const fieldTwoMatch = server.store.state.fields['2'].matchId as string;
+    const fieldTwoMatch = server.store.state.fields['2'].matchId!;
     const otherScore = await operator.command('match.score', { matchId: fieldTwoMatch, side: 'A', delta: 1 });
     expect(otherScore.ok).toBe(false);
     expect(otherScore.code).toBe('FORBIDDEN');
@@ -662,9 +714,11 @@ describe('websocket api', () => {
     const heldBy = server.store.state.fields['1'].controlledBy;
     expect(heldBy).toBeTruthy();
     const secondOperator = await connect({ token: fieldOneToken, label: 'Phone 2' });
+
     const warning = await secondOperator.waitFor(
       (message) => message.t === 'notify' && /controlled by/i.test(message.message),
     );
+
     expect(warning.t === 'notify' && warning.message).toContain(String(heldBy));
     expect(server.store.state.fields['1'].controlledBy).toBe(heldBy);
     await secondOperator.close();
@@ -680,6 +734,7 @@ describe('websocket api', () => {
 
     const second = await connect({ label: 'Tablet' });
     const state = await second.waitFor((message) => message.t === 'state');
+
     if (state.t !== 'state') throw new Error('expected a state message');
     expect(state.state.state.seq).toBeGreaterThanOrEqual(seqBefore);
     expect(Object.keys(state.state.state.matches).length).toBe(
@@ -704,14 +759,16 @@ describe('websocket api', () => {
     await host.command('match.autoAssign', {});
     const spectatorA = await connect({ readOnly: true });
     const spectatorB = await connect({ readOnly: true });
-    const matchId = server.store.state.fields['1'].matchId as string;
+    const matchId = server.store.state.fields['1'].matchId!;
     expect(matchId).toBeTruthy();
     await spectatorA.close();
     const result = await host.command('match.score', { matchId, side: 'B', delta: 1 });
     expect(result.ok).toBe(true);
+
     const delta = await spectatorB.waitForDelta(
       (update) => (update.matches ?? []).some((match) => match.id === matchId && match.scoreB >= 1),
     );
+
     expect(delta).toBeTruthy();
     expect(host.socket.readyState).toBe(WebSocket.OPEN);
     await host.close();
@@ -721,11 +778,11 @@ describe('websocket api', () => {
   it('reports system status only to the host', async () => {
     const response = await fetch(`${baseUrl}/api/system`);
     expect(response.status).toBe(200);
-    const body = (await response.json()) as Record<string, unknown>;
+    const body = await readJson<{ database: JsonValue; databaseOk: boolean; clients: number; lastSaveAt: number }>(response);
     expect(body.database).toBeTruthy();
     expect(body.databaseOk).toBe(true);
-    expect(typeof body.clients).toBe('number');
-    expect(typeof body.lastSaveAt).toBe('number');
+    expect(body.clients).toStrictEqual(expect.any(Number));
+    expect(body.lastSaveAt).toStrictEqual(expect.any(Number));
     expect(JSON.stringify(body)).not.toMatch(/trace|at Object\./);
   });
 
@@ -740,6 +797,7 @@ describe('websocket api', () => {
       players: ['Anna', 'Ben'],
       ageCategory: 'U15',
     });
+
     expect(refused.ok).toBe(false);
     expect(refused.code).toBe('FORBIDDEN');
 
@@ -749,12 +807,14 @@ describe('websocket api', () => {
       players: ['Anna', 'Ben'],
       ageCategory: 'U15',
     });
+
     expect(added.ok).toBe(true);
 
     // Everyone learns about it from the delta slice, not a refetch.
     const delta = await spectator.waitForDelta(
       (update) => Object.keys(update.teamLibrary?.teams ?? {}).length === 1,
     );
+
     expect(Object.keys(delta.teamLibrary?.teams ?? {})).toHaveLength(1);
     expect(delta.teamLibrary?.teams[delta.teamLibrary.order[0]].name).toBe('RV Nord I');
 
@@ -765,6 +825,7 @@ describe('websocket api', () => {
       players: ['Cal', 'Dan'],
       ageCategory: 'U17',
     });
+
     expect(duplicate.ok).toBe(false);
     expect(duplicate.error).toMatch(/already holds/i);
 
@@ -775,6 +836,7 @@ describe('websocket api', () => {
       players: ['Only one'],
       ageCategory: 'U15',
     });
+
     expect(bad.ok).toBe(false);
     expect(bad.code).toBe('BAD_REQUEST');
 
@@ -786,10 +848,12 @@ describe('websocket api', () => {
         { name: 'RV Ost I', club: null, players: ['Eve', 'Finn'], ageCategory: 'U15' },
       ],
     });
+
     expect(imported.ok).toBe(true);
     expect(server.store.state.teamLibrary.order).toHaveLength(3);
 
     const target = server.store.state.teamLibrary.order[2];
+
     const moved = await host.command('team.update', {
       id: target,
       team: {
@@ -799,6 +863,7 @@ describe('websocket api', () => {
         ageCategory: 'U19',
       },
     });
+
     expect(moved.ok).toBe(true);
     expect(server.store.state.teamLibrary.teams[target].ageCategory).toBe('U19');
 
@@ -816,6 +881,7 @@ describe('websocket api', () => {
       expectedTournamentId: server.store.state.tournament?.id ?? null,
       radball: { ageCategory: 'U15' },
     });
+
     expect(created.ok).toBe(true);
     expect(server.store.state.teamLibrary.order).toHaveLength(3);
     expect(server.store.state.participantOrder).toHaveLength(3);
@@ -830,6 +896,7 @@ describe('websocket api', () => {
 
   it('creates a manual schedule and lets the host keep editing it', async () => {
     const host = await connect({ label: 'Host PC' });
+
     const created = await host.command('tournament.create', {
       name: 'Manual Cup',
       format: 'manual-schedule',
@@ -843,6 +910,7 @@ describe('websocket api', () => {
       confirmReplace: true,
       expectedTournamentId: server.store.state.tournament?.id ?? null,
     });
+
     expect(created.ok).toBe(true);
     // Five teams, three fixtures, one of them a repeat pairing. No bracket could
     // be built from this roster, which is why the format exists.
@@ -861,19 +929,23 @@ describe('websocket api', () => {
 
     // A fourth fixture, typed live.
     const ids = state.participantOrder;
+
     const added = await host.command('match.add', {
       participantAId: ids[3],
       participantBId: ids[4],
       roundName: 'Consolation',
     });
+
     expect(added.ok).toBe(true);
     expect(Object.keys(server.store.state.matches)).toHaveLength(4);
 
-    const addedId = Object.keys(server.store.state.matches).at(-1) as string;
+    const addedId = Object.keys(server.store.state.matches).at(-1)!;
+
     const renamed = await host.command('match.setRoundName', {
       matchId: addedId,
       roundName: 'Friendly',
     });
+
     expect(renamed.ok).toBe(true);
     expect(server.store.state.matches[addedId]?.roundName).toBe('Friendly');
 
@@ -891,20 +963,25 @@ describe('websocket api', () => {
       confirmReplace: true,
       expectedTournamentId: server.store.state.tournament?.id,
     });
+
     expect(replaced.ok).toBe(true);
     expect(server.store.state.tournament?.format).toBe('single-elimination');
-    const bracketId = server.store.state.fields['1']?.matchId as string;
+    const bracketId = server.store.state.fields['1'].matchId!;
     const order = server.store.state.participantOrder;
+
     const handAdded = await host.command('match.add', {
       participantAId: order[0],
       participantBId: order[1],
     });
+
     expect(handAdded.ok).toBe(false);
     expect(handAdded.code).toBe('BAD_REQUEST');
+
     const handRenamed = await host.command('match.setRoundName', {
       matchId: bracketId,
       roundName: 'Renamed',
     });
+
     expect(handRenamed.ok).toBe(false);
     expect(handRenamed.code).toBe('BAD_REQUEST');
 
@@ -912,9 +989,9 @@ describe('websocket api', () => {
   }, 20000);
 
   it('releases a field when its operator disconnects', async () => {
-    const links = (await (await fetch(`${baseUrl}/api/links`)).json()) as {
-      links: { purpose: string; token?: string }[];
-    };
+    const linksResponse = await fetch(`${baseUrl}/api/links`);
+    const links = await readJson<{ links: { purpose: string; token?: string }[] }>(linksResponse);
+
     const fieldOneToken = links.links.find((link) => link.purpose === 'field-1')?.token;
     expect(fieldOneToken).toBeTruthy();
     const operator = await connect({ token: fieldOneToken, label: 'Phone 1' });
@@ -924,10 +1001,12 @@ describe('websocket api', () => {
     // to travel with the socket -- the release runs in the close handler, so
     // it lands a moment after the close event.
     await operator.close();
+
     for (let attempt = 0; attempt < 60; attempt += 1) {
       if (!server.store.state.fields['1'].controlledBy) break;
       await new Promise((done) => setTimeout(done, 50));
     }
+
     expect(server.store.state.fields['1'].controlledBy).toBeNull();
   }, 20000);
 
@@ -938,13 +1017,17 @@ describe('websocket api', () => {
     // payload is deliberately invalid -- validation refuses it after the
     // token is spent, which is exactly the accounting under test.
     const ids = Array.from({ length: 130 }, (_, index) => `flood-${index}`);
+
     for (const requestId of ids) {
       client.socket.send(JSON.stringify({ t: 'cmd', requestId, action: 'match.score', payload: {} }));
     }
+
     const acks = [];
+
     for (const requestId of ids) {
       acks.push(await client.waitFor((message) => message.t === 'ack' && message.requestId === requestId, 8000));
     }
+
     expect(acks.every((message) => message.t === 'ack')).toBe(true);
     expect(acks.some((message) => message.t === 'ack' && message.code === 'TOO_MANY_REQUESTS')).toBe(true);
     // The bucket refills continuously: the same socket is welcome again

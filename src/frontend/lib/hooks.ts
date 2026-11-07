@@ -36,12 +36,16 @@ export function useClockValue(timer: TimerState | null | undefined): number {
   useEffect(() => {
     const current = timerRef.current;
     setValue(current ? timerMs(current, Date.now()) : 0);
+
     if (!running) return;
+
     const id = window.setInterval(() => {
       const live2 = timerRef.current;
+
       if (!live2) return;
       setValue(timerMs(live2, Date.now()));
     }, 200);
+
     return () => window.clearInterval(id);
     // Re-anchor whenever the authoritative timer changes.
   }, [running, anchorAt, elapsed, mode, duration, periodCount, period, periodDuration, periodStart]);
@@ -49,11 +53,15 @@ export function useClockValue(timer: TimerState | null | undefined): number {
   return value;
 }
 
-export function useMatchClock(match: Match | null | undefined): { ms: number; over: boolean; atBreak: boolean } {
+/** Where the scoreboard clock stands: milliseconds on it, whether the countdown has run out, and whether the break is showing. */
+export type MatchClock = { ms: number; over: boolean; atBreak: boolean };
+
+export function useMatchClock(match: Match | null | undefined): MatchClock {
   const timer = match?.timer ?? null;
   const ms = useClockValue(timer);
   const breakMs = useBreakRemaining(match);
   const atBreak = breakMs !== null;
+
   return {
     // During the break the screen shows the break countdown, not the match
     // clock: the match clock is stopped at zero and says nothing at all.
@@ -81,10 +89,12 @@ export function useBreakRemaining(match: Match | null | undefined): number | nul
     // The match clock is stopped during the break, so this clock needs its own
     // tick: it is the only thing moving on the wall.
     const id = window.setInterval(() => setNow(Date.now()), 250);
+
     return () => window.clearInterval(id);
   }, [atBreak, endsAt]);
 
   if (!atBreak || endsAt === null) return null;
+
   return Math.max(0, endsAt - now);
 }
 
@@ -93,8 +103,10 @@ export function useNow(intervalMs = 1000): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const id = window.setInterval(() => setNow(Date.now()), intervalMs);
+
     return () => window.clearInterval(id);
   }, [intervalMs]);
+
   return now;
 }
 
@@ -106,16 +118,18 @@ export interface FullscreenControls {
 
 export function useFullscreen(): FullscreenControls {
   const [active, setActive] = useState(() => Boolean(document.fullscreenElement));
-  const supported = typeof document.documentElement.requestFullscreen === 'function';
+  const supported = document.documentElement.requestFullscreen !== undefined;
 
   useEffect(() => {
     const onChange = () => setActive(Boolean(document.fullscreenElement));
     document.addEventListener('fullscreenchange', onChange);
+
     return () => document.removeEventListener('fullscreenchange', onChange);
   }, []);
 
   const toggle = useCallback(() => {
     if (!supported) return;
+
     if (document.fullscreenElement) {
       void document.exitFullscreen().catch(() => undefined);
     } else {
@@ -130,13 +144,19 @@ export function useFullscreen(): FullscreenControls {
 export function useWakeLock(enabled: boolean): void {
   useEffect(() => {
     if (!enabled) return;
+
     interface WakeLockSentinel {
       release: () => Promise<void>;
       addEventListener: (type: string, listener: () => void) => void;
     }
+
+    // SAFETY: the Screen Wake Lock API is missing from this TypeScript lib
+    // target; the optional property only labels what the runtime may offer and
+    // every use below guards on its presence first.
     const nav = navigator as Navigator & {
       wakeLock?: { request: (type: 'screen') => Promise<WakeLockSentinel> };
     };
+
     if (!nav.wakeLock) return;
     let sentinel: WakeLockSentinel | null = null;
     let cancelled = false;
@@ -147,8 +167,10 @@ export function useWakeLock(enabled: boolean): void {
         .then((lock) => {
           if (cancelled) {
             void lock.release();
+
             return;
           }
+
           sentinel = lock;
           lock.addEventListener('release', () => {
             sentinel = null;
@@ -156,11 +178,15 @@ export function useWakeLock(enabled: boolean): void {
         })
         .catch(() => undefined);
     };
+
     acquire();
+
     const onVisible = () => {
       if (document.visibilityState === 'visible' && !sentinel) acquire();
     };
+
     document.addEventListener('visibilitychange', onVisible);
+
     return () => {
       cancelled = true;
       document.removeEventListener('visibilitychange', onVisible);
@@ -181,15 +207,19 @@ export function useHotkeys(map: HotkeyMap, enabled = true): void {
 
   useEffect(() => {
     if (!enabled) return;
+
     const onKeyDown = (event: KeyboardEvent) => {
       if (isTypingTarget(event.target)) return;
       const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
       const handler = mapRef.current[key];
+
       if (!handler) return;
       event.preventDefault();
       handler(event);
     };
+
     window.addEventListener('keydown', onKeyDown);
+
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [enabled]);
 }
@@ -198,14 +228,20 @@ export function useLocalStorage<T>(key: string, initial: T): [T, (value: T) => v
   const [value, setValue] = useState<T>(() => {
     try {
       const raw = window.localStorage.getItem(key);
+
+      // SAFETY: the only writer is `set` below, which stores JSON.stringify of
+      // the same T; a corrupt or foreign entry falls back to `initial` via the
+      // catch around this parse.
       return raw === null ? initial : (JSON.parse(raw) as T);
     } catch {
       return initial;
     }
   });
+
   const set = useCallback(
     (next: T) => {
       setValue(next);
+
       try {
         window.localStorage.setItem(key, JSON.stringify(next));
       } catch {
@@ -214,6 +250,7 @@ export function useLocalStorage<T>(key: string, initial: T): [T, (value: T) => v
     },
     [key],
   );
+
   return [value, set];
 }
 
@@ -236,7 +273,9 @@ export function useElementSize(ref: RefObject<HTMLElement>): { width: number; he
 
   useEffect(() => {
     const element = ref.current;
+
     if (!element) return;
+
     // Sub-pixel churn from a scrollbar appearing would otherwise re-render on
     // every frame, so only a real change is published.
     const measure = (width: number, height: number): void => {
@@ -246,13 +285,17 @@ export function useElementSize(ref: RefObject<HTMLElement>): { width: number; he
           : { width, height },
       );
     };
+
     const observer = new ResizeObserver((entries) => {
       const box = entries[0]?.contentRect;
+
       if (box) measure(box.width, box.height);
     });
+
     observer.observe(element);
     const box = element.getBoundingClientRect();
     measure(box.width, box.height);
+
     return () => observer.disconnect();
   }, [ref]);
 
@@ -288,11 +331,14 @@ export interface SelectionPill {
  * backgrounded tab never fires rAF at all -- without the fallback the
  * transition would stay disarmed until the pane came back to the foreground.
  */
-export function useSelectionPill(deps: unknown[]): {
+/** Ref to attach to the sliding container, the measured pill rectangle, and the flag that arms the CSS transition. */
+export type SelectionPillControls = {
   containerRef: (node: HTMLElement | null) => void;
   pill: SelectionPill | null;
   settled: boolean;
-} {
+};
+
+export function useSelectionPill(deps: unknown[]): SelectionPillControls {
   const [container, setContainer] = useState<HTMLElement | null>(null);
   const [pill, setPill] = useState<SelectionPill | null>(null);
   const [settled, setSettled] = useState(false);
@@ -301,20 +347,26 @@ export function useSelectionPill(deps: unknown[]): {
 
   useLayoutEffect(() => {
     if (!container) return;
+
     const measure = () => {
       const active = container.querySelector<HTMLElement>('[aria-current="page"], [aria-pressed="true"]');
+
       if (!active) {
         setPill(null);
+
         return;
       }
+
       setPill({ x: active.offsetLeft, w: active.offsetWidth });
     };
+
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(container);
     const arm = (): void => setSettled(true);
     const frame = requestAnimationFrame(arm);
     const fallback = window.setTimeout(arm, 150);
+
     return () => {
       observer.disconnect();
       cancelAnimationFrame(frame);

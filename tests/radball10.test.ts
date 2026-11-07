@@ -80,6 +80,7 @@ afterEach(async () => {
 async function makeStore(label: string): Promise<TestStore> {
   const store = await createTestStore(label);
   openStores.push(store);
+
   return store;
 }
 
@@ -89,12 +90,15 @@ async function createDemo(label: string): Promise<TestStore> {
   run(store.store, adminCtx(store.store), (state, ctx, mut) => {
     buildRadball10Demo(state, ctx, mut);
   });
+
   return store;
 }
 
 function groupId(state: TournamentState, key: 'GROUP_A' | 'GROUP_B'): string {
   const id = groupIdOfKey(state, key);
+
   if (!id) throw new Error(`No ${key}`);
+
   return id;
 }
 
@@ -112,6 +116,7 @@ function playMatch(store: TestStore, matchId: string, scoreA: number, scoreB: nu
     if (!state.matches[matchId].fieldId) {
       assignMatchToField(state, matchId, field, ctx, mut);
     }
+
     startMatch(state, matchId, field, ctx, mut);
     updateScore(state, state.matches[matchId], 'A', scoreA, ctx, mut);
     updateScore(state, state.matches[matchId], 'B', scoreB, ctx, mut);
@@ -139,6 +144,7 @@ function playPreliminary(
 /** Group A plays Field 1, Group B Field 2 (§3). */
 function fieldOfGroupMatch(store: TestStore, match: Match): FieldId {
   const fieldId = store.store.state.radball?.groups[match.radball?.groupId ?? '']?.fieldId ?? '1';
+
   return fieldId === '2' ? '2' : '1';
 }
 
@@ -179,8 +185,10 @@ function runWholeTournament(store: TestStore): void {
   run(store.store, adminCtx(store.store), (state, ctx, mut) => {
     generateFinalPhase(state, ctx, mut, { confirm: true });
   });
+
   for (const entry of RADBALL10_FINAL_STRUCTURE) {
     const match = matchOfKey(store.store.state, entry.key);
+
     if (!match) throw new Error(`No ${entry.key}`);
     playMatch(store, match.id, 4, 2, '1');
   }
@@ -257,6 +265,7 @@ describe('10-team preliminary round', () => {
       players: [`P${index + 1}a`, `P${index + 1}b`],
       fieldId: index < 6 ? '1' : '2',
     }));
+
     const store = await makeStore('twelve-teams');
     run(store.store, adminCtx(store.store), (state, ctx, mut) => {
       createTournament(
@@ -300,10 +309,13 @@ describe('10-team preliminary round', () => {
     // need them -- which is the same refusal a host would meet.
     expect(finalRanking(store.store.state)).toHaveLength(12);
     const twelve = radball10FinalStructure(6);
-    const play = (key: string) => {
-      const match = matchOfKey(store.store.state, key as RadballFinalKey);
+
+    const play = (key: RadballFinalKey) => {
+      const match = matchOfKey(store.store.state, key);
+
       if (match) playMatch(store, match.id, 4, 2, '1');
     };
+
     // Only the placement matches hang off the group tables; the third-place
     // match and the final need the semifinals, so they come last.
     twelve
@@ -339,6 +351,7 @@ describe('10-team preliminary round', () => {
   it('TEST 3: each group produces exactly ten matches', async () => {
     const store = await createDemo('ten-per-group');
     const state = store.store.state;
+
     for (const key of ['GROUP_A', 'GROUP_B'] as const) {
       expect(preliminaryMatches(state, groupId(state, key))).toHaveLength(RADBALL10_GROUP_MATCHES);
     }
@@ -352,6 +365,7 @@ describe('10-team preliminary round', () => {
     // 20 preliminary + 3 placement + 2 semifinal + third place + final = 27.
     expect(RADBALL10_FINAL_MATCHES).toBe(7);
     expect(RADBALL10_TOTAL_MATCHES).toBe(27);
+
     // A bye is never an actual match (§5).
     for (const match of fixtures) {
       expect(match.slotA.kind).toBe('participant');
@@ -371,10 +385,12 @@ describe('10-team round robin completeness', () => {
   it('TEST 5: every team plays four group matches', async () => {
     const store = await createDemo('ten-four-matches');
     const state = store.store.state;
+
     for (const teamId of state.participantOrder) {
       const own = preliminaryMatches(state).filter(
         (match) => match.participantAId === teamId || match.participantBId === teamId,
       );
+
       expect(own).toHaveLength(4);
     }
   });
@@ -382,18 +398,23 @@ describe('10-team round robin completeness', () => {
   it('TEST 6: every team meets every other team of its group exactly once', async () => {
     const store = await createDemo('ten-once');
     const state = store.store.state;
+
     for (const key of ['GROUP_A', 'GROUP_B'] as const) {
       const teams = groupTeams(state, key);
       const seen = new Map<string, number>();
+
       for (const match of preliminaryMatches(state, groupId(state, key))) {
         const pair = [match.participantAId, match.participantBId].sort().join('|');
         seen.set(pair, (seen.get(pair) ?? 0) + 1);
         // No team plays itself.
         expect(match.participantAId).not.toBe(match.participantBId);
       }
+
       // 5 * 4 / 2 = 10 pairings, each once.
       expect(seen.size).toBe(10);
+
       for (const count of seen.values()) expect(count).toBe(1);
+
       // Every ordered pair of teams occurs.
       for (let i = 0; i < teams.length; i += 1) {
         for (let j = i + 1; j < teams.length; j += 1) {
@@ -408,9 +429,10 @@ describe('10-team round robin completeness', () => {
     const state = store.store.state;
     const a = new Set(groupTeams(state, 'GROUP_A'));
     const b = new Set(groupTeams(state, 'GROUP_B'));
+
     for (const match of preliminaryMatches(state)) {
-      const x = match.participantAId as string;
-      const y = match.participantBId as string;
+      const x = match.participantAId!;
+      const y = match.participantBId!;
       // Both sides are in the same group, and that is the only group they are in.
       expect(a.has(x)).toBe(a.has(y));
       expect(b.has(x)).toBe(b.has(y));
@@ -431,11 +453,14 @@ describe('final phase generation', () => {
       generateFinalPhase(state, ctx, mut, { confirm: true });
     });
     const state = store.store.state;
-    for (const [key, rank] of [
+
+    const placements: [RadballFinalKey, number][] = [
       ['PLACEMENT_9_10', 5],
       ['PLACEMENT_7_8', 4],
       ['PLACEMENT_5_6', 3],
-    ] as [RadballFinalKey, number][]) {
+    ];
+
+    for (const [key, rank] of placements) {
       const match = matchOfKey(state, key)!;
       expect(match.radball?.finalKey).toBe(key);
       const expectedA = state.radball?.ten?.rankings[groupId(state, 'GROUP_A')]?.[rank - 1];
@@ -562,6 +587,7 @@ describe('final phase generation', () => {
       if (!entry.matchType.startsWith('PLACEMENT_')) continue;
       playMatch(store, matchOfKey(store.store.state, entry.key)!.id, 4, 2, '1');
     }
+
     expect(store.store.state.radball?.ten?.issues).toEqual([]);
     expect(store.store.state.radball?.ten?.stage).toBe('SEMIFINALS');
 
@@ -571,6 +597,7 @@ describe('final phase generation', () => {
       if (entry.matchType.startsWith('PLACEMENT_')) continue;
       playMatch(store, matchOfKey(store.store.state, entry.key)!.id, 4, 2, '1');
     }
+
     expect(store.store.state.radball?.ten?.issues).toEqual([]);
     expect(store.store.state.radball?.ten?.stage).toBe('COMPLETED');
     expect(store.store.state.tournament?.status).toBe('COMPLETED');
@@ -587,10 +614,12 @@ describe('final phase generation', () => {
     run(store.store, adminCtx(store.store), (state) => {
       state.matches[matchOfKey(state, 'PLACEMENT_9_10')!.id].state = 'CANCELLED';
     });
+
     for (const entry of RADBALL10_FINAL_STRUCTURE) {
       if (entry.key === 'PLACEMENT_9_10') continue;
       playMatch(store, matchOfKey(store.store.state, entry.key)!.id, 4, 2, '1');
     }
+
     const issues = store.store.state.radball?.ten?.issues ?? [];
     expect(issues.length).toBeGreaterThan(0);
     expect(issues.every((issue) => issue.length > 10)).toBe(true);
@@ -674,10 +703,12 @@ describe('places 1-10 come out of the matches', () => {
     run(store.store, adminCtx(store.store), (s) => {
       s.matches[matchOfKey(s, 'PLACEMENT_9_10')!.id].state = 'CANCELLED';
     });
+
     for (const entry of RADBALL10_FINAL_STRUCTURE) {
       if (entry.key === 'PLACEMENT_9_10') continue;
       playMatch(store, matchOfKey(store.store.state, entry.key)!.id, 4, 2, '1');
     }
+
     const finished = store.store.state;
     // Nothing is left to play and 9th/10th still have no team: now it is a fault,
     // and the tournament is still not claimed complete.
@@ -705,19 +736,23 @@ describe('places 1-10 come out of the matches', () => {
         finishMatch(s, { matchId: nine.id, winner: null, force: false }, c, m);
       }),
     ).toThrow(/shootout/i);
+
     // A converts, B misses twice and A converts again: after the fifth attempt
     // B can no longer catch up, so the shootout is decided.
-    for (const [side, shooter, hit] of [
+    const script: ['A' | 'B', number, boolean][] = [
       ['A', 0, true],
       ['B', 0, false],
       ['A', 1, true],
       ['B', 1, false],
       ['A', 0, true],
-    ] as ['A' | 'B', number, boolean][]) {
+    ];
+
+    for (const [side, shooter, hit] of script) {
       run(store.store, adminCtx(store.store), (s, c, m) => {
         recordShootoutAttempt(s, nine.id, side, shooter, hit, c, m);
       });
     }
+
     expect(state.matches[nine.id].radball?.shootout?.decided).toBe(true);
     run(store.store, adminCtx(store.store), (s, c, m) => {
       finishMatch(s, { matchId: nine.id, winner: null, force: false }, c, m);
@@ -775,6 +810,7 @@ describe('places 1-10 come out of the matches', () => {
     );
     // Reordering changes the schedule and nothing else (§25).
     const before = finalRanking(state);
+
     const flipped: RadballFinalKey[] = [
       'FINAL',
       'SEMIFINAL_2',
@@ -784,6 +820,7 @@ describe('places 1-10 come out of the matches', () => {
       'PLACEMENT_7_8',
       'PLACEMENT_9_10',
     ];
+
     run(store.store, adminCtx(store.store), (s, _c, m) => {
       setFinalPhaseOrder(s, flipped, m);
     });
@@ -806,14 +843,17 @@ function runWholeTournamentBeforeFinal(store: TestStore): void {
   run(store.store, adminCtx(store.store), (state, ctx, mut) => {
     generateFinalPhase(state, ctx, mut, { confirm: true });
   });
+
   const keys: RadballFinalKey[] = [
     'PLACEMENT_9_10',
     'PLACEMENT_7_8',
     'PLACEMENT_5_6',
     'SEMIFINAL_1',
   ];
+
   for (const key of keys) {
     const match = matchOfKey(store.store.state, key);
+
     if (match && match.state !== 'FINISHED') playMatch(store, match.id, 4, 2, '1');
   }
 }
@@ -832,6 +872,7 @@ describe('result correction re-derives the competition', () => {
     // every later one 4:1, so the group order is exactly the draw order.
     playPreliminary(store, (_index, teamA, teamB) => {
       const rankOf = (id: string) => (a.includes(id) ? a.indexOf(id) : 5 + b.indexOf(id));
+
       return rankOf(teamA) < rankOf(teamB) ? [4, 1] : [1, 4];
     });
     expect(state.radball?.ten?.rankings[groupId(state, 'GROUP_A')]).toEqual(a);
@@ -850,6 +891,7 @@ describe('result correction re-derives the competition', () => {
         (match.participantAId === a[3] && match.participantBId === a[4]) ||
         (match.participantAId === a[4] && match.participantBId === a[3]),
     )!;
+
     replayWith(store, swap.id, a[4], 5, 1, 'Score fixed');
 
     const ranking = state.radball?.ten?.rankings[groupId(state, 'GROUP_A')] ?? [];
@@ -898,6 +940,7 @@ describe('the groups are the field rosters', () => {
     fieldNames: string[] = ['Field 1', 'Field 2'],
   ): Promise<TestStore> {
     const store = makeStore(label);
+
     return Promise.resolve(store).then(async (made) => {
       run(made.store, adminCtx(made.store), (state, ctx, mut) => {
         createTournament(
@@ -905,14 +948,18 @@ describe('the groups are the field rosters', () => {
           {
             name: 'Field-group test',
             format: 'radball',
-            participants: RADBALL10_DEMO_TEAMS.map((team, index) => ({
-              name: team.name,
-              team: null,
-              seed: null,
-              checkedIn: true,
-              players: [team.players[0], team.players[1]] as [string, string],
-              fieldId: fields[index] ?? null,
-            })),
+            participants: RADBALL10_DEMO_TEAMS.map((team, index) => {
+              const players: [string, string] = [team.players[0], team.players[1]];
+
+              return {
+                name: team.name,
+                team: null,
+                seed: null,
+                checkedIn: true,
+                players,
+                fieldId: fields[index] ?? null,
+              };
+            }),
             thirdPlaceMatch: false,
             seeded: true,
             seedValue: 424242,
@@ -925,6 +972,7 @@ describe('the groups are the field rosters', () => {
           mut,
         );
       });
+
       return made;
     });
   }
@@ -937,6 +985,7 @@ describe('the groups are the field rosters', () => {
       'ten-field-groups',
       RADBALL10_DEMO_TEAMS.map((_, index) => (index < 5 ? '1' : '2')),
     );
+
     const state = store.store.state;
     expect(names(state, 'GROUP_A')).toEqual(['Team A', 'Team B', 'Team C', 'Team D', 'Team E']);
     expect(names(state, 'GROUP_B')).toEqual(['Team F', 'Team G', 'Team H', 'Team I', 'Team J']);
@@ -971,8 +1020,10 @@ describe('two fields in the preliminary round', () => {
     // The queue panel is derived, not stored, so the assertions run against the
     // same functions the dashboard uses.
     const live = () => store.store.state;
+
     const fieldQueue = (fieldId: FieldId) =>
       openOf(live()).filter((match) => homeFieldOf(live(), match) === fieldId);
+
     const sharedQueue = () =>
       openOf(live()).filter((match) => homeFieldOf(live(), match) === null && isPlayable(match));
 
@@ -980,9 +1031,11 @@ describe('two fields in the preliminary round', () => {
     expect(fieldQueue('1')).toHaveLength(10);
     expect(fieldQueue('2')).toHaveLength(10);
     expect(sharedQueue()).toHaveLength(0);
+
     for (const match of fieldQueue('1')) {
       expect(match.radball?.groupId).toBe(groupId(live(), 'GROUP_A'));
     }
+
     for (const match of fieldQueue('2')) {
       expect(match.radball?.groupId).toBe(groupId(live(), 'GROUP_B'));
     }
@@ -990,12 +1043,14 @@ describe('two fields in the preliminary round', () => {
     // Halfway through: each field still only ever sees its own group.
     const groups = (['GROUP_A', 'GROUP_B'] as const).map((key) => ({
       key,
-      fieldId: (key === 'GROUP_A' ? '1' : '2') as FieldId,
+      fieldId: key === 'GROUP_A' ? '1' : '2',
       list: preliminaryMatches(live(), groupId(live(), key)),
     }));
+
     for (let round = 0; round < 5; round += 1) {
       for (const group of groups) playMatch(store, group.list[round].id, 3, 1, group.fieldId);
     }
+
     expect(fieldQueue('1')).toHaveLength(5);
     expect(fieldQueue('2')).toHaveLength(5);
     expect(sharedQueue()).toHaveLength(0);
@@ -1026,11 +1081,13 @@ describe('two fields in the preliminary round', () => {
     // And the two matches waiting on a semifinal are neither queued nor shared.
     const waiting = finalPhaseMatches(live()).filter((match) => !isPlayable(match));
     expect(waiting.map((match) => match.radball?.finalKey).sort()).toEqual(['FINAL', 'THIRD_PLACE']);
+
     for (const match of waiting) expect(shared).not.toContain(match);
   });
 
   it('TEST 18: one Group A match and one Group B match run simultaneously', async () => {
     const store = await createDemo('ten-parallel');
+
     // Start from empty fields so the assertion is about what the scheduler
     // chooses, not about what creation happened to leave behind.
     for (const fieldId of ['1', '2'] as const) {
@@ -1040,6 +1097,7 @@ describe('two fields in the preliminary round', () => {
         });
       }
     }
+
     // Auto-assignment fills Field 1 with a Group A fixture and Field 2 with a
     // Group B one -- the two groups run in parallel by construction.
     run(store.store, adminCtx(store.store), (s, c, m) => {
@@ -1067,9 +1125,11 @@ describe('two fields in the preliminary round', () => {
     const store = await createDemo('ten-double-book');
     const state = store.store.state;
     const team = groupTeams(state, 'GROUP_A')[0];
+
     const own = preliminaryMatches(state, groupId(state, 'GROUP_A')).filter(
       (match) => match.participantAId === team || match.participantBId === team,
     );
+
     run(store.store, adminCtx(store.store), (s, c, m) => {
       assignMatchToField(s, own[0].id, '1', c, m);
       startMatch(s, own[0].id, '1', c, m);
@@ -1094,10 +1154,15 @@ describe('restart persistence', () => {
     run(store.store, adminCtx(store.store), (state, ctx, mut) => {
       generateFinalPhase(state, ctx, mut, { confirm: true });
     });
-    for (const key of ['PLACEMENT_9_10', 'PLACEMENT_7_8', 'PLACEMENT_5_6', 'SEMIFINAL_1'] as RadballFinalKey[]) {
+
+    const keys: RadballFinalKey[] = ['PLACEMENT_9_10', 'PLACEMENT_7_8', 'PLACEMENT_5_6', 'SEMIFINAL_1'];
+
+    for (const key of keys) {
       const match = matchOfKey(store.store.state, key);
+
       if (match && match.state !== 'FINISHED') playMatch(store, match.id, 4, 2, '1');
     }
+
     const dir = store.dir;
     await store.store.flush();
     await store.store.adapter.close();
@@ -1155,11 +1220,13 @@ describe('explicit reset', () => {
     // The seven final-phase matches survive as unplayed matches, so the format
     // itself is not something a reset has to rebuild.
     expect(finalPhaseMatches(state)).toHaveLength(RADBALL10_FINAL_MATCHES);
+
     for (const match of finalPhaseMatches(state)) {
       expect(match.state).toBe('WAITING');
       expect(match.participantAId).toBeNull();
       expect(match.participantBId).toBeNull();
     }
+
     // And the final phase can be generated again from scratch: the placement
     // matches, which only need the group tables, are playable again. The final
     // stays empty on purpose -- its feeders are two unplayed semifinals.
@@ -1220,17 +1287,17 @@ describe('tournament state machine', () => {
     const stage = () => store.store.state.radball?.ten?.stage;
 
     expect(stage()).toBe('GROUP_PHASE');
-    seen.push(stage() as string);
+    seen.push(stage()!);
 
     playPreliminaryForDemo(store);
     expect(stage()).toBe('GROUP_PHASE_COMPLETE');
-    seen.push(stage() as string);
+    seen.push(stage()!);
 
     run(store.store, adminCtx(store.store), (state, ctx, mut) => {
       generateFinalPhase(state, ctx, mut, { confirm: true });
     });
     expect(stage()).toBe('FINAL_PHASE_READY');
-    seen.push(stage() as string);
+    seen.push(stage()!);
 
     await playKey(store, 'PLACEMENT_9_10');
     expect(stage()).toBe('PLACEMENT_MATCHES');
@@ -1271,7 +1338,9 @@ describe('tournament state machine', () => {
 
 async function playKey(store: TestStore, key: RadballFinalKey): Promise<void> {
   const match = matchOfKey(store.store.state, key);
+
   if (!match) throw new Error(`no ${key}`);
+
   if (match.state === 'FINISHED') return;
   playMatch(store, match.id, 4, 2, '1');
 }
@@ -1285,9 +1354,11 @@ describe('group standings', () => {
     const store = await createDemo('ten-standings');
     const state = store.store.state;
     const a = groupTeams(state, 'GROUP_A');
+
     const first = preliminaryMatches(state, groupId(state, 'GROUP_A')).find(
       (match) => match.participantAId === a[0] || match.participantBId === a[0],
     )!;
+
     playMatch(store, first.id, 3, 1, '1');
     const rows = tableOf(state, groupId(state, 'GROUP_A'));
     const winner = first.participantAId === a[0] ? a[0] : first.participantBId!;
@@ -1296,11 +1367,13 @@ describe('group standings', () => {
     expect(rows.find((row) => row.teamId === loser)?.points).toBe(0);
     expect(rows.find((row) => row.teamId === winner)?.goalsFor).toBe(3);
     expect(rows.find((row) => row.teamId === winner)?.goalDiff).toBe(2);
+
     // The columns the requirement asks for are all present and derived.
     for (const row of rows) {
       expect(row.goalDiff).toBe(row.goalsFor - row.goalsAgainst);
       expect(row.played).toBe(row.won + row.drawn + row.lost);
     }
+
     for (const id of [winner, loser]) {
       const row = rows.find((entry) => entry.teamId === id)!;
       expect(row.played).toBe(1);
@@ -1315,6 +1388,7 @@ describe('group standings', () => {
     const first = preliminaryMatches(state)[0];
     playMatch(store, first.id, 2, 2, fieldOfGroupMatch(store, first));
     const rows = tableOf(state, groupId(state, 'GROUP_A'));
+
     for (const id of [first.participantAId, first.participantBId]) {
       expect(rows.find((row) => row.teamId === id)?.points).toBe(1);
       expect(rows.find((row) => row.teamId === id)?.drawn).toBe(1);
@@ -1329,6 +1403,7 @@ describe('group standings', () => {
     expect(ten?.groupFrozen[groupId(state, 'GROUP_A')]).toBe(true);
     expect(ten?.groupFrozen[groupId(state, 'GROUP_B')]).toBe(true);
     expect(ten?.stage).toBe('GROUP_PHASE_COMPLETE');
+
     // A1-A5 and B1-B5 are the published positions, not the seed order.
     for (const key of ['GROUP_A', 'GROUP_B'] as const) {
       const ranking = ten?.rankings[groupId(state, key)] ?? [];

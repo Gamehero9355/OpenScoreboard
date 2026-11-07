@@ -36,6 +36,7 @@
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react';
 import {
   DEFAULT_LOCALE,
+  hasMessage,
   normaliseLocale,
   setActiveLocale,
   translate,
@@ -81,6 +82,7 @@ export interface I18n {
  * per-component-state bug above happened.
  */
 let override: Locale | null = readStored();
+
 const listeners = new Set<() => void>();
 
 function emit(): void {
@@ -89,6 +91,7 @@ function emit(): void {
 
 function subscribe(listener: () => void): () => void {
   listeners.add(listener);
+
   return () => {
     listeners.delete(listener);
   };
@@ -97,6 +100,7 @@ function subscribe(listener: () => void): () => void {
 function readStored(): Locale | null {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
+
     return raw === 'en' || raw === 'de' ? raw : null;
   } catch {
     return null;
@@ -204,11 +208,12 @@ export const localeOverrideStore = {
  *
  * `shared/matchUtils.waitingReason` and friends cannot import the catalogue, so
  * their key is a plain `string` and the strictly typed `t` is not directly
- * assignable to it. This is the single place that bridges the two. The cast is
- * sound in the direction it matters: `shared` only ever passes keys that exist in
- * the catalogue (enforced by its own `englishWaiting` switch), and anything it
- * does not recognise falls back to English rather than reaching the catalogue.
+ * assignable to it. This is the single place that bridges the two. `shared` only
+ * ever passes keys that exist in the catalogue (enforced by its own
+ * `englishWaiting` switch), so the guard below never rejects in the app; an
+ * unknown key would have crashed `translate()` anyway, and the key itself is the
+ * honest fallback.
  */
 export function asTranslate(t: I18n['t']): Translate {
-  return t as unknown as Translate;
+  return (key, params) => (hasMessage(key) ? t(key, params) : key);
 }

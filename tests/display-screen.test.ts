@@ -23,8 +23,10 @@ import {
   displayScreenFor,
   isDisplayScreen,
   screenAtBreak,
-  type DisplayScreen,
+  type MatchState,
+  type Settings,
 } from '../src/shared/types';
+import { rawJson } from './helpers';
 
 describe('the display screen value', () => {
   it('lists every screen, in the order a switcher shows them', () => {
@@ -41,6 +43,7 @@ describe('the display screen value', () => {
 
   it('recognises its own values and nothing else', () => {
     for (const screen of DISPLAY_SCREENS) expect(isDisplayScreen(screen)).toBe(true);
+
     for (const bad of ['', 'SCORES', 'score', 'tv', null, 7, {}, []]) {
       expect(isDisplayScreen(bad), JSON.stringify(bad)).toBe(false);
     }
@@ -70,22 +73,26 @@ describe('the display.setScreen command', () => {
 
   it('refuses a screen it does not know', () => {
     for (const bad of [undefined, null, '', 'score', 'SCORES', 7, {}]) {
-      const result = COMMANDS['display.setScreen'].validate({ screen: bad });
+      const result = COMMANDS['display.setScreen'].validate(rawJson({ screen: bad }));
       expect(result.ok, JSON.stringify(bad)).toBe(false);
     }
   });
 
   it('targets one field display or the combined display', () => {
     for (const target of [undefined, null, '', 'both', 'all', 'combined']) {
-      const result = COMMANDS['display.setScreen'].validate({ screen: 'clock', target });
+      const result = COMMANDS['display.setScreen'].validate(rawJson({ screen: 'clock', target }));
       expect(result.ok, JSON.stringify(target)).toBe(true);
+
       if (result.ok) expect('target' in result.value).toBe(false);
     }
+
     for (const target of ['1', '2', '8']) {
       const result = COMMANDS['display.setScreen'].validate({ screen: 'clock', target });
       expect(result.ok, target).toBe(true);
+
       if (result.ok) expect(result.value.target).toBe(target);
     }
+
     for (const bad of ['0', '9', 'field-1', 7, {}]) {
       const result = COMMANDS['display.setScreen'].validate({ screen: 'clock', target: bad });
       expect(result.ok, JSON.stringify(bad)).toBe(false);
@@ -125,7 +132,7 @@ describe('the settings patch door', () => {
 
   it('refuses an unknown screen server-side', () => {
     for (const bad of ['nope', 'SCORES', 7]) {
-      const result = validateSettingsPatch({ displayScreen: bad } as never, DEFAULT_SETTINGS);
+      const result = validateSettingsPatch({ displayScreen: bad }, DEFAULT_SETTINGS);
       expect(result.ok, JSON.stringify(bad)).toBe(false);
     }
   });
@@ -133,11 +140,10 @@ describe('the settings patch door', () => {
   it('accepts a new screen against a state saved before the setting existed', () => {
     // A backup from an older build has no displayScreen; the patch must still go
     // through rather than tripping over the missing key.
-    const legacy = { ...DEFAULT_SETTINGS } as Partial<typeof DEFAULT_SETTINGS>;
-    delete legacy.displayScreen;
-    delete legacy.displayMessage;
-    const result = validateSettingsPatch({ displayScreen: 'clock' }, legacy as typeof DEFAULT_SETTINGS);
-    expect(result.ok && (result.value.displayScreen as DisplayScreen)).toBe('clock');
+    const { displayScreen: _absentScreen, displayMessage: _absentMessage, ...legacy } = DEFAULT_SETTINGS;
+    // SAFETY: legacy is DEFAULT_SETTINGS minus the two newer keys — an older build's settings; validateSettingsPatch reads only accentColor from `current`
+    const result = validateSettingsPatch({ displayScreen: 'clock' }, legacy as Settings);
+    expect(result.ok && result.value.displayScreen).toBe('clock');
   });
 
   it('takes the break length as ordinary settings', () => {
@@ -147,7 +153,7 @@ describe('the settings patch door', () => {
     // A break has to be long enough to change over in, and short enough to
     // sit through.
     for (const bad of [0, 9, -60, 3601, '2', null]) {
-      const refused = validateSettingsPatch({ breakDurationSec: bad } as never, DEFAULT_SETTINGS);
+      const refused = validateSettingsPatch({ breakDurationSec: bad }, DEFAULT_SETTINGS);
       expect(refused.ok, JSON.stringify(bad)).toBe(false);
     }
   });
@@ -155,13 +161,15 @@ describe('the settings patch door', () => {
 
 describe('per-field resolution', () => {
   it('falls back to the combined screen until a field picks its own', () => {
-    const settings = { ...DEFAULT_SETTINGS, displayScreen: 'scores' as DisplayScreen };
+    const settings = { ...DEFAULT_SETTINGS, displayScreen: 'scores' };
     expect(displayScreenFor(settings, '1')).toBe('scores');
     expect(displayScreenFor(settings, 'both')).toBe('scores');
+
     const perField = {
       ...settings,
-      displayScreens: { '1': 'clock' as DisplayScreen, '2': 'standings' as DisplayScreen },
+      displayScreens: { '1': 'clock', '2': 'standings' },
     };
+
     expect(displayScreenFor(perField, '1')).toBe('clock');
     expect(displayScreenFor(perField, '2')).toBe('standings');
     // The combined display is unaffected by per-field picks.
@@ -172,7 +180,7 @@ describe('per-field resolution', () => {
   });
 
   it('resolves the pause/logo caption per field', () => {
-    const settings = { ...DEFAULT_SETTINGS, displayScreen: 'pause' as DisplayScreen, displayMessage: 'Halbzeit' };
+    const settings = { ...DEFAULT_SETTINGS, displayScreen: 'pause', displayMessage: 'Halbzeit' };
     expect(displayMessageFor(settings, '1')).toBe('Halbzeit');
     const perField = { ...settings, displayMessages: { '1': 'Pause auf Feld 1' } };
     expect(displayMessageFor(perField, '1')).toBe('Pause auf Feld 1');
@@ -190,14 +198,25 @@ describe('the break on a field screen', () => {
 
   it('leaves a screen the host chose on purpose alone', () => {
     // The break does not take over the wall clock, the crest or the tables.
-    for (const screen of ['clock', 'logo', 'standings', 'results', 'pause'] as DisplayScreen[]) {
+    for (const screen of ['clock', 'logo', 'standings', 'results', 'pause'] as const) {
       expect(screenAtBreak(screen, 'HALFTIME'), screen).toBe(screen);
     }
   });
 
   it('shows the board whenever the match is not at the break', () => {
-    for (const state of ['READY', 'ASSIGNED', 'RUNNING', 'PAUSED', 'FINISHED', 'CANCELLED', null, undefined]) {
-      expect(screenAtBreak('scores', state as never), String(state)).toBe('scores');
+    const states: (MatchState | null | undefined)[] = [
+      'READY',
+      'ASSIGNED',
+      'RUNNING',
+      'PAUSED',
+      'FINISHED',
+      'CANCELLED',
+      null,
+      undefined,
+    ];
+
+    for (const state of states) {
+      expect(screenAtBreak('scores', state), String(state)).toBe('scores');
     }
   });
 
@@ -215,8 +234,10 @@ describe('the clock style', () => {
     for (const style of CLOCK_STYLES) {
       const result = validateSettingsPatch({ clockStyle: style }, DEFAULT_SETTINGS);
       expect(result.ok, style).toBe(true);
+
       if (result.ok) expect(result.value.clockStyle).toBe(style);
     }
+
     expect(validateSettingsPatch({ clockStyle: 'sundial' }, DEFAULT_SETTINGS).ok).toBe(false);
     expect(DEFAULT_SETTINGS.clockStyle).toBe('classic');
   });

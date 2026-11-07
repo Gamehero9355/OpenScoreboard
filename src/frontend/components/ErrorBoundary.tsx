@@ -40,6 +40,7 @@ export class ErrorBoundary extends Component<Props, State> {
 
   override render() {
     if (!this.state.error) return this.props.children;
+
     return (
       <div
         style={{

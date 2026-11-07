@@ -13,6 +13,7 @@ export interface RouteInfo {
 
 function read(): RouteInfo {
   const path = window.location.pathname.replace(/\/+$/, '') || '/';
+
   return {
     path,
     segments: path.split('/').filter(Boolean),
@@ -25,13 +26,16 @@ export function useRoute(): RouteInfo {
   useEffect(() => {
     const onChange = () => setRoute(read());
     window.addEventListener('popstate', onChange);
+
     return () => window.removeEventListener('popstate', onChange);
   }, []);
+
   return route;
 }
 
 export function navigate(path: string, options: { replace?: boolean } = {}): void {
   if (path === `${window.location.pathname}${window.location.search}`) return;
+
   if (options.replace) window.history.replaceState(null, '', path);
   else window.history.pushState(null, '', path);
   window.dispatchEvent(new PopStateEvent('popstate'));
@@ -48,7 +52,9 @@ export function Link({ to, children, onClick, ...rest }: LinkProps) {
       href={to}
       onClick={(event) => {
         onClick?.(event);
+
         if (event.defaultPrevented) return;
+
         if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
         event.preventDefault();
         navigate(to);

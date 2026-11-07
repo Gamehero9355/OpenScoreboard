@@ -76,12 +76,15 @@ export function buildDemoTournament(
     // here -- never over the top of a match that is already sitting there.
     for (const fieldId of Object.keys(state.fields).sort((a, b) => Number(a) - Number(b))) {
       const field = state.fields[fieldId];
+
       if (!field || field.matchId) continue;
       const next = getNextAvailableMatch(state, fieldId);
+
       if (!next) continue;
       assignMatchToField(state, next.id, fieldId, ctx, mut);
     }
   }
+
   mut.urgency = 'immediate';
 }
 

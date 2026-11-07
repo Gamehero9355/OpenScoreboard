@@ -1,5 +1,6 @@
 /** Small browser-side helpers. No dependencies, no external calls. */
 
+import { isRecord, isString, type JsonValue } from '../../shared/types';
 import { formatDateTime as intlDateTime, intlTag, type Locale } from './i18n';
 import { resolveAccess } from './token';
 
@@ -11,6 +12,7 @@ export function formatClock(ms: number): string {
   const total = Math.max(0, Math.floor(ms / 1000));
   const minutes = Math.floor(total / 60);
   const seconds = total % 60;
+
   return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
 }
 
@@ -25,6 +27,7 @@ export function formatClock(ms: number): string {
  */
 export function formatTime(ts: number, locale?: Locale): string {
   const date = new Date(ts);
+
   if (locale) {
     try {
       return new Intl.DateTimeFormat(intlTag(locale, 'time'), {
@@ -37,6 +40,7 @@ export function formatTime(ts: number, locale?: Locale): string {
       /* a trimmed runtime without full ICU data still gets the plain form */
     }
   }
+
   return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}:${String(
     date.getSeconds(),
   ).padStart(2, '0')}`;
@@ -45,6 +49,7 @@ export function formatTime(ts: number, locale?: Locale): string {
 export function formatDateTime(ts: number, locale?: Locale): string {
   if (locale) return intlDateTime(locale, ts);
   const date = new Date(ts);
+
   return `${date.toLocaleDateString()} ${formatTime(ts)}`;
 }
 
@@ -64,7 +69,8 @@ export function relativeTime(ts: number, now = Date.now(), locale?: Locale): str
   // "in 40 minutes".
   const delta = Math.round((ts - now) / 1000);
   const abs = Math.abs(delta);
-  const [value, unit] =
+
+  const [value, unit]: [number, Intl.RelativeTimeFormatUnit] =
     abs < 60
       ? [delta, 'second']
       : abs < 3600
@@ -72,23 +78,27 @@ export function relativeTime(ts: number, now = Date.now(), locale?: Locale): str
         : abs < 86400
           ? [Math.round(delta / 3600), 'hour']
           : [Math.round(delta / 86400), 'day'];
+
   try {
-    return new Intl.RelativeTimeFormat(intlTag(locale ?? 'en', 'date'), { numeric: 'auto' }).format(
-      value,
-      unit as Intl.RelativeTimeFormatUnit,
-    );
+    return new Intl.RelativeTimeFormat(intlTag(locale ?? 'en', 'date'), { numeric: 'auto' }).format(value, unit);
   } catch {
     if (delta < 5) return 'just now';
+
     if (delta < 60) return `${delta}s ago`;
+
     if (delta < 3600) return `${Math.floor(delta / 60)}m ago`;
+
     if (delta < 86400) return `${Math.floor(delta / 3600)}h ago`;
+
     return `${Math.floor(delta / 86400)}d ago`;
   }
 }
 
 export function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
+
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} kB`;
+
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 
@@ -96,11 +106,13 @@ export async function copyText(text: string): Promise<boolean> {
   try {
     if (navigator.clipboard && window.isSecureContext) {
       await navigator.clipboard.writeText(text);
+
       return true;
     }
   } catch {
     /* fall through to the legacy path */
   }
+
   try {
     const area = document.createElement('textarea');
     area.value = text;
@@ -111,6 +123,7 @@ export async function copyText(text: string): Promise<boolean> {
     area.select();
     const ok = document.execCommand('copy');
     area.remove();
+
     return ok;
   } catch {
     return false;
@@ -129,11 +142,6 @@ export function downloadBlob(content: string, filename: string, mime = 'text/pla
   window.setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
 
-export interface ApiError {
-  code: string;
-  error: string;
-}
-
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(path, {
     ...init,
@@ -142,18 +150,26 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       ...(init?.headers ?? {}),
     },
   });
+
   const text = await response.text();
-  const body = text ? (JSON.parse(text) as unknown) : null;
+  const body: JsonValue | null = text ? JSON.parse(text) : null;
+
   if (!response.ok) {
-    const parsed = (body ?? {}) as Partial<ApiError>;
-    throw new Error(parsed.error ?? `Request failed with status ${response.status}`);
+    const message = isRecord(body) && isString(body.error)
+      ? body.error
+      : `Request failed with status ${response.status}`;
+
+    throw new Error(message);
   }
+
+  // SAFETY: each call site names the response type documented for that host
+  // endpoint; the backend serialises exactly these shared domain types.
   return body as T;
 }
 
 export const api = {
   get: <T>(path: string) => request<T>(path),
-  post: <T>(path: string, body: unknown) =>
+  post: <T>(path: string, body: JsonValue) =>
     request<T>(path, { method: 'POST', body: JSON.stringify(body) }),
 };
 
@@ -169,21 +185,27 @@ export function tokenHeader(token: string | null): Record<string, string> {
 export async function downloadFromHost(path: string, fallbackName: string): Promise<string> {
   const { token } = resolveAccess();
   const response = await fetch(path, { headers: tokenHeader(token) });
+
   if (!response.ok) {
     let message = `Download failed (${response.status})`;
+
     try {
-      const body = (await response.json()) as { error?: string };
-      if (body.error) message = body.error;
+      const body: JsonValue = await response.json();
+
+      if (isRecord(body) && isString(body.error) && body.error !== '') message = body.error;
     } catch {
       /* keep the status message */
     }
+
     throw new Error(message);
   }
+
   const disposition = response.headers.get('content-disposition') ?? '';
   const match = /filename="([^"]+)"/.exec(disposition);
   const name = match?.[1] ?? fallbackName;
   const text = await response.text();
   downloadBlob(text, name, response.headers.get('content-type') ?? 'text/plain;charset=utf-8');
+
   return name;
 }
 
@@ -198,10 +220,14 @@ export function clampNumber(value: number, min: number, max: number): number {
 
 export function parseDurationInput(value: string): number | null {
   const trimmed = value.trim();
+
   if (!trimmed) return null;
+
   if (/^\d+$/.test(trimmed)) return Number(trimmed) * 60;
   const match = /^(\d{1,2}):(\d{2})$/.exec(trimmed);
+
   if (match) return Number(match[1]) * 60 + Number(match[2]);
+
   return null;
 }
 
@@ -211,6 +237,7 @@ export function formatDurationInput(seconds: number): string {
 
 /** The range `match.setTimer` accepts for a whole match, in seconds. */
 export const MATCH_MIN_SEC = 1;
+
 export const MATCH_MAX_SEC = 24 * 60 * 60;
 
 /**
@@ -230,6 +257,7 @@ export const MATCH_MAX_SEC = 24 * 60 * 60;
 export function durationForTimeLeft(leftSec: number, periodCount: number, elapsedSec: number): number {
   const halves = periodCount === 1 ? 1 : 2;
   const wanted = Math.round(leftSec) * halves + Math.max(0, elapsedSec);
+
   return clampNumber(Math.ceil(wanted), MATCH_MIN_SEC, MATCH_MAX_SEC);
 }
 
@@ -240,6 +268,7 @@ export function parseScoringIncrements(raw: string): number[] | null {
     .map((entry) => entry.trim())
     .filter(Boolean)
     .map(Number);
+
   if (
     values.length === 0 ||
     values.length > 6 ||
@@ -248,11 +277,13 @@ export function parseScoringIncrements(raw: string): number[] | null {
   ) {
     return null;
   }
+
   return [...new Set(values)];
 }
 
 export function isTypingTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
   const tag = target.tagName.toLowerCase();
+
   return tag === 'input' || tag === 'textarea' || tag === 'select' || target.isContentEditable;
 }

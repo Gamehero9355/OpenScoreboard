@@ -49,6 +49,7 @@ async function folderEntries(dir: string): Promise<string[]> {
 async function importFolder(store: Awaited<ReturnType<typeof createTestStore>>['store']) {
   const access = new AccessControl(store.dataDir);
   await access.load();
+
   return dispatchCommand(
     { store, access },
     { scope: { role: 'admin', fieldId: null, label: 'Host', source: 'loopback' }, actor: 'Host' },
@@ -60,6 +61,7 @@ async function importFolder(store: Awaited<ReturnType<typeof createTestStore>>['
 describe('the setup mirror folder', () => {
   it('writes one readable file per shelf entry and keeps it in step', async () => {
     const { store, dir, dispose } = await createTestStore('setupfiles');
+
     try {
       let saved: SavedTournamentEntry | undefined;
       store.apply((s, c, m) => {
@@ -69,11 +71,14 @@ describe('the setup mirror folder', () => {
 
       const files = await folderEntries(dir);
       expect(files).toEqual(['saved-tournament-city-open-2026.json']);
+
+      // SAFETY: the mirror file is written by the server's own shelf export, which emits the documented setup-file shape
       const doc = JSON.parse(await readFile(join(dir, SETUP_FOLDER, files[0]!), 'utf8')) as {
         kind: string;
         mirror: boolean;
         entries: { id: string; name: string }[];
       };
+
       expect(doc.kind).toBe('saved-tournaments');
       expect(doc.mirror).toBe(true);
       expect(doc.entries).toHaveLength(1);
@@ -100,6 +105,7 @@ describe('the setup mirror folder', () => {
 
   it('overwrites in place and reads back as the same entry', async () => {
     const { store, dir, dispose } = await createTestStore('setupfiles');
+
     try {
       let saved: SavedTournamentEntry | undefined;
       store.apply((s, c, m) => {
@@ -121,7 +127,9 @@ describe('the setup mirror folder', () => {
       const back = await readSetupFiles(dir);
       expect(back.files).toHaveLength(1);
       expect(back.files[0]!.entry.id).toBe(saved!.id);
-      expect((back.files[0]!.entry.setup as SavedTournamentSetup).fieldNames).toEqual(['Main']);
+      // SAFETY: the mirror file round-trips the setup saved two lines above, so
+      // the parsed document carries the shape this assertion reads.
+      expect((back.files[0]!.entry.setup as Partial<SavedTournamentSetup>).fieldNames).toEqual(['Main']);
       expect(back.unreadable).toBe(0);
     } finally {
       await dispose();
@@ -130,6 +138,7 @@ describe('the setup mirror folder', () => {
 
   it('gives slug collisions stable numbered names in shelf order', async () => {
     const { store, dir, dispose } = await createTestStore('setupfiles');
+
     try {
       store.apply((s, c, m) => {
         saveTournamentSetup(s, { name: 'Fußballturnier', setup: validSetup() }, c, m);
@@ -149,6 +158,7 @@ describe('the setup mirror folder', () => {
 
   it('never deletes a file the host dropped in by hand', async () => {
     const { store, dir, dispose } = await createTestStore('setupfiles');
+
     try {
       await mkdir(join(dir, SETUP_FOLDER), { recursive: true });
       const dropped = join(dir, SETUP_FOLDER, 'saved-tournament-from-usb.json');
@@ -177,6 +187,7 @@ describe('the setup mirror folder', () => {
 
   it('follows a restore and empties with a wipe', async () => {
     const { store, dir, dispose } = await createTestStore('setupfiles');
+
     try {
       store.apply((s, c, m) => {
         saveTournamentSetup(s, { name: 'First Shelf', setup: validSetup() }, c, m);
@@ -194,6 +205,7 @@ describe('the setup mirror folder', () => {
 
   it('recreates missing files on boot, without touching dropped-in ones', async () => {
     const { store, dir } = await createTestStore('setupfiles');
+
     try {
       store.apply((s, c, m) => {
         saveTournamentSetup(s, { name: 'Old Shelf', setup: validSetup() }, c, m);
@@ -215,6 +227,7 @@ describe('the setup mirror folder', () => {
       );
 
       const reopened = await TournamentStore.open(dir);
+
       try {
         await reopened.setupMirror;
         // The shelf entry from the snapshot got its file back; the dropped-in
@@ -235,6 +248,7 @@ describe('the setup mirror folder', () => {
 describe('setup.importFolder', () => {
   it('files dropped-in copies onto the shelf and consumes them', async () => {
     const { store, dir, dispose } = await createTestStore('setupfiles');
+
     try {
       await mkdir(join(dir, SETUP_FOLDER), { recursive: true });
       await writeFile(
@@ -262,9 +276,12 @@ describe('setup.importFolder', () => {
         'notes.json',
         'saved-tournament-guest-cup.json',
       ]);
+
+      // SAFETY: the mirror file is written by the server's own shelf export, which always carries the mirror flag
       const mirrorDoc = JSON.parse(
         await readFile(join(dir, SETUP_FOLDER, 'saved-tournament-guest-cup.json'), 'utf8'),
       ) as { mirror: boolean };
+
       expect(mirrorDoc.mirror).toBe(true);
       expect(result.message).toContain('Imported 1 setup');
       expect(result.message).toContain('1 unreadable');
@@ -283,6 +300,7 @@ describe('setup.importFolder', () => {
 
   it('re-importing the same file is a no-op that keeps the mirror intact', async () => {
     const { store, dir, dispose } = await createTestStore('setupfiles');
+
     try {
       let saved: SavedTournamentEntry | undefined;
       store.apply((s, c, m) => {
@@ -312,6 +330,7 @@ describe('setup.importFolder', () => {
 
   it('reports an empty folder without failing', async () => {
     const { store, dispose } = await createTestStore('setupfiles');
+
     try {
       const result = await importFolder(store);
       expect(result.ok).toBe(true);
@@ -329,6 +348,7 @@ describe('setup.importFolder', () => {
 
   it('leaves the shelf untouched when the folder cannot be imported at all', async () => {
     const { store, dir, dispose } = await createTestStore('setupfiles');
+
     try {
       await mkdir(join(dir, SETUP_FOLDER), { recursive: true });
       await writeFile(join(dir, SETUP_FOLDER, 'broken.json'), 'not json at all', 'utf8');
@@ -353,6 +373,7 @@ describe('setup.importFolder', () => {
 describe('reconcileSetupFiles', () => {
   it('is callable standalone and creates the folder', async () => {
     const { store, dir, dispose } = await createTestStore('setupfiles');
+
     try {
       await rm(join(dir, SETUP_FOLDER), { recursive: true, force: true });
       await reconcileSetupFiles(dir, store.state.savedTournaments);

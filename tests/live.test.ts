@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import type { Match, Participant, RadballCompetition, TournamentState } from '../src/shared/types';
+import type { Match, RadballCompetition, TournamentState } from '../src/shared/types';
 import { applyDeltaToState } from '../src/frontend/lib/live';
 import { parseRadballTeams } from '../src/frontend/pages/SetupPage';
 import { libraryRosterLines, libraryTeams } from '../src/frontend/lib/teams';
 import { sanitiseTeamLibrary } from '../src/backend/tournament/teams';
 
 function baseState(): TournamentState {
+  // SAFETY: the delta applier reads only fieldNames off settings; the rest of the Settings shape is never touched here
   return {
     tournament: null,
     participants: {},
@@ -46,11 +47,14 @@ describe('client delta application', () => {
     // event whose slice arrives alongside an unrelated one has to reach the
     // resulting state.
     const before = baseState();
-    const participant = { id: 'p1', name: 'A', team: null, seed: null, checkedIn: true, createdAt: 1, fieldId: null, players: null } as Participant;
+    const participant = { id: 'p1', name: 'A', team: null, logo: null, seed: null, checkedIn: true, createdAt: 1, fieldId: null, players: null };
+    // SAFETY: the delta applier reads only id and scoreA off a match; the scheduling fields are never merged here
     const match = { id: 'm1', scoreA: 2 } as Match;
+    // SAFETY: the client merges the competition object wholesale and reads only config on the board
     const competition = { config: { rulesetVersion: 'uci_radball_2025' } } as RadballCompetition;
     const library = libraryWith('RV Nord I');
 
+    // SAFETY: the two partial fixtures below (tournament, settings) are read only for name and fieldNames
     const after = applyDeltaToState(before, {
       seq: 2,
       updatedAt: 2,
@@ -97,6 +101,7 @@ describe('client delta application', () => {
       matchOrder: [],
       participantOrder: [],
     });
+
     expect(pruned.matches.m1).toBeUndefined();
     expect(pruned.participants.p1).toBeUndefined();
     expect(pruned.fields['1']).toBeUndefined();
@@ -124,11 +129,13 @@ describe('client delta application', () => {
   it('empties the library when the server sends an empty one', () => {
     const before = baseState();
     before.teamLibrary = libraryWith('RV Nord I');
+
     const after = applyDeltaToState(before, {
       seq: 4,
       updatedAt: 4,
       teamLibrary: { teams: {}, order: [] },
     });
+
     expect(libraryTeams(after.teamLibrary)).toEqual([]);
   });
 
@@ -151,8 +158,10 @@ describe('client delta application', () => {
 
   it('still merges fields, participants, matches, orders and events', () => {
     const before = baseState();
-    const participant = { id: 'p1', name: 'A', team: null, seed: null, checkedIn: true, createdAt: 1, fieldId: null, players: null } as Participant;
+    const participant = { id: 'p1', name: 'A', team: null, logo: null, seed: null, checkedIn: true, createdAt: 1, fieldId: null, players: null };
+    // SAFETY: the delta applier reads only id and scoreA off a match; the scheduling fields are never merged here
     const match = { id: 'm1', scoreA: 2 } as Match;
+
     const after = applyDeltaToState(before, {
       seq: 7,
       updatedAt: 7,
@@ -165,6 +174,7 @@ describe('client delta application', () => {
       participantOrder: ['p1'],
       events: [{ seq: 7, ts: 7, type: 'SYSTEM', fieldId: null, matchId: null, actor: 'Host', message: 'hi' }],
     });
+
     expect(after.fields['1'].name).toBe('Court A');
     expect(after.participants.p1.name).toBe('A');
     expect(after.matches.m1.scoreA).toBe(2);
@@ -175,6 +185,7 @@ describe('client delta application', () => {
 
   it('applies a radball competition delta and a tournament null-out', () => {
     const before = baseState();
+    // SAFETY: the client merges the competition object wholesale and reads only config on the board
     const competition = { config: { rulesetVersion: 'uci_radball_2025' } } as RadballCompetition;
     const withRadball = applyDeltaToState(before, { seq: 8, updatedAt: 8, radball: competition });
     expect(withRadball.radball).toBe(competition);
@@ -194,6 +205,7 @@ describe('client delta application', () => {
       actor: 'Host',
       message: `e${index}`,
     }));
+
     const after = applyDeltaToState(before, {
       seq: 10,
       updatedAt: 10,
@@ -201,6 +213,7 @@ describe('client delta application', () => {
         { seq: 100, ts: 100, type: 'TEAM_ADDED', fieldId: null, matchId: null, actor: 'Host', message: 'new' },
       ],
     });
+
     expect(after.events).toHaveLength(80);
     expect(after.events[79].message).toBe('new');
   });
@@ -217,6 +230,7 @@ describe('client delta application', () => {
       },
       order: ['a', 'b'],
     });
+
     const after = applyDeltaToState(baseState(), { seq: 11, updatedAt: 11, teamLibrary: library });
     const text = libraryRosterLines(libraryTeams(after.teamLibrary)).join('\n');
     const roster = parseRadballTeams(text);

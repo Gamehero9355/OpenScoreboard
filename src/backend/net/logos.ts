@@ -24,15 +24,16 @@ import { isAbsolute, join, normalize, resolve, sep } from 'node:path';
 /** Extensions we are willing to render as a crest. */
 const LOGO_EXTENSIONS = ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.svg', '.avif'];
 
-const CONTENT_TYPES: Record<string, string> = {
-  '.png': 'image/png',
-  '.jpg': 'image/jpeg',
-  '.jpeg': 'image/jpeg',
-  '.webp': 'image/webp',
-  '.gif': 'image/gif',
-  '.svg': 'image/svg+xml',
-  '.avif': 'image/avif',
-};
+/** MIME type per accepted extension; a miss means "do not serve this file". */
+const CONTENT_TYPES = new Map<string, string>([
+  ['.png', 'image/png'],
+  ['.jpg', 'image/jpeg'],
+  ['.jpeg', 'image/jpeg'],
+  ['.webp', 'image/webp'],
+  ['.gif', 'image/gif'],
+  ['.svg', 'image/svg+xml'],
+  ['.avif', 'image/avif'],
+]);
 
 /** The file every team without a logo of its own falls back to. */
 export const DEFAULT_LOGO_FILE = 'default.svg';
@@ -57,16 +58,19 @@ export interface LogoIndex {
 
 function extensionOf(name: string): string {
   const dot = name.lastIndexOf('.');
+
   return dot <= 0 ? '' : name.slice(dot).toLowerCase();
 }
 
 function isLogoName(name: string): boolean {
   // A leading dot is a hidden file, not a crest, and never has a real extension.
   if (!name || name.startsWith('.') || name !== name.trim()) return false;
+
   // No separator of either flavour. This is the rule that makes the folder flat:
   // a nested path is never a crest, so there is no subfolder to escape from and
   // no path to normalise before the containment check below.
   if (/[\\/]/.test(name)) return false;
+
   return LOGO_EXTENSIONS.includes(extensionOf(name));
 }
 
@@ -78,6 +82,7 @@ function isLogoName(name: string): boolean {
  */
 export async function listLogos(folder: LogoFolder): Promise<LogoIndex> {
   let names: string[] = [];
+
   if (folder.exists) {
     try {
       const entries = await readdir(folder.dir, { withFileTypes: true });
@@ -89,6 +94,7 @@ export async function listLogos(folder: LogoFolder): Promise<LogoIndex> {
       names = [];
     }
   }
+
   return {
     files: names,
     defaultFile: names.includes(DEFAULT_LOGO_FILE) ? DEFAULT_LOGO_FILE : null,
@@ -102,9 +108,11 @@ export function resolveLogoPath(folder: LogoFolder, requested: string): string |
   if (!isLogoName(requested)) return null;
   const root = resolve(folder.dir);
   const target = resolve(root, normalize(requested));
+
   // Belt and braces: `isLogoName` already refuses separators, but a resolved
   // path outside the root is the one thing that must never be servable.
   if (isAbsolute(requested) || target !== root && !target.startsWith(root + sep)) return null;
+
   return target;
 }
 
@@ -124,13 +132,18 @@ export interface LogoBytes {
  */
 export async function readLogo(folder: LogoFolder, requested: string): Promise<LogoBytes | null> {
   const path = resolveLogoPath(folder, requested);
+
   if (!path) return null;
+
   try {
     const info = await lstat(path);
+
     if (!info.isFile() || info.size > MAX_LOGO_BYTES) return null;
     const body = await readFile(path);
-    const contentType = CONTENT_TYPES[extensionOf(requested)];
+    const contentType = CONTENT_TYPES.get(extensionOf(requested));
+
     if (!contentType) return null;
+
     return { body, contentType };
   } catch {
     return null;
@@ -141,13 +154,17 @@ export async function readLogo(folder: LogoFolder, requested: string): Promise<L
 export async function resolveLogoFolder(candidates: string[]): Promise<LogoFolder> {
   for (const candidate of candidates) {
     const dir = resolve(candidate);
+
     try {
       const info = await stat(join(dir, '.'));
+
       if (info.isDirectory()) return { dir, exists: true };
     } catch {
       /* try the next candidate */
     }
   }
+
   const dir = resolve(candidates[0] ?? 'logos');
+
   return { dir, exists: false };
 }

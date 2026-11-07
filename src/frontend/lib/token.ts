@@ -6,6 +6,8 @@
  * never appears in a log. The fragment is copied into local storage for the
  * device and then stripped from the visible URL.
  */
+import { isNumber, isRecord, isString, type JsonValue } from '../../shared/types';
+
 const STORAGE_KEY = 'tsb.access';
 
 export interface StoredAccess {
@@ -20,10 +22,19 @@ export interface StoredAccess {
 function read(): StoredAccess | null {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
+
     if (!raw) return null;
-    const parsed = JSON.parse(raw) as StoredAccess;
-    if (!parsed || typeof parsed.token !== 'string' || parsed.token.length === 0) return null;
-    return parsed;
+    const parsed: JsonValue = JSON.parse(raw);
+
+    if (!isRecord(parsed) || !isString(parsed.token) || parsed.token.length === 0) return null;
+
+    return {
+      token: parsed.token,
+      role: parsed.role === 'admin' || parsed.role === 'operator' ? parsed.role : null,
+      fieldId: isString(parsed.fieldId) ? parsed.fieldId : null,
+      savedAt: isNumber(parsed.savedAt) ? parsed.savedAt : 0,
+      pin: isString(parsed.pin) ? parsed.pin : null,
+    };
   } catch {
     return null;
   }
@@ -50,7 +61,10 @@ export function forgetAccess(): void {
  * (so scanning a fresh QR code on a shared tablet switches roles), otherwise a
  * previously stored token is reused.
  */
-export function resolveAccess(): { token: string | null; pin: string | null; adopted: boolean } {
+/** The credentials this device resolves to: token and PIN in use, and whether a fresh `#t=` scan was adopted just now. */
+export type ResolvedAccess = { token: string | null; pin: string | null; adopted: boolean };
+
+export function resolveAccess(): ResolvedAccess {
   const hash = window.location.hash.startsWith('#') ? window.location.hash.slice(1) : window.location.hash;
   const params = new URLSearchParams(hash);
   const fromUrl = params.get('t');
@@ -67,32 +81,38 @@ export function resolveAccess(): { token: string | null; pin: string | null; ado
       pin: previous?.pin ?? null,
     });
     const clean = `${window.location.pathname}${window.location.search}`;
+
     try {
       window.history.replaceState(null, '', clean);
     } catch {
       /* ignore */
     }
+
     return { token: fromUrl, pin: previous?.pin ?? null, adopted: true };
   }
 
   const stored = read();
+
   return { token: stored?.token ?? null, pin: stored?.pin ?? null, adopted: false };
 }
 
 /** Remember the PIN for this device only, so a reload does not ask again. */
 export function rememberPin(pin: string | null): void {
   const stored = read();
+
   if (!stored) return;
   write({ ...stored, pin });
 }
 
 export function rememberScope(role: 'admin' | 'operator' | 'spectator', fieldId: string | null): void {
   const stored = read();
+
   if (!stored) return;
   write({ ...stored, role: role === 'spectator' ? null : role, fieldId });
 }
 
 export function requestHeaders(): Record<string, string> {
   const stored = read();
+
   return stored ? { 'x-token': stored.token } : {};
 }

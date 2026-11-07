@@ -19,7 +19,8 @@
 import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import { mkdir, open, readFile, rename, rm, stat } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import type { FieldId, Role } from '../../shared/types';
+import type { FieldId, JsonValue, Role } from '../../shared/types';
+import { isRecord, isString } from '../../shared/types';
 import { makeToken } from '../util/ids';
 import { normaliseRemoteAddress } from '../util/remote';
 
@@ -49,10 +50,15 @@ const ACCESS_VERSION = 2;
 
 /** scrypt cost. 16 MiB of memory per guess, which is the point. */
 const SCRYPT_N = 16384;
+
 const SCRYPT_R = 8;
+
 const SCRYPT_P = 1;
+
 const SCRYPT_MAXMEM = 64 * 1024 * 1024;
+
 const SCRYPT_KEYLEN = 32;
+
 const PIN_SALT_BYTES = 16;
 
 /**
@@ -65,12 +71,14 @@ const PIN_SALT_BYTES = 16;
  */
 export function hashPin(pin: string, salt: string): string {
   const saltBuf = Buffer.from(salt, 'hex');
+
   const derived = scryptSync(pin.normalize('NFKC'), saltBuf, SCRYPT_KEYLEN, {
     N: SCRYPT_N,
     r: SCRYPT_R,
     p: SCRYPT_P,
     maxmem: SCRYPT_MAXMEM,
   });
+
   return `scrypt$${SCRYPT_N}$${SCRYPT_R}$${SCRYPT_P}$${salt}$${derived.toString('hex')}`;
 }
 
@@ -82,7 +90,9 @@ function legacyPinHash(pin: string): string {
 function safeEqual(a: string, b: string): boolean {
   const bufA = Buffer.from(a);
   const bufB = Buffer.from(b);
+
   if (bufA.length !== bufB.length) return false;
+
   return timingSafeEqual(bufA, bufB);
 }
 
@@ -115,17 +125,23 @@ export class AccessControl {
    */
   async load(): Promise<void> {
     const recovered = await this.readAccessFile(this.filePath);
+
     if (recovered) {
       this.data = recovered;
+
       return;
     }
+
     const shadow = await this.readAccessFile(`${this.filePath}.bak`);
+
     if (shadow) {
       this.data = shadow;
       // The shadow is now the live file; repair the original in place.
       await this.enqueueSave();
+
       return;
     }
+
     // Nothing readable anywhere. Preserve whatever is on disk for forensics
     // instead of destroying it, then start from a clean set of credentials.
     await this.quarantineUnreadable();
@@ -134,32 +150,48 @@ export class AccessControl {
 
   private async readAccessFile(path: string): Promise<AccessFile | null> {
     let raw: string;
+
     try {
       raw = await readFile(path, 'utf8');
     } catch {
       return null;
     }
-    let parsed: Partial<AccessFile>;
+
+    let parsed: JsonValue;
+
     try {
-      parsed = JSON.parse(raw) as Partial<AccessFile>;
+      parsed = JSON.parse(raw);
     } catch {
       return null;
     }
-    if (!parsed.adminToken || !parsed.operatorTokens?.['1']) return null;
+
+    if (!isRecord(parsed)) return null;
+    const adminToken = parsed.adminToken;
+    const operatorTokens = parsed.operatorTokens;
+
+    if (!isString(adminToken) || adminToken === '') return null;
+
+    if (!isRecord(operatorTokens) || !isString(operatorTokens['1']) || operatorTokens['1'] === '') {
+      return null;
+    }
+
     const tokens: Record<string, string> = {};
-    for (const [id, token] of Object.entries(parsed.operatorTokens)) {
-      if (/^[1-9][0-9]*$/.test(id) && typeof token === 'string' && token.length > 0) {
+
+    for (const [id, token] of Object.entries(operatorTokens)) {
+      if (/^[1-9][0-9]*$/.test(id) && isString(token) && token.length > 0) {
         tokens[id] = token;
       }
     }
+
     // Migrate old two-field files: field 2 keeps working even if missing.
     if (!tokens['2']) tokens['2'] = makeToken(18);
+
     return {
       version: ACCESS_VERSION,
-      adminToken: parsed.adminToken,
+      adminToken,
       operatorTokens: tokens,
-      pinHash: typeof parsed.pinHash === 'string' ? parsed.pinHash : null,
-      pinSalt: typeof parsed.pinSalt === 'string' ? parsed.pinSalt : null,
+      pinHash: isString(parsed.pinHash) ? parsed.pinHash : null,
+      pinSalt: isString(parsed.pinSalt) ? parsed.pinSalt : null,
     };
   }
 
@@ -167,11 +199,13 @@ export class AccessControl {
   private async quarantineUnreadable(): Promise<void> {
     const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
     const target = join(dirname(this.filePath), `access.unreadable-${stamp}.json`);
+
     try {
       await stat(this.filePath);
     } catch {
       return; // nothing there at all: a genuine first run
     }
+
     try {
       await rename(this.filePath, target);
       // eslint-disable-next-line no-console
@@ -197,8 +231,10 @@ export class AccessControl {
       () => this.writeAtomic(),
       () => this.writeAtomic(),
     );
+
     // Keep the queue alive even if one write fails.
     this.writeQueue = run.catch(() => undefined);
+
     return run;
   }
 
@@ -208,6 +244,7 @@ export class AccessControl {
     const tmpPath = `${this.filePath}.${process.pid}.${sequence}.tmp`;
     await mkdir(dirname(this.filePath), { recursive: true });
     const handle = await open(tmpPath, 'w');
+
     try {
       await handle.writeFile(payload, 'utf8');
       // Flush before the rename so the rename can never expose a partial file.
@@ -215,6 +252,7 @@ export class AccessControl {
     } finally {
       await handle.close();
     }
+
     // Keep the previous good copy as a shadow so `load()` has something to
     // fall back to if this machine loses power mid-rename.
     try {
@@ -223,6 +261,7 @@ export class AccessControl {
     } catch {
       /* first write -- nothing to rotate */
     }
+
     await rename(tmpPath, this.filePath);
   }
 
@@ -237,12 +276,14 @@ export class AccessControl {
    */
   ensureTokens(fieldIds: string[]): void {
     let changed = false;
+
     for (const id of fieldIds) {
       if (!this.data.operatorTokens[id]) {
         this.data.operatorTokens[id] = makeToken(18);
         changed = true;
       }
     }
+
     if (changed) void this.save().catch(() => undefined);
   }
 
@@ -251,12 +292,14 @@ export class AccessControl {
       this.data.operatorTokens[fieldId] = makeToken(18);
       void this.save().catch(() => undefined);
     }
+
     return this.data.operatorTokens[fieldId];
   }
 
   async rotateOperatorToken(fieldId: FieldId): Promise<string> {
     this.data.operatorTokens[fieldId] = makeToken(18);
     await this.save();
+
     return this.data.operatorTokens[fieldId];
   }
 
@@ -271,12 +314,14 @@ export class AccessControl {
       if (!/^[1-9][0-9]*$/.test(id)) continue;
       this.data.operatorTokens[id] = makeToken(18);
     }
+
     void this.save().catch(() => undefined);
   }
 
   async rotateAdminToken(): Promise<string> {
     this.data.adminToken = makeToken(18);
     await this.save();
+
     return this.data.adminToken;
   }
 
@@ -293,6 +338,7 @@ export class AccessControl {
       this.data.pinSalt = salt;
       this.data.pinHash = hashPin(pin, salt);
     }
+
     await this.save();
   }
 
@@ -305,8 +351,10 @@ export class AccessControl {
    */
   checkPin(pin: string): boolean {
     const stored = this.data.pinHash;
+
     if (!stored) return true;
     const salt = this.data.pinSalt;
+
     if (!salt) {
       // Legacy format: verify against the old digest, then upgrade.
       if (!safeEqual(legacyPinHash(pin), stored)) return false;
@@ -314,8 +362,10 @@ export class AccessControl {
       this.data.pinSalt = fresh;
       this.data.pinHash = hashPin(pin, fresh);
       void this.save().catch(() => undefined);
+
       return true;
     }
+
     return safeEqual(hashPin(pin, salt), stored);
   }
 
@@ -326,14 +376,17 @@ export class AccessControl {
   /** Resolve a bearer token into a scope. Returns null for unknown tokens. */
   resolveToken(token: string | null | undefined): SessionScope | null {
     if (!token) return null;
+
     if (safeEqual(token, this.data.adminToken)) {
       return { role: 'admin', fieldId: null, label: 'Host', source: 'token' };
     }
+
     for (const [fieldId, fieldToken] of Object.entries(this.data.operatorTokens)) {
-      if (typeof fieldToken === 'string' && fieldToken.length > 0 && safeEqual(token, fieldToken)) {
+      if (fieldToken.length > 0 && safeEqual(token, fieldToken)) {
         return { role: 'operator', fieldId, label: `Field ${fieldId} operator`, source: 'token' };
       }
     }
+
     return null;
   }
 
@@ -349,5 +402,6 @@ export class AccessControl {
 
 export function isLoopback(address: string | undefined | null): boolean {
   const normalised = normaliseRemoteAddress(address ?? null);
+
   return normalised === '127.0.0.1' || normalised === '::1' || normalised === 'localhost';
 }

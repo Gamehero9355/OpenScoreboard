@@ -10,6 +10,8 @@ import { createServer, type Server } from 'node:http';
 import { existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import type { NetworkInfo, PublicState, TournamentState } from '../shared/types';
+import type { JsonValue } from '../shared/types';
+import { isString } from '../shared/types';
 import { AccessControl, type SessionScope } from './auth/access';
 import { buildNetworkInfo } from './net/interfaces';
 import { type LinkContext } from './net/links';
@@ -30,7 +32,9 @@ export type DemoKind = 'knockout' | 'radball' | 'radball10';
 
 export function buildDemo(kind: DemoKind) {
   if (kind === 'radball10') return buildRadball10Demo;
+
   if (kind === 'radball') return buildRadballDemo;
+
   return buildDemoTournament;
 }
 
@@ -71,6 +75,7 @@ export interface StartOptions {
  */
 function envPort(): number | undefined {
   const parsed = Number(process.env.PORT);
+
   return Number.isInteger(parsed) && parsed > 0 ? parsed : undefined;
 }
 
@@ -96,6 +101,7 @@ export interface RunningServer {
 }
 
 const MAX_BACKUPS = 20;
+
 /** How often the audit log is offered to the retention policy. */
 const PRUNE_CHECK_MS = 60 * 60 * 1000;
 
@@ -106,13 +112,16 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
   // this and the signal handlers below: tests open and close many servers in
   // one process, and process-level listeners would otherwise pile up.
   let fatalFlush: (() => Promise<void>) | null = null;
+
   const stopProcessCapture = installProcessLogCapture(() => {
     void fatalFlush?.().catch(() => undefined);
   });
+
   const log = createLogger('server');
   const dataDir = resolve(options.dataDir ?? defaultDataDir());
   const clientDir = resolve(options.clientDir ?? defaultClientDir());
   const mdnsName = options.mdnsName ?? 'tournament-scoreboard';
+
   const logoFolder = await resolveLogoFolder(
     options.logoDir
       ? [options.logoDir]
@@ -142,6 +151,7 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
   // `store.apply`.
   store.state.settings.port = options.port ?? store.state.settings.port ?? 3000;
   store.state.settings.operatorPinSet = access.pinSet;
+
   if (options.host) store.state.settings.advertisedHost = options.host;
 
   const linkContext = (): LinkContext => ({
@@ -168,7 +178,9 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
       serverStartedAt: cachedNetwork.serverStartedAt,
       driver: store.adapterNote,
     });
+
     cachedNetwork = rebuilt;
+
     return rebuilt;
   };
 
@@ -208,7 +220,7 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
   // Snapshot saves swallow their errors so the event can go on -- which makes
   // it the host's problem instead, and the only way they can know is being
   // told. Once per failure streak, not once per failed save.
-  store.onSaveFailure = (error: unknown) => {
+  store.onSaveFailure = (error) => {
     log.error(`persistence failure: ${error instanceof Error ? error.message : String(error)}`);
     hub.broadcastNotify(
       'error',
@@ -232,7 +244,7 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
     getNetwork: network,
     linkContext,
     createBackupFile,
-    restoreFromDocument: async (document: unknown) => {
+    restoreFromDocument: async (document: JsonValue | undefined) => {
       const state = TournamentStore.parseBackup(document);
       await store.restore(state);
       log.info('tournament restored from a backup document');
@@ -263,13 +275,16 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
   // waiting for the host to click is how an event-week installation grows its
   // database without bound. One retention policy, both drivers.
   void store.pruneEventLog().catch(() => undefined);
+
   const pruneScheduler = setInterval(() => {
     void store.pruneEventLog().catch(() => undefined);
   }, PRUNE_CHECK_MS);
+
   pruneScheduler.unref();
 
   const localUrl = `http://127.0.0.1:${port}`;
   const adminUrl = `${localUrl}/host#t=${access.adminToken}`;
+
   const ready: ReadyInfo = {
     port,
     url: localUrl,
@@ -297,6 +312,7 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
 
   let closed = false;
   fatalFlush = () => store.flush();
+
   const close = async (): Promise<void> => {
     if (closed) return;
     closed = true;
@@ -324,15 +340,18 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
     log.info(`${signal} received -- saving and shutting down`);
     void close().then(() => process.exit(0));
   };
+
   const onSigint = (): void => shutdown('SIGINT');
   const onSigterm = (): void => shutdown('SIGTERM');
   // Windows delivers a closed console window (the ✕ on the bat's black box) as
   // CTRL_CLOSE_EVENT, which Node surfaces as SIGHUP: without this the process
   // dies inside the save debounce and the last score changes never land.
   const onSighup = (): void => shutdown('SIGHUP');
+
   const onBeforeExit = (): void => {
     void store.flush();
   };
+
   process.once('SIGINT', onSigint);
   process.once('SIGTERM', onSigterm);
   process.once('SIGHUP', onSighup);
@@ -346,15 +365,20 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
     const prefix = kind === 'auto' ? 'auto-backup' : kind === 'pre-restore' ? 'before-restore' : 'tournament-backup';
     let file = join(dataDir, 'backups', `${prefix}-${stamp}.json`);
     await mkdir(dirname(file), { recursive: true });
+
     try {
       await writeFile(file, JSON.stringify(store.createBackup(), null, 2), { encoding: 'utf8', flag: 'wx' });
     } catch (error) {
+      // SAFETY: the write above used the exclusive `wx` flag, so a name clash
+      // surfaces as EEXIST on .code; any other errno rethrows unchanged.
       if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
       file = join(dataDir, 'backups', `${prefix}-${stamp}-${Math.random().toString(36).slice(2, 7)}.json`);
       await writeFile(file, JSON.stringify(store.createBackup(), null, 2), 'utf8');
     }
+
     log.info(`${kind} backup written to ${file}`);
     await pruneBackups(dataDir, log);
+
     return file;
   }
 
@@ -384,7 +408,9 @@ function defaultClientDir(): string {
     join(__dirname, '..', 'client'),
     join(process.cwd(), 'dist', 'client'),
   ];
+
   for (const candidate of candidates) if (existsSync(candidate)) return candidate;
+
   return candidates[0] ?? join(process.cwd(), 'dist', 'client');
 }
 
@@ -398,12 +424,15 @@ async function listenWithFallback(server: Server, port: number, autoPort: boolea
     if (await tryListen(server, 0)) return boundPort(server);
     throw new Error('Could not bind to an ephemeral port.');
   }
+
   const attempts = autoPort ? 12 : 1;
   let candidate = port;
+
   for (let attempt = 0; attempt < attempts; attempt += 1) {
     if (await tryListen(server, candidate)) return boundPort(server);
     candidate += 1;
   }
+
   throw new Error(
     `Ports ${port}-${candidate - 1} are all in use. Start with --port <n> to choose another one.`,
   );
@@ -411,8 +440,12 @@ async function listenWithFallback(server: Server, port: number, autoPort: boolea
 
 function boundPort(server: Server): number {
   const address = server.address();
-  if (address && typeof address === 'object') return address.port;
-  return 0;
+
+  // A string address means a unix socket / named pipe; this server only ever
+  // listens on TCP ports, but the guard keeps the fallback exact.
+  if (address === null || isString(address)) return 0;
+
+  return address.port;
 }
 
 function tryListen(server: Server, port: number): Promise<boolean> {
@@ -421,10 +454,12 @@ function tryListen(server: Server, port: number): Promise<boolean> {
       server.removeListener('listening', onListening);
       done(false);
     };
+
     const onListening = () => {
       server.removeListener('error', onError);
       done(true);
     };
+
     server.once('error', onError);
     server.once('listening', onListening);
     server.listen(port, '0.0.0.0');
@@ -449,25 +484,32 @@ export async function pruneBackups(
   log: { info: (message: string) => void } = { info: () => undefined },
 ): Promise<void> {
   const dir = join(dataDir, 'backups');
+
   try {
     const names = await readdir(dir);
+
     const stamped = await Promise.all(
       names
         .filter((name) => name.endsWith('.json'))
         .map(async (name) => {
           try {
             const info = await stat(join(dir, name));
+
             return { name, writtenAt: info.mtimeMs };
           } catch {
             return null;
           }
         }),
     );
+
     const files = stamped.filter((entry): entry is { name: string; writtenAt: number } => entry !== null);
     files.sort((a, b) => b.writtenAt - a.writtenAt);
+
     for (let i = MAX_BACKUPS; i < files.length; i += 1) {
       const entry = files[i];
+
       if (!entry) continue;
+
       try {
         await unlink(join(dir, entry.name));
         log.info(`removed old backup ${entry.name}`);
@@ -488,14 +530,17 @@ function scheduleBackups(
   let timer: NodeJS.Timeout | null = null;
   /** The interval the running timer was armed with, so a changed setting is noticed. */
   let scheduledMinutes = 0;
+
   // `|| 15` covers 0 and undefined; the explicit finite check covers a
   // non-number that arrived through a hand-edited state file or an older
   // backup, where `Math.max(1, "abc")` would be NaN and `setInterval(NaN)`
   // re-arms every millisecond.
   const intervalMinutes = (): number => {
     const raw = store.state.settings.autoBackupIntervalMin;
+
     return Number.isFinite(raw) && raw >= 1 ? Math.min(raw, 1440) : 15;
   };
+
   const schedule = (): void => {
     if (timer) clearInterval(timer);
     scheduledMinutes = intervalMinutes();
@@ -504,20 +549,26 @@ function scheduleBackups(
       // the tick that notices a different value re-arms itself with the new one.
       if (intervalMinutes() !== scheduledMinutes) {
         schedule();
+
         return;
       }
+
       if (!store.state.settings.autoBackupEnabled) return;
+
       if (!store.state.tournament) return;
       // Go through the same helper the manual button uses, which also rotates
       // the directory. Writing scheduled backups directly is what let them
       // accumulate without bound.
-      void writeBackup('auto').catch((error: unknown) => {
+      void writeBackup('auto').catch((error) => {
         log.info(`automatic backup failed: ${error instanceof Error ? error.message : String(error)}`);
       });
     }, scheduledMinutes * 60_000);
-    if (typeof timer.unref === 'function') timer.unref();
+
+    timer.unref();
   };
+
   schedule();
+
   return () => {
     if (timer) clearInterval(timer);
   };
@@ -544,6 +595,7 @@ function printBanner(ready: ReadyInfo, store: TournamentStore, adminToken: strin
   lines.push('  TOURNAMENT SCOREBOARD');
   lines.push(`  v${APP_VERSION} · storage: ${store.adapterNote}`);
   lines.push('');
+
   if (network.status === 'CONNECTED') {
     lines.push('  LOCAL NETWORK AVAILABLE');
     lines.push(`    ${network.url}`);
@@ -553,6 +605,7 @@ function printBanner(ready: ReadyInfo, store: TournamentStore, adminToken: strin
   } else {
     lines.push('  NO NETWORK CONNECTION');
   }
+
   if (ready.mdnsHostname) lines.push(`    http://${ready.mdnsHostname}:${ready.port}  (if mDNS is available)`);
   lines.push('');
   lines.push('  Host dashboard');
@@ -574,8 +627,10 @@ function printBanner(ready: ReadyInfo, store: TournamentStore, adminToken: strin
 
 function parseArgs(argv: string[]): StartOptions {
   const options: StartOptions = {};
+
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
+
     switch (arg) {
       case '--port':
       case '-p':
@@ -604,15 +659,18 @@ function parseArgs(argv: string[]): StartOptions {
         break;
       case '--demo-kind': {
         const kind = argv[++i];
+
         if (kind !== 'knockout' && kind !== 'radball' && kind !== 'radball10') {
           console.error(`--demo-kind must be knockout, radball or radball10 (got ${kind})`);
           process.exitCode = 1;
           break;
         }
+
         options.demo = true;
         options.demoKind = kind;
         break;
       }
+
       case '--open':
         options.open = true;
         break;
@@ -628,6 +686,7 @@ function parseArgs(argv: string[]): StartOptions {
         break;
     }
   }
+
   return options;
 }
 
@@ -653,7 +712,7 @@ const isDirectRun =
   typeof require !== 'undefined' && typeof module !== 'undefined' && require.main === module;
 
 if (isDirectRun) {
-  startServer(parseArgs(process.argv.slice(2))).catch((error: unknown) => {
+  startServer(parseArgs(process.argv.slice(2))).catch((error) => {
     const message = error instanceof Error ? error.message : String(error);
     // eslint-disable-next-line no-console
     console.error(`\nCould not start the Tournament Scoreboard server:\n  ${message}\n`);
