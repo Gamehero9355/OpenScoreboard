@@ -60,12 +60,17 @@ function emptyStats(participant: Participant): ParticipantStats {
 
 export function eliminatedRound(state: TournamentState, participantId: string): Match | null {
   let worst: Match | null = null;
+
   for (const match of Object.values(state.matches)) {
     if (match.state !== 'FINISHED') continue;
+
     if (match.loserId !== participantId) continue;
+
     if (!isRealMatch(match)) continue;
+
     if (!worst || match.round > worst.round) worst = match;
   }
+
   return worst;
 }
 
@@ -82,24 +87,30 @@ export { decidingMatch };
 
 export function computeResults(state: TournamentState): TournamentResults {
   const rows = new Map<string, ParticipantStats>();
+
   for (const id of state.participantOrder) {
     const participant = state.participants[id];
+
     if (participant) rows.set(id, emptyStats(participant));
   }
 
   let finished = 0;
   let total = 0;
   let totalPoints = 0;
+
   for (const match of Object.values(state.matches)) {
     if (match.isThirdPlace && !isRealMatch(match)) continue;
     total += 1;
+
     if (match.state !== 'FINISHED') continue;
+
     if (!isRealMatch(match)) continue;
     finished += 1;
     totalPoints += match.scoreA + match.scoreB;
 
     const a = match.participantAId ? rows.get(match.participantAId) : null;
     const b = match.participantBId ? rows.get(match.participantBId) : null;
+
     if (match.loserId === null) {
       if (a) {
         a.played += 1;
@@ -107,25 +118,31 @@ export function computeResults(state: TournamentState): TournamentResults {
         a.pointsFor += match.scoreA;
         a.pointsAgainst += match.scoreB;
       }
+
       if (b) {
         b.played += 1;
         b.draws += 1;
         b.pointsFor += match.scoreB;
         b.pointsAgainst += match.scoreA;
       }
+
       continue;
     }
+
     if (a) {
       a.played += 1;
       a.pointsFor += match.scoreA;
       a.pointsAgainst += match.scoreB;
+
       if (match.winnerId === a.participantId) a.wins += 1;
       else a.losses += 1;
     }
+
     if (b) {
       b.played += 1;
       b.pointsFor += match.scoreB;
       b.pointsAgainst += match.scoreA;
+
       if (match.winnerId === b.participantId) b.wins += 1;
       else b.losses += 1;
     }
@@ -135,6 +152,7 @@ export function computeResults(state: TournamentState): TournamentResults {
     stats.pointDifference = stats.pointsFor - stats.pointsAgainst;
     stats.winRate = stats.played === 0 ? 0 : Math.round((stats.wins / stats.played) * 1000) / 10;
     const eliminated = eliminatedRound(state, stats.participantId);
+
     if (eliminated) {
       stats.eliminatedInRound = eliminated.round + 1;
       stats.eliminatedInRoundName = eliminated.roundName;
@@ -146,30 +164,40 @@ export function computeResults(state: TournamentState): TournamentResults {
   const runnerUpId = championId && final ? (final.winnerId === championId ? final.loserId : null) : null;
   const thirdMatch = Object.values(state.matches).find((m) => m.isThirdPlace && m.state === 'FINISHED');
   let thirdId = thirdMatch?.winnerId ?? null;
+
   if (!thirdId && state.tournament?.format === 'double-elimination') {
     const lbFinal = Object.values(state.matches)
       .filter((m) => m.bracket === 'losers')
       .sort((a, b) => b.round - a.round)[0];
+
     if (lbFinal?.state === 'FINISHED') thirdId = lbFinal.loserId;
   }
 
   if (championId && rows.has(championId)) rows.get(championId)!.place = 1;
+
   if (runnerUpId && rows.has(runnerUpId)) rows.get(runnerUpId)!.place = 2;
+
   if (thirdId && rows.has(thirdId)) rows.get(thirdId)!.place = 3;
 
   const ordered = [...rows.values()].sort((a, b) => {
     const placeA = a.place ?? Number.MAX_SAFE_INTEGER;
     const placeB = b.place ?? Number.MAX_SAFE_INTEGER;
+
     if (placeA !== placeB) return placeA - placeB;
     const roundA = a.eliminatedInRound ?? Number.MAX_SAFE_INTEGER;
     const roundB = b.eliminatedInRound ?? Number.MAX_SAFE_INTEGER;
+
     if (roundA !== roundB) return roundB - roundA;
+
     if (b.wins !== a.wins) return b.wins - a.wins;
+
     if (b.pointDifference !== a.pointDifference) return b.pointDifference - a.pointDifference;
+
     return a.name.localeCompare(b.name);
   });
 
   let nextPlace = 4;
+
   for (const stats of ordered) {
     if (stats.place === null) {
       stats.place = nextPlace;

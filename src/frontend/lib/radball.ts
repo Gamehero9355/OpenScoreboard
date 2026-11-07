@@ -54,9 +54,12 @@ function readableToken(value: string): string {
     .filter(Boolean)
     .map((word) => {
       const upper = word.toUpperCase();
+
       if (ACRONYMS.has(upper)) return upper;
+
       // A year or a bare number keeps its digits and any U prefix.
       if (/^u?\d+$/i.test(word)) return upper;
+
       return word.charAt(0).toUpperCase() + word.slice(1);
     })
     .join(' ');
@@ -68,6 +71,7 @@ export function readableRuleset(rulesetVersion: string): string {
 
 export function readableAgeClass(ageCategory: string): string {
   if (ageCategory === 'ELITE') return 'Elite';
+
   return readableToken(ageCategory);
 }
 
@@ -84,6 +88,7 @@ export function readableAgeClass(ageCategory: string): string {
  */
 export function phaseLabel(kind: RadballPhaseKind, t?: Translate): string {
   const say = t ?? tr;
+
   switch (kind) {
     case 'group-stage':
       return say('round.groupStage');
@@ -110,19 +115,22 @@ export function phaseLabel(kind: RadballPhaseKind, t?: Translate): string {
  * closed set, so they are translated; a name the engine did not generate is
  * passed through untouched rather than guessed at.
  */
+/** The generated phase names the catalogue covers, keyed by engine name. */
+const PHASE_NAME_KEYS = new Map<string, MessageKey>([
+  ['Preliminary round', 'radball10.preliminaryRound'],
+  ['Group stage', 'round.groupStage'],
+  ['Round robin', 'radball.phaseRoundRobin'],
+  ['Final round', 'tree.finalRound'],
+  ['Placement round', 'radball.phasePlacement'],
+  ['Decision matches', 'radball.phaseDecision'],
+]);
+
 export function phaseNameLabel(
   phase: { kind: RadballPhaseKind; name: string },
   t?: Translate,
 ): string {
-  const known: Partial<Record<string, MessageKey>> = {
-    'Preliminary round': 'radball10.preliminaryRound',
-    'Group stage': 'round.groupStage',
-    'Round robin': 'radball.phaseRoundRobin',
-    'Final round': 'tree.finalRound',
-    'Placement round': 'radball.phasePlacement',
-    'Decision matches': 'radball.phaseDecision',
-  };
-  const key = known[phase.name];
+  const key = PHASE_NAME_KEYS.get(phase.name);
+
   return key ? (t ?? tr)(key) : phase.name;
 }
 
@@ -135,13 +143,30 @@ export function phaseNameLabel(
  */
 export function groupNameLabel(name: string, t?: Translate): string {
   if (name === 'Group A') return (t ?? tr)('radball.groupA');
+
   if (name === 'Group B') return (t ?? tr)('radball.groupB');
+
   return name;
 }
 
 /** The generated round names the engine writes, as numbers. */
 const PLACE_PAIR = /^(\d+)(?:st|nd|rd|th) \/ (\d+)(?:st|nd|rd|th) place$/;
+
 const GROUP_ROUND = /^(.*?) · Round (\d+)$/;
+
+/** The generated round names the catalogue covers, keyed by engine name. */
+const ROUND_NAME_KEYS = new Map<string, MessageKey>([
+  ['Final', 'round.final'],
+  ['Semifinals', 'radball10.stageSemifinals'],
+  ['Quarterfinals', 'roundName.quarterfinals'],
+  ['Grand Final', 'roundName.grandFinal'],
+  ['Grand Final Reset', 'roundName.grandFinalReset'],
+  ['3rd Place Match', 'roundName.thirdPlaceMatch'],
+  ['Semifinal 1', 'roundName.semifinal1'],
+  ['Semifinal 2', 'roundName.semifinal2'],
+  ['Radball Final', 'radball10.radballFinal'],
+  ['Decision match', 'round.decision'],
+]);
 
 /**
  * A round name in the host's language.
@@ -157,6 +182,7 @@ const GROUP_ROUND = /^(.*?) · Round (\d+)$/;
 export function roundNameLabel(name: string, t?: Translate): string {
   const say = t ?? tr;
   const pair = PLACE_PAIR.exec(name);
+
   if (pair) {
     // English already says what the engine wrote ("5th / 6th place"); the German
     // wording needs the plain numbers, so it is built rather than translated.
@@ -164,37 +190,33 @@ export function roundNameLabel(name: string, t?: Translate): string {
       ? tr('roundName.placePair', { a: pair[1], b: pair[2] })
       : name;
   }
+
   const groupRound = GROUP_ROUND.exec(name);
+
   if (groupRound) {
     return say('roundName.groupRound', {
       group: groupRound[1] === 'Final Round' ? say('tree.finalRound') : groupNameLabel(groupRound[1], t),
       n: groupRound[2],
     });
   }
-  const known: Partial<Record<string, MessageKey>> = {
-    Final: 'round.final',
-    Semifinals: 'radball10.stageSemifinals',
-    Quarterfinals: 'roundName.quarterfinals',
-    'Grand Final': 'roundName.grandFinal',
-    'Grand Final Reset': 'roundName.grandFinalReset',
-    '3rd Place Match': 'roundName.thirdPlaceMatch',
-    'Semifinal 1': 'roundName.semifinal1',
-    'Semifinal 2': 'roundName.semifinal2',
-    'Radball Final': 'radball10.radballFinal',
-    'Decision match': 'round.decision',
-  };
-  const key = known[name];
+
+  const key = ROUND_NAME_KEYS.get(name);
+
   if (key) return say(key);
   const round = /^Round (\d+)$/.exec(name);
+
   if (round) return say('round.roundOf', { n: round[1] });
   const losers = /^Losers Round (\d+)$/.exec(name);
+
   if (losers) return say('roundName.losersRound', { n: losers[1] });
+
   return name;
 }
 
 /** Short label for a match kind, used in queue rows and histories. */
 export function matchKindLabel(kind: string | null | undefined, t?: Translate): string {
   const say = t ?? tr;
+
   switch (kind) {
     case 'group':
       return say('radball.kindGroup');
@@ -218,15 +240,20 @@ export function matchKindLabel(kind: string | null | undefined, t?: Translate): 
  * other reason is a machine enum this module has never seen and is passed
  * through spaced-out and lower-cased rather than guessed at.
  */
+/** The decision reasons the catalogue carries, keyed by machine enum. */
+const REASON_KEYS = new Map<string, MessageKey>([
+  ['CHAMPIONSHIP_TIE', 'radball.tieTitle'],
+  ['QUALIFICATION_TIE', 'radball.tieQualification'],
+  ['MANUAL', 'radball.tieManual'],
+]);
+
 export function decisionReasonLabel(reason: string | null | undefined, t?: Translate): string {
   if (!reason) return '';
-  const reasons: Record<string, MessageKey> = {
-    CHAMPIONSHIP_TIE: 'radball.tieTitle',
-    QUALIFICATION_TIE: 'radball.tieQualification',
-    MANUAL: 'radball.tieManual',
-  };
-  const known = reasons[reason];
+
+  const known = REASON_KEYS.get(reason);
+
   if (known) return (t ?? tr)(known);
+
   return reason.replaceAll('_', ' ').toLowerCase();
 }
 
@@ -249,6 +276,7 @@ export function phaseViews(competition: RadballCompetition): PhaseView[] {
 /** All Radball matches of one group, in fixture order. */
 export function groupMatches(state: TournamentState, groupId: string): Match[] {
   const rank = new Map(state.matchOrder.map((id, index) => [id, index]));
+
   return Object.values(state.matches)
     .filter((match) => match.radball?.groupId === groupId)
     .sort(
@@ -257,11 +285,6 @@ export function groupMatches(state: TournamentState, groupId: string): Match[] {
         a.round - b.round ||
         a.position - b.position,
     );
-}
-
-/** Every Radball match inside a phase (group fixtures, decisions, finals). */
-export function phaseMatches(state: TournamentState, phaseId: string): Match[] {
-  return Object.values(state.matches).filter((match) => match.radball?.phaseId === phaseId);
 }
 
 /**
@@ -279,7 +302,9 @@ export function phaseMatches(state: TournamentState, phaseId: string): Match[] {
  */
 export function isOnNow(state: TournamentState, match: Match): boolean {
   if (isLiveMatchState(match.state)) return true;
+
   if (!match.fieldId) return false;
+
   return state.fields[match.fieldId]?.matchId === match.id;
 }
 
@@ -320,9 +345,11 @@ export function competitionFixtures(state: TournamentState): Match[] {
     .sort((a, b) => {
       const ka = key(a);
       const kb = key(b);
+
       for (let i = 0; i < ka.length; i += 1) {
         if (ka[i] !== kb[i]) return ka[i] - kb[i];
       }
+
       return 0;
     });
 }
@@ -350,8 +377,10 @@ export type FixtureRole = 'done' | 'live' | 'call' | 'upcoming' | 'waiting';
 export function fixturesForDisplay(state: TournamentState): Match[] {
   const fixtures = competitionFixtures(state);
   const live = fixtures.filter((match) => match.state !== 'FINISHED' && isOnNow(state, match));
+
   if (live.length === 0) return fixtures;
   const liveIds = new Set(live.map((match) => match.id));
+
   return [...live, ...fixtures.filter((match) => !liveIds.has(match.id))];
 }
 
@@ -379,22 +408,26 @@ export function gamesForResults(state: TournamentState): Match[] {
   // competitionFixtures would drop them whole. Those fall back to the host's
   // own queue order, which for them is the playing order.
   const fromCompetition = competitionFixtures(state);
+
   const fixtures =
     fromCompetition.length > 0
       ? fromCompetition
       : state.matchOrder
           .map((id) => state.matches[id])
           .filter((match): match is Match => Boolean(match) && match.state !== 'CANCELLED');
+
   // The games on a field right now: what the hall is watching.
   const live = fixtures.filter((match) => match.state !== 'FINISHED' && isOnNow(state, match));
   const liveIds = new Set(live.map((match) => match.id));
   const rest = fixtures.filter((match) => !liveIds.has(match.id));
   // The fixtures still to come, in playing order.
   const waiting = rest.filter((match) => match.state !== 'FINISHED');
+
   // The games that have been played, newest first, at the bottom of the list.
   const done = rest
     .filter((match) => match.state === 'FINISHED')
     .sort((a, b) => (b.finishedAt ?? 0) - (a.finishedAt ?? 0));
+
   return [...live, ...waiting, ...done];
 }
 
@@ -408,10 +441,14 @@ export function gamesForResults(state: TournamentState): Match[] {
 export function nextFixtureToCall(state: TournamentState, fixtures: Match[]): string | null {
   for (const match of fixtures) {
     if (match.state === 'FINISHED') continue;
+
     if (isOnNow(state, match)) continue;
+
     if (!match.participantAId || !match.participantBId) continue;
+
     return match.id;
   }
+
   return null;
 }
 
@@ -421,13 +458,16 @@ export function nextFixtureToCall(state: TournamentState, fixtures: Match[]): st
  */
 export function fixtureRole(state: TournamentState, match: Match, callId: string | null): FixtureRole {
   if (match.state === 'FINISHED') return 'done';
+
   if (isOnNow(state, match)) return 'live';
+
   if (callId !== null && match.id === callId) return 'call';
+
   return match.participantAId && match.participantBId ? 'upcoming' : 'waiting';
 }
 
 /** Decision matches across the whole competition, newest first. */
-export function decisionMatches(state: TournamentState): Match[] {
+function decisionMatches(state: TournamentState): Match[] {
   return Object.values(state.matches)
     .filter((match) => match.radball?.kind === 'decision')
     .sort((a, b) => (b.radball?.decisionReason ? 1 : 0) - (a.radball?.decisionReason ? 1 : 0) || a.id.localeCompare(b.id));
@@ -438,24 +478,6 @@ export function openDecisionMatches(state: TournamentState): Match[] {
   return decisionMatches(state).filter(
     (match) => match.state !== 'FINISHED' && match.state !== 'CANCELLED',
   );
-}
-
-/** True when the group stage (every entry-phase group) is fully played. */
-export function groupStageComplete(state: TournamentState): boolean {
-  const competition = state.radball;
-  if (!competition) return false;
-  const entryPhases = competition.phaseOrder
-    .map((id) => competition.phases[id])
-    .filter((phase) => phase?.kind === 'group-stage' || phase?.kind === 'round-robin');
-  for (const phase of entryPhases) {
-    for (const groupId of phase?.groupIds ?? []) {
-      const done = Object.values(state.matches)
-        .filter((match) => match.radball?.groupId === groupId && match.radball.kind === 'group')
-        .every((match) => match.state === 'FINISHED' || match.state === 'CANCELLED');
-      if (!done) return false;
-    }
-  }
-  return entryPhases.length > 0;
 }
 
 /**
@@ -471,41 +493,46 @@ export function groupStageComplete(state: TournamentState): boolean {
  * Every masthead uses this one function, so the Competition and Results tabs
  * can never disagree about how far along the tournament is.
  */
-export function competitionProgress(state: TournamentState): { finished: number; total: number } {
+
+/** Matches played and scheduled, behind the masthead progress readout. */
+export type ProgressCount = { finished: number; total: number };
+
+export function competitionProgress(state: TournamentState): ProgressCount {
   let finished = 0;
   let total = 0;
+
   for (const match of Object.values(state.matches)) {
     if (match.state === 'CANCELLED') continue;
     total += 1;
+
     if (match.state === 'FINISHED') finished += 1;
   }
+
   return { finished, total };
 }
+
+/** One side of a shootout tally. */
+export type ShootoutSideTally = { hits: number; thrown: number };
+
+/** Shootout tally: hits and thrown attempts per side. */
+export type ShootoutTally = { a: ShootoutSideTally; b: ShootoutSideTally };
 
 /** Shootout tally: hits per side plus the thrown attempts. */
 export function shootoutScore(
   shootout: ShootoutState | null | undefined,
-): { a: { hits: number; thrown: number }; b: { hits: number; thrown: number } } {
+): ShootoutTally {
   const tally = { a: { hits: 0, thrown: 0 }, b: { hits: 0, thrown: 0 } };
+
   if (!shootout) return tally;
+
   for (const attempt of shootout.attempts) {
     const side = attempt.side === 'A' ? tally.a : tally.b;
     side.thrown += 1;
+
     if (attempt.hit) side.hits += 1;
   }
+
   return tally;
-}
-
-/** Which side throws the next shootout attempt (A always opens). */
-export function nextShootoutSide(shootout: ShootoutState | null | undefined): 'A' | 'B' {
-  if (!shootout) return 'A';
-  return shootout.attempts.length % 2 === 0 ? 'A' : 'B';
-}
-
-/** True when regulation (attemptsPerTeam per side) is fully thrown. */
-export function shootoutRegulationDone(shootout: ShootoutState): boolean {
-  const score = shootoutScore(shootout);
-  return score.a.thrown >= shootout.attemptsPerTeam && score.b.thrown >= shootout.attemptsPerTeam;
 }
 
 /**
@@ -516,6 +543,7 @@ export function shootoutRegulationDone(shootout: ShootoutState): boolean {
  */
 export function standingStatusLabel(row: StandingRow, t?: Translate): string {
   const say = t ?? tr;
+
   switch (row.status) {
     case 'qualified':
       return say('results.advances');
@@ -530,28 +558,4 @@ export function standingStatusLabel(row: StandingRow, t?: Translate): string {
     default:
       return '';
   }
-}
-
-/**
- * The overall competition status line for the overview page:
- * what phase is running and what the operators should look at next.
- */
-export function competitionHint(state: TournamentState): string | null {
-  const competition = state.radball;
-  if (!competition) return null;
-  const openDecisions = openDecisionMatches(state);
-  if (openDecisions.length > 0) {
-    return `Decision match required: ${openDecisions
-      .map((match) => `${nameOf(state, match.participantAId)} vs ${nameOf(state, match.participantBId)}`)
-      .join(', ')}`;
-  }
-  if (competition.championId) {
-    return `Champion: ${nameOf(state, competition.championId)}`;
-  }
-  return null;
-}
-
-function nameOf(state: TournamentState, id: string | null): string {
-  if (!id) return 'TBD';
-  return state.participants[id]?.name ?? 'Unknown';
 }

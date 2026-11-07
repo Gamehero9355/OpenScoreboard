@@ -52,9 +52,12 @@ function expectEngineError(fn: () => void, code: string): void {
     fn();
   } catch (error) {
     expect(error).toBeInstanceOf(EngineError);
+    // SAFETY: the instance check above pins this to the engine's own error, whose `code` names the refusing rule
     expect((error as EngineError).code).toBe(code);
+
     return;
   }
+
   throw new Error(`Expected an EngineError with code ${code}`);
 }
 
@@ -90,12 +93,15 @@ describe('home-field queues', () => {
         mut,
       );
     });
+
     return ctx;
   }
 
   function at(state: TournamentState, round: number, position: number): Match {
     const match = Object.values(state.matches).find((m) => m.round === round && m.position === position);
+
     if (!match) throw new Error(`No match at round ${round} position ${position}`);
+
     return match;
   }
 
@@ -135,16 +141,16 @@ describe('home-field queues', () => {
     const forTwo = getNextAvailableMatch(state, '2');
     expect(forOne).not.toBeNull();
     expect(forTwo).not.toBeNull();
-    expect(homeFieldOf(state, forOne as Match)).toBe('1');
-    expect(homeFieldOf(state, forTwo as Match)).toBe('2');
+    expect(homeFieldOf(state, forOne!)).toBe('1');
+    expect(homeFieldOf(state, forTwo!)).toBe('2');
     expect(forOne?.id).not.toBe(forTwo?.id);
   });
 
   it('pre-loads each field with a match of its own, never the other field’s', () => {
     createFieldSplitTournament(env.store);
     const { fields, matches } = env.store.state;
-    expect(homeFieldOf(env.store.state, matches[fields['1'].matchId as string])).toBe('1');
-    expect(homeFieldOf(env.store.state, matches[fields['2'].matchId as string])).toBe('2');
+    expect(homeFieldOf(env.store.state, matches[fields['1'].matchId!])).toBe('1');
+    expect(homeFieldOf(env.store.state, matches[fields['2'].matchId!])).toBe('2');
   });
 
   it('hands a finishing field its own next match and leaves the other field alone', () => {
@@ -176,7 +182,7 @@ describe('home-field queues', () => {
     expect(getNextAvailableMatch(state, '1')).toBeNull();
     const nextForTwo = getNextAvailableMatch(state, '2');
     expect(nextForTwo).not.toBeNull();
-    expect(homeFieldOf(state, nextForTwo as Match)).toBe('2');
+    expect(homeFieldOf(state, nextForTwo!)).toBe('2');
   });
 
   it('lets either field play a match that mixes both fields', () => {
@@ -235,12 +241,15 @@ describe('queue sections without field rosters', () => {
         mut,
       );
     });
+
     return ctx;
   }
 
   function at(state: TournamentState, round: number, position: number): Match {
     const match = Object.values(state.matches).find((m) => m.round === round && m.position === position && m.bracket === 'winners');
+
     if (!match) throw new Error(`No winners match at round ${round} position ${position}`);
+
     return match;
   }
 
@@ -258,20 +267,20 @@ describe('queue sections without field rosters', () => {
     expect(homeFieldOf(state, at(state, 2, 0))).toBeNull();
     const third = Object.values(state.matches).find((m) => m.isThirdPlace);
     expect(third).toBeTruthy();
-    expect(homeFieldOf(state, third as Match)).toBeNull();
+    expect(homeFieldOf(state, third!)).toBeNull();
   });
 
   it('pre-loads each field with its own section and hands it on after a finish', () => {
     createRosterlessTournament(env.store);
     env.store.state.settings.autoAssignNext = true;
     const state = env.store.state;
-    expect(homeFieldOf(state, state.matches[state.fields['1'].matchId as string])).toBe('1');
-    expect(homeFieldOf(state, state.matches[state.fields['2'].matchId as string])).toBe('2');
+    expect(homeFieldOf(state, state.matches[state.fields['1'].matchId!])).toBe('1');
+    expect(homeFieldOf(state, state.matches[state.fields['2'].matchId!])).toBe('2');
     const ctx = adminCtx(env.store);
     const otherField = state.fields['2'].matchId;
-    playMatch(env.store, state.fields['1'].matchId as string, '1', 3, 0, ctx);
+    playMatch(env.store, state.fields['1'].matchId!, '1', 3, 0, ctx);
     // Field 1's own next match follows it; Field 2 is untouched.
-    const next = env.store.state.fields['1'].matchId as string;
+    const next = env.store.state.fields['1'].matchId!;
     expect(next).toBeTruthy();
     expect(homeFieldOf(env.store.state, env.store.state.matches[next])).toBe('1');
     expect(env.store.state.fields['2'].matchId).toBe(otherField);
@@ -287,8 +296,8 @@ describe('queue sections without field rosters', () => {
     const state = env.store.state;
     const final = at(state, 2, 0);
     final.round = 900;
-    final.slotA = { kind: 'winner-of', matchId: at(state, 1, 0).id } as Match['slotA'];
-    final.slotB = { kind: 'winner-of', matchId: at(state, 1, 1).id } as Match['slotB'];
+    final.slotA = { kind: 'winner-of', matchId: at(state, 1, 0).id };
+    final.slotB = { kind: 'winner-of', matchId: at(state, 1, 1).id };
     // Reachable, no throw, and honest about spanning both sections.
     expect(() => homeFieldOf(state, final)).not.toThrow();
     expect(homeFieldOf(state, final)).toBeNull();
@@ -296,16 +305,18 @@ describe('queue sections without field rosters', () => {
     // A sentinel on a match whose feeders are missing takes the same path.
     const orphan = at(state, 1, 0);
     orphan.round = 900;
-    orphan.slotA = { kind: 'winner-of', matchId: 'gone' } as Match['slotA'];
-    orphan.slotB = { kind: 'winner-of', matchId: 'gone' } as Match['slotB'];
+    orphan.slotA = { kind: 'winner-of', matchId: 'gone' };
+    orphan.slotB = { kind: 'winner-of', matchId: 'gone' };
     expect(() => homeFieldOf(state, orphan)).not.toThrow();
   });
 
   it('splits a four-field draw into four sections', () => {    createRosterlessTournament(env.store, { fieldNames: ['A', 'B', 'C', 'D'] });
     const state = env.store.state;
+
     for (const [position, field] of [0, 1, 2, 3].map((p, i) => [p, String(i + 1)] as const)) {
       expect(homeFieldOf(state, at(state, 0, position))).toBe(field);
     }
+
     for (const fieldId of ['1', '2', '3', '4']) {
       expect(state.fields[fieldId].matchId).toBeTruthy();
     }
@@ -342,6 +353,7 @@ describe('demo tournament', () => {
     run(store, ctx, (state, c, mut) => {
       buildDemoTournament(state, c, mut);
     });
+
     return ctx;
   }
 
@@ -352,20 +364,22 @@ describe('demo tournament', () => {
     expect(rosters.every((fieldId) => fieldId !== null)).toBe(true);
     expect(rosters.filter((fieldId) => fieldId === '1')).toHaveLength(4);
     expect(rosters.filter((fieldId) => fieldId === '2')).toHaveLength(4);
+
     // Each field's opening round is its own, and both fields are pre-loaded.
     for (const fieldId of ['1', '2'] as const) {
-      const onField = state.matches[state.fields[fieldId].matchId as string];
+      const onField = state.matches[state.fields[fieldId].matchId!];
       expect(onField).toBeTruthy();
       expect(homeFieldOf(state, onField)).toBe(fieldId);
     }
+
     // The closing matches mix both rosters, so either field may host them.
     const rounds = state.tournament?.rounds ?? 3;
     const final = Object.values(state.matches).find((m) => m.bracket === 'winners' && m.round === rounds - 1);
     const thirdPlace = Object.values(state.matches).find((m) => m.isThirdPlace);
     expect(final, 'no final match').toBeTruthy();
     expect(thirdPlace, 'no third place match').toBeTruthy();
-    expect(homeFieldOf(state, final as Match)).toBeNull();
-    expect(homeFieldOf(state, thirdPlace as Match)).toBeNull();
+    expect(homeFieldOf(state, final!)).toBeNull();
+    expect(homeFieldOf(state, thirdPlace!)).toBeNull();
   });
 
   it('never puts a demo match from one field into the other field’s queue', () => {
@@ -378,11 +392,13 @@ describe('demo tournament', () => {
     // Everything open right now belongs to exactly one field.
     const open = Object.values(state.matches).filter((m) => m.state === 'READY' || m.state === 'ASSIGNED');
     expect(open.length).toBeGreaterThanOrEqual(4);
+
     for (const match of open) {
       expect(homeFieldOf(state, match)).not.toBeNull();
     }
-    const forOne = getNextAvailableMatch(state, '1') as Match;
-    const forTwo = getNextAvailableMatch(state, '2') as Match;
+
+    const forOne = getNextAvailableMatch(state, '1')!;
+    const forTwo = getNextAvailableMatch(state, '2')!;
     expect(homeFieldOf(state, forOne)).toBe('1');
     expect(homeFieldOf(state, forTwo)).toBe('2');
   });
@@ -407,11 +423,14 @@ describe('a match on a field leaves the shared queue', () => {
     // Play everything up to the final so it has two players and can be placed.
     const final = mixedFinal(store.state);
     const hasBoth = (m: Match): boolean => Boolean(m.participantAId && m.participantBId);
+
     for (let guard = 0; guard < 50 && !hasBoth(final); guard += 1) {
       const next = playableMatches(store).find((m) => m.id !== final.id && m.bracket !== 'third-place');
+
       if (!next) break;
       playMatch(store, next.id, homeFieldOf(store.state, next) ?? '1', 6, 3, ctx);
     }
+
     expect(final.participantAId).toBeTruthy();
     expect(final.participantBId).toBeTruthy();
     run(store, ctx, (state, c, mut) => {
@@ -419,6 +438,7 @@ describe('a match on a field leaves the shared queue', () => {
       unassignField(state, '2', c, mut);
     });
     expect(homeFieldOf(store.state, final)).toBeNull();
+
     return ctx;
   }
 
@@ -426,8 +446,10 @@ describe('a match on a field leaves the shared queue', () => {
     const final = Object.values(state.matches).find(
       (m) => m.bracket === 'winners' && m.round === (state.tournament?.rounds ?? 3) - 1,
     );
+
     if (!final) throw new Error('No final match');
     expect(homeFieldOf(state, final)).toBeNull();
+
     return final;
   }
 
@@ -435,6 +457,7 @@ describe('a match on a field leaves the shared queue', () => {
     createMixedFinal(env.store);
     const state = env.store.state;
     const final = mixedFinal(state);
+
     for (const fieldId of ['1', '2'] as const) {
       expect(sharedQueue(state).map((m) => m.id)).toContain(final.id);
       expect(fieldQueue(state, fieldId).map((m) => m.id)).not.toContain(final.id);
@@ -548,6 +571,7 @@ describe('variable playing fields', () => {
       autoAssign(state, c, mut);
     });
     const state = env.store.state;
+
     for (const id of ['1', '2', '3', '4']) {
       expect(state.fields[id].matchId).not.toBeNull();
     }
@@ -580,9 +604,11 @@ describe('variable playing fields', () => {
       unassignField(state, '2', c, mut);
       unassignField(state, '3', c, mut);
     });
+
     const open = Object.values(env.store.state.matches)
       .filter((m) => m.state === 'READY')
       .sort((a, b) => a.round - b.round || a.position - b.position);
+
     expect(open.length).toBeGreaterThanOrEqual(2);
     run(env.store, ctx, (state, c, mut) => {
       assignMatchToField(state, open[0].id, '1', c, mut);
@@ -620,6 +646,7 @@ describe('variable playing fields', () => {
     const open = Object.values(env.store.state.matches).filter(
       (m) => m.state === 'READY' || m.state === 'ASSIGNED',
     );
+
     run(env.store, ctx, (state, c, mut) => {
       assignMatchToField(state, open[0].id, '3', c, mut);
       expectEngineError(() => setFieldNames(state, ['A', 'B'], mut), 'FIELD_BUSY');
@@ -666,6 +693,7 @@ describe('variable playing fields', () => {
     // Now make the field look free while the match still names it.
     run(env.store, ctx, (state, _c, mut) => {
       const field = state.fields['3'];
+
       if (field) field.matchId = null;
       mut.fields.add('3');
     });
@@ -704,9 +732,11 @@ describe('manual bracket draw', () => {
         mut,
       );
     });
+
     const round0 = Object.values(env.store.state.matches)
       .filter((m) => m.round === 0)
       .sort((a, b) => a.position - b.position);
+
     expect(round0).toHaveLength(2);
     const names = (id: string | null) => (id ? env.store.state.participants[id].name : null);
     expect([names(round0[0].participantAId), names(round0[0].participantBId)]).toEqual([
@@ -757,6 +787,7 @@ describe('manual bracket draw', () => {
       generateBracket: true,
       manualOrder: [0, 0, 1, 2],
     });
+
     expect(result.ok).toBe(false);
   });
 
@@ -773,6 +804,7 @@ describe('manual bracket draw', () => {
       fieldNames: ['Ring 1', 'Ring 2', 'Ring 3'],
       manualOrder: [0, 1, 2, 3],
     });
+
     expect(result.ok).toBe(true);
   });
 
@@ -789,7 +821,9 @@ describe('manual bracket draw', () => {
       confirmReplace: true,
       expectedTournamentId: 'old-tournament',
     });
+
     expect(result.ok).toBe(true);
+
     if (result.ok) {
       expect(result.value.confirmReplace).toBe(true);
       expect(result.value.expectedTournamentId).toBe('old-tournament');
@@ -808,6 +842,7 @@ describe('manual bracket draw', () => {
       fieldNames: ['Field 1', 'Field 2'],
       radball: { preset: 'radball-standard-2025' },
     };
+
     const participant = (name: string, fieldId: '1' | '2', players: [string, string]) => ({
       name,
       team: null,
@@ -816,6 +851,7 @@ describe('manual bracket draw', () => {
       fieldId,
       players,
     });
+
     const acrossFields = COMMANDS['tournament.create'].validate({
       ...common,
       participants: [
@@ -825,6 +861,7 @@ describe('manual bracket draw', () => {
         participant('Team C', '2', ['David', 'Eva']),
       ],
     });
+
     expect(acrossFields.ok).toBe(true);
 
     const duplicateTeam = COMMANDS['tournament.create'].validate({
@@ -835,7 +872,9 @@ describe('manual bracket draw', () => {
         participant('Team C', '2', ['David', 'Eva']),
       ],
     });
+
     expect(duplicateTeam.ok).toBe(false);
+
     if (!duplicateTeam.ok) expect(duplicateTeam.error).toContain('Field 1 already contains team');
 
     const duplicatePlayer = COMMANDS['tournament.create'].validate({
@@ -846,7 +885,9 @@ describe('manual bracket draw', () => {
         participant('Team C', '2', ['David', 'Eva']),
       ],
     });
+
     expect(duplicatePlayer.ok).toBe(false);
+
     if (!duplicatePlayer.ok) expect(duplicatePlayer.error).toContain('Field 1 already contains player');
   });
 
@@ -856,6 +897,7 @@ describe('manual bracket draw', () => {
       participants: participants(4),
       confirmReplace: 'yes',
     });
+
     expect(result.ok).toBe(false);
   });
 
@@ -871,6 +913,7 @@ describe('manual bracket draw', () => {
       generateBracket: true,
       fieldNames: Array.from({ length: MAX_FIELDS + 1 }, (_, i) => `Field ${i + 1}`),
     });
+
     expect(result.ok).toBe(false);
   });
 });
@@ -901,9 +944,11 @@ describe('participants per field', () => {
         mut,
       );
     });
+
     const byName = new Map(
       Object.values(env.store.state.participants).map((p) => [p.name, p.fieldId]),
     );
+
     expect(byName.get('Player 01')).toBe('1');
     expect(byName.get('Player 03')).toBe('2');
   });
@@ -952,6 +997,7 @@ describe('participants per field', () => {
       generateBracket: true,
       fieldNames: ['A', 'B'],
     });
+
     expect(result.ok).toBe(false);
   });
 
@@ -1004,10 +1050,12 @@ describe('field validation', () => {
     expect(ok.ok).toBe(true);
     const empty = validateSettingsPatch({ fieldNames: [] }, current);
     expect(empty.ok).toBe(false);
+
     const tooMany = validateSettingsPatch(
       { fieldNames: Array.from({ length: MAX_FIELDS + 1 }, (_, i) => `F${i}`) },
       current,
     );
+
     expect(tooMany.ok).toBe(false);
   });
 

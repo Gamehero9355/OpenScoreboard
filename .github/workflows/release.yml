@@ -26,12 +26,12 @@ jobs:
     # than the verify job needs.
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       # Same runtime as `ci.yml`, for the same reason: the npm bundled with Node
       # 22.5 cannot install this project (it crashes part way through and still
       # exits 0). See the comment in that workflow.
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: 24
           cache: npm
@@ -93,6 +93,9 @@ jobs:
         # `dist:win` builds the client and the server first and then packages
         # them. Unsigned on purpose: signing needs a purchased certificate and is
         # deliberately out of scope -- see the note in `ci.yml`.
+        # The script passes `--publish never`: electron-builder detects CI and
+        # would otherwise abort without a GH_TOKEN before this workflow's own
+        # publish step below ever runs.
         run: npm run dist:win
 
       - name: Publish the release

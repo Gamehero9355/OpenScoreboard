@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const PAGES = join(process.cwd(), 'src', 'frontend', 'pages');
+
 const COMPONENTS = join(process.cwd(), 'src', 'frontend', 'components');
 
 interface Violation {
@@ -36,13 +37,16 @@ function detect(file: string, source: string): Violation[] {
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
+
     if (/^(export )?function [A-Z]\w*\(/.test(line)) {
       inComponent = true;
       guardReturnLine = -1;
       guardText = '';
       continue;
     }
+
     if (!inComponent) continue;
+
     if (/^\}/.test(line)) {
       inComponent = false;
       continue;
@@ -61,13 +65,16 @@ function detect(file: string, source: string): Violation[] {
         guardReturnLine = i + 2;
         guardText = line.trim();
       }
+
       continue;
     }
+
     if (guardReturnLine === -1 && /^ {2}if \(.*\)\s+return\b/.test(line)) {
       guardReturnLine = i + 1;
       guardText = line.trim();
       continue;
     }
+
     if (guardReturnLine === -1) continue;
 
     // A hook at the component's top level, however it is bound.
@@ -84,6 +91,7 @@ function detect(file: string, source: string): Violation[] {
     // top level: without it the leading `.*\s` can swallow the extra indentation
     // of a nested block and report a hook that belongs to a callback.
     const match = /^ {2}(?!\s)(?:.*\s)?\b(use[A-Z]\w*)\(/.exec(line);
+
     if (match) {
       out.push({
         file,
@@ -94,6 +102,7 @@ function detect(file: string, source: string): Violation[] {
       });
     }
   }
+
   return out;
 }
 
@@ -124,6 +133,7 @@ describe('rules of hooks', () => {
       '  return onClick;',
       '}',
     ].join('\n');
+
     const hits = detect('Demo.tsx', broken);
     expect(hits).toHaveLength(1);
     expect(hits[0].hook).toBe('useCallback');
@@ -141,6 +151,7 @@ describe('rules of hooks', () => {
       '  return onClick;',
       '}',
     ].join('\n');
+
     expect(detect('Demo.tsx', fixed)).toEqual([]);
   });
 
@@ -162,6 +173,7 @@ describe('rules of hooks', () => {
       '  return onClick;',
       '}',
     ].join('\n');
+
     const hits = detect('Demo.tsx', broken);
     expect(hits).toHaveLength(1);
     expect(hits[0].hook).toBe('useCallback');
@@ -174,10 +186,12 @@ describe('rules of hooks', () => {
       'Demo.tsx',
       ['export function D() {', '  if (!x) return null;', '  useA();', '  return null;', '}'].join('\n'),
     );
+
     const braced = detect(
       'Demo.tsx',
       ['export function D() {', '  if (!x) {', '    return null;', '  }', '  useA();', '  return null;', '}'].join('\n'),
     );
+
     expect(single).toHaveLength(1);
     expect(braced).toHaveLength(1);
   });
@@ -198,6 +212,7 @@ describe('rules of hooks', () => {
       '  return onClick;',
       '}',
     ].join('\n');
+
     expect(detect('Demo.tsx', nested)).toEqual([]);
   });
 });

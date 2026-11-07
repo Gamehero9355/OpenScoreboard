@@ -6,14 +6,13 @@
  * to the WebSocket hub. There is exactly one writer, which is what lets the
  * server be authoritative without any locking.
  */
-import { EventEmitter } from 'node:events';
 import type {
   AppEvent,
   Delta,
+  DisplayScreen,
   FieldId,
   FieldState,
-  Match,
-  Participant,
+  JsonValue,
   SystemStatus,
   TournamentState,
 } from '../../shared/types';
@@ -22,10 +21,14 @@ import {
   isClockStyle,
   isDisplayScreen,
   isFieldId,
+  isNumber,
+  isRecord,
+  isString,
   MAX_BREAK_DURATION_SEC,
   MIN_BREAK_DURATION_SEC,
 } from '../../shared/types';
 import { sentenceMessage, type EventSentence } from '../../shared/eventMessages';
+import { isRecordKeySafe } from '../../shared/protocol';
 import { EngineError } from '../util/errors';
 import { createIdGenerator } from '../util/ids';
 import {
@@ -36,6 +39,7 @@ import {
   type StorageAdapter,
   type StoredEvent,
 } from '../database';
+import { reconcileSetupFiles } from './setupFiles';
 import { MAX_EVENTS, createEmptyState } from '../tournament/defaults';
 import { enterHalftime } from '../tournament/matchops';
 import { sanitiseSavedTournamentLibrary } from '../tournament/saved';
@@ -52,7 +56,9 @@ import {
 } from '../tournament/state';
 
 export const APP_VERSION = '1.0.0';
+
 const DEBOUNCED_SAVE_MS = 1200;
+
 const EVENT_RETENTION = 4000;
 
 export interface StoreOptions {
@@ -63,7 +69,6 @@ export interface StoreOptions {
 export type DeltaListener = (delta: Delta, event: Mutation) => void;
 
 export class TournamentStore {
-  readonly events = new EventEmitter();
   state: TournamentState;
   adapter!: StorageAdapter;
   adapterNote = '';
@@ -71,16 +76,35 @@ export class TournamentStore {
   lastSaveAt: number | null = null;
   savedCleanly = false;
   saveCount = 0;
+  /**
+   * Called on the FIRST failed write of a failure streak (and again if a later
+   * streak begins). Snapshot saves swallow their errors so the tournament can
+   * go on, which is exactly why the host must be told some other way: without
+   * this hook the screens and the disk diverge silently until a lossy restart.
+   */
+  onSaveFailure: ((cause: unknown) => void) | null = null;
+  /**
+   * The most recent write of the per-file setup mirror (`<dataDir>/setups/`),
+   * resolved once the folder is back in step with the shelf. Diagnostics and
+   * tests can await it; a failed mirror write is logged, not fatal -- the
+   * snapshot remains the authoritative copy.
+   */
+  setupMirror: Promise<void> = Promise.resolve();
 
   private counter = 0;
   private listeners = new Set<DeltaListener>();
   private saveTimer: NodeJS.Timeout | null = null;
   private saveInFlight: Promise<void> | null = null;
   private saveAgain = false;
+  /** Whether the host has already been told about the current failure streak. */
+  private persistenceNotified = false;
   /** Audit-log writes that have been started but not finished yet. */
   private appendQueue: Promise<void> = Promise.resolve();
   private newId = createIdGenerator();
   private startedAt = Date.now();
+  /** Last sample for the `/api/system` CPU reading (deltas, not a counter). */
+  private lastCpuUsage = process.cpuUsage();
+  private lastCpuSampledAt = Date.now();
 
   private constructor(dataDir: string, state: TournamentState) {
     this.dataDir = dataDir;
@@ -97,12 +121,20 @@ export class TournamentStore {
     store.adapterNote = note;
     store.counter = snapshot?.seq ?? state.seq ?? 0;
     store.lastSaveAt = snapshot?.savedAt ?? null;
+
     if (snapshot) {
       store.pushEvent('SYSTEM', {
         key: 'event.restoredFromDisk',
         params: { time: new Date(snapshot.savedAt).toISOString() },
       });
     }
+
+    // Write-only mirror pass at boot: setups filed before the mirror existed
+    // (or on a folder someone emptied) get their files now, without pruning
+    // -- files the host may have dropped in while the app was off, waiting
+    // to be imported, must survive a restart.
+    store.mirrorSetups(false);
+
     return store;
   }
 
@@ -116,16 +148,20 @@ export class TournamentStore {
    * silently wrong.
    */
   createContext(actor: string, role: Ctx['role'], fieldScope: FieldId | null): Ctx {
+    // SAFETY: `now` is the live getter defined right below -- a property the
+    // literal cannot carry, so the cast only bridges literal and context.
     const ctx = {
       actor,
       role,
       fieldScope,
       newId: this.newId,
     } as Ctx;
+
     Object.defineProperty(ctx, 'now', {
       get: () => Date.now(),
       enumerable: true,
     });
+
     return ctx;
   }
 
@@ -159,6 +195,7 @@ export class TournamentStore {
   apply(operation: (state: TournamentState, ctx: Ctx, mut: Mutation) => void, ctx: Ctx): Mutation {
     const mut = createMutation();
     const rollback = snapshotForRollback(this.state);
+
     try {
       operation(this.state, ctx, mut);
     } catch (error) {
@@ -176,6 +213,7 @@ export class TournamentStore {
 
     for (const raw of mut.events) {
       this.counter += 1;
+
       const event: AppEvent = {
         seq: this.counter,
         ts: now,
@@ -184,11 +222,15 @@ export class TournamentStore {
         matchId: raw.matchId ?? null,
         actor: ctx.actor,
         message: raw.message,
-        ...(raw.text ? { text: raw.text } : {}),
-        ...(raw.data ? { data: raw.data } : {}),
       };
+
+      if (raw.text) event.text = raw.text;
+
+      if (raw.data) event.data = raw.data;
+
       created.push(event);
       this.state.events.push(event);
+
       if (this.state.events.length > MAX_EVENTS) {
         this.state.events.splice(0, this.state.events.length - MAX_EVENTS);
       }
@@ -200,26 +242,34 @@ export class TournamentStore {
     const delta = this.buildDelta(mut, seq, now, created);
     this.emit(delta, mut);
     this.persist(mut, delta, ctx);
+
+    if (mut.savedTournaments) this.mirrorSetups();
+
     return mut;
   }
 
   advanceTimers(now = Date.now()): void {
     const transitionAt = Math.max(now, Date.now());
+
     const due = Object.values(this.state.matches).some((match) => {
       if (!match.timer.running || match.timer.mode !== 'down') return false;
+
       return timerPeriodElapsed(match.timer, transitionAt) >= match.timer.periodDurationSec * 1000;
     });
+
     if (!due) return;
     this.apply(
       (state, _ctx, mut) => {
         for (const match of Object.values(state.matches)) {
           if (!match.timer.running || match.timer.mode !== 'down') continue;
+
           if (timerPeriodElapsed(match.timer, transitionAt) < match.timer.periodDurationSec * 1000) continue;
           const boundary = match.timer.periodStartElapsedMs + match.timer.periodDurationSec * 1000;
+          // stopTimer folds the elapsed time and clears the anchor; only the
+          // exact boundary is new information on top of it.
           stopTimer(match.timer, transitionAt);
           match.timer.elapsedMs = boundary;
-          match.timer.running = false;
-          match.timer.anchorAt = null;
+
           if (match.timer.period === 1 && match.timer.periodCount === 2) {
             // The same place the host's "End 1st half" goes through, so the
             // break looks the same whichever way it came.
@@ -232,6 +282,7 @@ export class TournamentStore {
               fieldId: match.fieldId,
             });
           }
+
           touchMatch(mut, match.id);
         }
       },
@@ -241,33 +292,63 @@ export class TournamentStore {
 
   private buildDelta(mut: Mutation, seq: number, now: number, created: AppEvent[]): Delta {
     const delta: Delta = { seq, updatedAt: now };
+
     if (mut.tournament) delta.tournament = this.state.tournament;
+
     if (mut.settings) delta.settings = this.state.settings;
+
     if (mut.fields.size > 0) {
-      // A field can be marked changed and removed in the same operation, so an
-      // id with no live entry is dropped rather than sent as `undefined`.
-      delta.fields = [...mut.fields]
-        .map((id) => this.state.fields[id])
-        .filter((field): field is FieldState => Boolean(field));
+      // A field can be marked changed and removed in the same operation. The
+      // ones with no live entry have to travel as an explicit removal list --
+      // sending nothing would leave every connected screen rendering the dead
+      // field until it happened to reload.
+      const removedFieldIds: string[] = [];
+      const fields: FieldState[] = [];
+
+      for (const id of mut.fields) {
+        const field = this.state.fields[id];
+
+        if (field) fields.push(field);
+        else removedFieldIds.push(id);
+      }
+
+      if (fields.length > 0) delta.fields = fields;
+
+      if (removedFieldIds.length > 0) delta.removedFieldIds = removedFieldIds;
     }
+
     if (mut.matches.size > 0) {
-      delta.matches = [...mut.matches]
-        .map((id) => this.state.matches[id])
-        .filter((m): m is Match => Boolean(m));
+      delta.matches = [...mut.matches].flatMap((id) => {
+        const match = this.state.matches[id];
+
+        return match ? [match] : [];
+      });
     }
+
     if (mut.removedMatchIds.length > 0) delta.removedMatchIds = [...mut.removedMatchIds];
+
     if (mut.participants.size > 0) {
-      delta.participants = [...mut.participants]
-        .map((id) => this.state.participants[id])
-        .filter((p): p is Participant => Boolean(p));
+      delta.participants = [...mut.participants].flatMap((id) => {
+        const participant = this.state.participants[id];
+
+        return participant ? [participant] : [];
+      });
     }
+
     if (mut.removedParticipantIds.length > 0) delta.removedParticipantIds = [...mut.removedParticipantIds];
+
     if (mut.radball) delta.radball = this.state.radball;
+
     if (mut.teamLibrary) delta.teamLibrary = this.state.teamLibrary;
+
     if (mut.savedTournaments) delta.savedTournaments = this.state.savedTournaments;
+
     if (mut.matchOrder) delta.matchOrder = mut.matchOrder;
+
     if (mut.participantOrder) delta.participantOrder = mut.participantOrder;
+
     if (created.length > 0) delta.events = created;
+
     return delta;
   }
 
@@ -285,6 +366,7 @@ export class TournamentStore {
 
   subscribe(listener: DeltaListener): () => void {
     this.listeners.add(listener);
+
     return () => this.listeners.delete(listener);
   }
 
@@ -294,16 +376,19 @@ export class TournamentStore {
 
   private persist(mut: Mutation, delta: Delta, ctx: Ctx): void {
     const urgency = mut.urgency;
+
     if (urgency === 'immediate') {
       void this.save();
     } else {
       this.scheduleSave(DEBOUNCED_SAVE_MS);
     }
+
     void this.appendEvents(delta, ctx);
   }
 
   private appendEvents(delta: Delta, ctx: Ctx): Promise<void> {
     if (!delta.events || delta.events.length === 0) return Promise.resolve();
+
     const events: StoredEvent[] = delta.events.map((event) => ({
       seq: event.seq,
       ts: event.ts,
@@ -313,11 +398,13 @@ export class TournamentStore {
       actor: event.actor,
       payload: JSON.stringify(event.data ?? (event.text ? { message: event.message, text: event.text } : { message: event.message })),
     }));
-    const queued = this.adapter.appendEvents(events).catch((error: unknown) => {
+
+    const queued = this.adapter.appendEvents(events).catch((error) => {
       // eslint-disable-next-line no-console
       console.error('[store] could not append audit events', error);
       void ctx;
     });
+
     // Writing the audit log is deliberately not awaited on the mutation path,
     // so it is chained here instead. `flush()` is what the quit path calls to
     // mean "everything is on disk", and the JSON driver writes asynchronously:
@@ -326,6 +413,7 @@ export class TournamentStore {
     // later. SQLite happens to write synchronously inside the call, so the gap
     // was invisible until the fallback driver was exercised.
     this.appendQueue = this.appendQueue.then(() => queued);
+
     return queued;
   }
 
@@ -335,7 +423,25 @@ export class TournamentStore {
       this.saveTimer = null;
       void this.save();
     }, delay);
-    if (typeof this.saveTimer.unref === 'function') this.saveTimer.unref();
+
+    this.saveTimer.unref?.();
+  }
+
+  /**
+   * Rewrite the per-file setup mirror after a shelf change (`apply` with the
+   * shelf dirty, a restore or a clear), or -- with `prune` false -- as a
+   * write-only catch-up when the store opens. Fire-and-forget like the audit
+   * log: the mirror is a convenience copy, so a failed write is logged and
+   * the next shelf change retries, instead of failing the command that
+   * caused it.
+   */
+  private mirrorSetups(prune = true): void {
+    this.setupMirror = reconcileSetupFiles(this.dataDir, this.state.savedTournaments, { prune }).catch(
+      (error) => {
+        // eslint-disable-next-line no-console
+        console.error('[store] could not update the setup files', error);
+      },
+    );
   }
 
   async save(): Promise<void> {
@@ -343,37 +449,48 @@ export class TournamentStore {
       clearTimeout(this.saveTimer);
       this.saveTimer = null;
     }
+
     if (this.saveInFlight) {
       this.saveAgain = true;
+
       return this.saveInFlight;
     }
+
     const snapshot: PersistedSnapshot = {
       version: SCHEMA_VERSION,
       savedAt: Date.now(),
       seq: this.counter,
       state: this.state,
     };
+
     this.saveInFlight = this.adapter
       .saveSnapshot(snapshot)
       .then(() => {
         this.lastSaveAt = snapshot.savedAt;
         this.saveCount += 1;
         this.savedCleanly = true;
-        this.events.emit('saved', this.lastSaveAt);
+        this.persistenceNotified = false;
       })
-      .catch((error: unknown) => {
+      .catch((error) => {
         this.savedCleanly = false;
+
+        if (!this.persistenceNotified) {
+          this.persistenceNotified = true;
+          this.onSaveFailure?.(error);
+        }
+
         // eslint-disable-next-line no-console
         console.error('[store] snapshot save failed', error);
-        this.events.emit('save-error', error);
       })
       .finally(() => {
         this.saveInFlight = null;
+
         if (this.saveAgain) {
           this.saveAgain = false;
           void this.save();
         }
       });
+
     return this.saveInFlight;
   }
 
@@ -388,8 +505,9 @@ export class TournamentStore {
   /* Events                                                           */
   /* ---------------------------------------------------------------- */
 
-  pushEvent(type: AppEvent['type'], sentence: EventSentence, extra?: Partial<AppEvent>): AppEvent {
+  private pushEvent(type: AppEvent['type'], sentence: EventSentence, extra?: Partial<AppEvent>): AppEvent {
     this.counter += 1;
+
     const event: AppEvent = {
       seq: this.counter,
       ts: Date.now(),
@@ -398,14 +516,19 @@ export class TournamentStore {
       matchId: extra?.matchId ?? null,
       actor: extra?.actor ?? 'system',
       message: sentenceMessage(sentence),
-      ...(typeof sentence === 'string' ? {} : { text: sentence }),
-      ...(extra?.data ? { data: extra.data } : {}),
     };
+
+    if (!isString(sentence)) event.text = sentence;
+
+    if (extra?.data) event.data = extra.data;
     this.state.events.push(event);
+
     if (this.state.events.length > MAX_EVENTS) {
       this.state.events.splice(0, this.state.events.length - MAX_EVENTS);
     }
+
     this.state.seq = this.counter;
+
     return event;
   }
 
@@ -423,19 +546,27 @@ export class TournamentStore {
     };
   }
 
-  static parseBackup(raw: unknown): TournamentState {
-    if (!raw || typeof raw !== 'object') {
+  static parseBackup(raw: JsonValue | undefined): TournamentState {
+    if (!isRecord(raw)) {
       throw new EngineError('BAD_REQUEST', 'This file is not a Tournament Scoreboard backup.');
     }
-    const doc = raw as Partial<BackupDocument>;
-    if (doc.app !== 'tournament-scoreboard' || !doc.state || typeof doc.state !== 'object') {
+
+    const doc = raw;
+
+    if (doc.app !== 'tournament-scoreboard' || !isRecord(doc.state)) {
       throw new EngineError('BAD_REQUEST', 'This file is not a Tournament Scoreboard backup.');
     }
-    const state = doc.state as Partial<TournamentState>;
-    if (!state.settings || typeof state.settings !== 'object') {
+
+    const state = doc.state;
+
+    if (!isRecord(state.settings)) {
       throw new EngineError('BAD_REQUEST', 'The backup is missing its settings block.');
     }
-    return sanitiseState(state as TournamentState);
+
+    // SAFETY: `state` only crossed `isRecord` -- the point of `sanitiseState` is
+    // that nothing about the shape is trusted, and it re-checks every slice
+    // below; the cast names the partial input contract it is written against.
+    return sanitiseState(state as Partial<TournamentState>);
   }
 
   async restore(state: TournamentState): Promise<void> {
@@ -444,6 +575,8 @@ export class TournamentStore {
     // object (the hub, dispatch and the HTTP layer all re-read `store.state`
     // per call), the whole document is `sanitiseState`d before it lands, and a
     // rollback pre-image would be meaningless for a wholesale replacement.
+    const previous = this.state;
+    const previousCounter = this.counter;
     this.state = sanitiseState(state);
     // The audit log is keyed by `seq`, so the counter must never travel
     // backwards: restoring a typical older backup would otherwise re-use
@@ -455,6 +588,31 @@ export class TournamentStore {
     this.counter = this.state.seq;
     this.pushEvent('TOURNAMENT_LOADED', { key: 'event.restoredFromBackup' });
     await this.save();
+
+    // `save()` deliberately swallows write errors so the tournament can go on,
+    // which means "restored" has to be checked against the disk, not the ack:
+    // if the snapshot did not land, the screens would show a tournament the
+    // next restart resurrects right over. Swap back and refuse instead.
+    if (!this.savedCleanly) {
+      this.state = previous;
+      this.counter = previousCounter;
+      throw new Error('the restored state could not be written to disk -- the running tournament was kept');
+    }
+
+    // A restore can swap the whole shelf; the mirror folder has to follow.
+    this.mirrorSetups();
+    this.emit(this.fullDelta(this.removedSince(previous)), createMutation());
+  }
+
+  /**
+   * A delta that carries every state slice, so a client that missed any number
+   * of individual deltas lands back on the live state with one message. The
+   * `removed` lists carry what the client may still be holding from before the
+   * wholesale replacement -- a restore or a wipe can make matches, participants
+   * and fields vanish, and a delta that only re-sends the survivors would
+   * leave the ghosts standing on every connected screen.
+   */
+  private fullDelta(removed?: { fieldIds: string[]; matchIds: string[]; participantIds: string[] }): Delta {
     const delta: Delta = {
       seq: this.counter,
       updatedAt: Date.now(),
@@ -470,7 +628,32 @@ export class TournamentStore {
       savedTournaments: this.state.savedTournaments,
       events: this.state.events.slice(-20),
     };
-    this.emit(delta, createMutation());
+
+    if (removed) {
+      if (removed.fieldIds.length > 0) delta.removedFieldIds = removed.fieldIds;
+
+      if (removed.matchIds.length > 0) delta.removedMatchIds = removed.matchIds;
+
+      if (removed.participantIds.length > 0) delta.removedParticipantIds = removed.participantIds;
+    }
+
+    return delta;
+  }
+
+  /** Ids the previous state held that the current one no longer does. */
+  private removedSince(previous: TournamentState): RemovedIds {
+    const live = this.state;
+
+    const missing = <V>(before: Record<string, V>, after: Record<string, V>): string[] =>
+      // Own-property, not `in`: the prototype chain must never make a key look
+      // still-present (or a removal go unreported) because of a ghost id.
+      Object.keys(before).filter((id) => !Object.prototype.hasOwnProperty.call(after, id));
+
+    return {
+      fieldIds: missing(previous.fields, live.fields),
+      matchIds: missing(previous.matches, live.matches),
+      participantIds: missing(previous.participants, live.participants),
+    };
   }
 
   /**
@@ -480,6 +663,7 @@ export class TournamentStore {
   async clear(): Promise<void> {
     // Same reasoning as `restore()`: a whole-object swap, safe because every
     // consumer re-reads `store.state` and the replacement is built, not edited.
+    const previous = this.state;
     const teamLibrary = this.state.teamLibrary;
     this.state = createEmptyState(this.state.settings);
     this.state.teamLibrary = teamLibrary;
@@ -488,6 +672,11 @@ export class TournamentStore {
     this.state.seq = this.counter;
     this.pushEvent('SYSTEM', { key: 'event.stateCleared' });
     await this.save();
+    // The shelf was emptied with the state, so its mirror folder empties too.
+    this.mirrorSetups();
+    // Connected screens must see the wipe, or they keep rendering the old
+    // tournament until they happen to resync.
+    this.emit(this.fullDelta(this.removedSince(previous)), createMutation());
   }
 
   /* ---------------------------------------------------------------- */
@@ -502,18 +691,28 @@ export class TournamentStore {
   systemStatus(): SystemStatus {
     const memory = process.memoryUsage();
     const stats = this.adapter.stats();
+    const clients = this.clientCounter();
+    // `process.cpuUsage()` is a cumulative counter; a percentage needs the
+    // delta against the previous sample over the wall time in between.
+    const nowCpu = process.cpuUsage();
+    const nowMs = Date.now();
+    const elapsedMs = Math.max(1, nowMs - this.lastCpuSampledAt);
+    const cpuMs = (nowCpu.user - this.lastCpuUsage.user + (nowCpu.system - this.lastCpuUsage.system)) / 1000;
+    this.lastCpuUsage = nowCpu;
+    this.lastCpuSampledAt = nowMs;
+
     return {
       database: stats.kind,
       databasePath: stats.path,
       databaseOk: stats.healthy,
       lastSaveAt: this.lastSaveAt,
       savedCleanly: this.savedCleanly,
-      clients: this.clientCounter().total,
-      clientsByTopic: this.clientCounter().byTopic,
+      clients: clients.total,
+      clientsByTopic: clients.byTopic,
       messageCount: this.saveCount,
       eventsStored: stats.eventCount,
       memoryMb: Math.round((memory.rss / 1024 / 1024) * 10) / 10,
-      cpuPercent: Math.round(process.cpuUsage().user / 10000) / 100,
+      cpuPercent: Math.round((cpuMs / elapsedMs) * 1000) / 10,
       version: APP_VERSION,
       uptimeSec: this.uptimeSec(),
     };
@@ -538,7 +737,8 @@ export class TournamentStore {
  */
 function snapshotForRollback(state: TournamentState): TournamentState {
   const { events, ...rest } = state;
-  return { ...(structuredClone(rest) as Omit<TournamentState, 'events'>), events };
+
+  return { ...structuredClone(rest), events };
 }
 
 export interface BackupDocument {
@@ -549,6 +749,9 @@ export interface BackupDocument {
   state: TournamentState;
 }
 
+/** The ids `removedSince` reports, per state slice. */
+type RemovedIds = { fieldIds: string[]; matchIds: string[]; participantIds: string[] };
+
 /**
  * Keep only the entries of a record map whose value is a usable object.
  *
@@ -556,22 +759,36 @@ export interface BackupDocument {
  * and from a hand-edited JSON file, so their *values* are as untrusted as the
  * file itself. A single `"matches": {"m1": 5}` would otherwise reach the fix-ups
  * below, where the first property write throws -- which is the crash this
- * function exists to prevent, not fix.
+ * function exists to prevent, not fix. `V` is the shape the state slice claims;
+ * the per-slice fix-ups after every call default whatever is missing.
  */
-function objectRecord<K extends string, V>(input: unknown): Record<K, V> {
-  const out = {} as Record<K, V>;
-  if (typeof input !== 'object' || input === null || Array.isArray(input)) return out;
+function objectRecord<V>(input: Record<string, V> | null | undefined) {
+  const out: Record<string, V> = {};
+
+  if (!isRecord(input)) return out;
+
   for (const [key, value] of Object.entries(input)) {
-    if (typeof value === 'object' && value !== null && !Array.isArray(value)) out[key as K] = value as V;
+    if (!isRecord(value)) continue;
+
+    // A hand-edited file can carry an own "__proto__" key; assigning it would
+    // move this record's prototype instead of adding an entry. An id no legal
+    // path can produce is garbage, so it is dropped rather than stored.
+    if (!isRecordKeySafe(key)) continue;
+    // SAFETY: the loop proved only that `value` is an object, not that it fills
+    // every field of `V`; the slice-specific fix-ups after each call re-check
+    // the fields they read, which is the trust this cast hands them.
+    out[key] = value as V;
   }
+
   return out;
 }
 
 /** An array of ids, or an empty one. A persisted `"matchOrder": "abc"` must not
  *  be iterated character by character by everything downstream. */
-function idArray(input: unknown): string[] {
+function idArray(input: JsonValue | undefined): string[] {
   if (!Array.isArray(input)) return [];
-  return input.filter((value): value is string => typeof value === 'string');
+
+  return input.filter(isString);
 }
 
 /**
@@ -580,37 +797,46 @@ function idArray(input: unknown): string[] {
  */
 function sanitiseState(input: Partial<TournamentState>): TournamentState {
   const base = createEmptyState(input.settings ?? undefined);
+
   const state: TournamentState = {
     ...base,
     // Every slice below is written by an older version of the app, by the
     // restore endpoint or by a text editor, so nothing may be trusted about the
     // shape -- not even that a record is a record or that an array is an array.
-    tournament: typeof input.tournament === 'object' && input.tournament !== null ? input.tournament : null,
+    tournament: isRecord(input.tournament) ? input.tournament : null,
     participants: objectRecord(input.participants),
     participantOrder: idArray(input.participantOrder),
     matches: objectRecord(input.matches),
     matchOrder: idArray(input.matchOrder),
     events: Array.isArray(input.events) ? input.events.slice(-MAX_EVENTS) : [],
-    seq: typeof input.seq === 'number' ? input.seq : 0,
-    updatedAt: typeof input.updatedAt === 'number' ? input.updatedAt : Date.now(),
+    seq: isNumber(input.seq) ? input.seq : 0,
+    updatedAt: isNumber(input.updatedAt) ? input.updatedAt : Date.now(),
   };
+
   // Merge persisted fields over the defaults so old two-field backups and new
   // multi-field states both load. Field names come from the settings; any
   // persisted field without a name keeps its own.
-  const rawFields = objectRecord<FieldId, FieldState>(input.fields);
+  const rawFields = objectRecord<FieldState>(input.fields);
+
   const names = Array.isArray(state.settings.fieldNames) && state.settings.fieldNames.length > 0
     ? state.settings.fieldNames
     : ['Field 1', 'Field 2'];
+
   const ids = new Set<string>();
   names.forEach((_, index) => ids.add(String(index + 1)));
+
   for (const id of Object.keys(rawFields)) {
     if (/^[1-9][0-9]*$/.test(id)) ids.add(id);
   }
+
   const ordered = [...ids].sort((a, b) => Number(a) - Number(b)).slice(0, 8);
   const fields: TournamentState['fields'] = {};
   ordered.forEach((id, position) => {
     // The persisted entry is untrusted input, so it is treated as a partial
     // `FieldState` rather than assumed to have every key.
+    // SAFETY: `objectRecord` only proved the entry is an object; the reads below
+    // default every missing or foreign value, which is the trust this cast hands
+    // the rest of the loop.
     const persisted = (rawFields[id] ?? {}) as Partial<FieldState>;
     fields[id] = {
       id,
@@ -622,68 +848,89 @@ function sanitiseState(input: Partial<TournamentState>): TournamentState {
   });
   state.fields = fields;
   state.settings.fieldNames = ordered.map((id) => fields[id]?.name ?? `Field ${id}`);
+
   for (const match of Object.values(state.matches)) {
     if (!Array.isArray(match.history)) match.history = [];
+
     if (!Array.isArray(match.redoStack)) match.redoStack = [];
+
     // A snapshot written before the break had a score carries no half-time
     // result; an unrecognised one is treated the same way rather than
     // reaching a result sheet that would print a number nobody scored.
     if (
       match.halftimeScore !== null &&
-      (typeof match.halftimeScore !== 'object' ||
+      (!isRecord(match.halftimeScore) ||
         !Number.isFinite(match.halftimeScore.a) ||
         !Number.isFinite(match.halftimeScore.b))
     ) {
       match.halftimeScore = null;
     }
+
     match.timer = normaliseTimerState(match.timer, state.settings.timerMode, state.settings.defaultMatchDurationSec);
+
     if (match.timer.running && match.state !== 'RUNNING') {
       match.timer.running = false;
       match.timer.anchorAt = null;
     }
+
     if (match.state === 'HALFTIME') {
       match.timer.running = false;
       match.timer.anchorAt = null;
     }
   }
+
   // Drop references to participants that no longer exist.
   for (const match of Object.values(state.matches)) {
     if (match.participantAId && !state.participants[match.participantAId]) match.participantAId = null;
+
     if (match.participantBId && !state.participants[match.participantBId]) match.participantBId = null;
+
+    // A match naming a field the state does not have would run "invisibly":
+    // startable only from the shared queue, invisible on every field surface.
+    // Client pages dereference field records by this id, so a ghost here is a
+    // blank screen waiting for a bad restore -- dropped like the other ghosts.
+    if (match.fieldId && !state.fields[match.fieldId]) match.fieldId = null;
   }
+
   for (const id of Object.keys(state.fields)) {
     const field = state.fields[id];
+
     if (field && field.matchId && !state.matches[field.matchId]) field.matchId = null;
   }
+
   // Backups written before per-field rosters carry no home field.
   for (const participant of Object.values(state.participants)) {
     if (participant.fieldId === undefined) participant.fieldId = null;
     else if (participant.fieldId !== null && !state.fields[participant.fieldId]) {
       participant.fieldId = null;
     }
+
     if (participant.players === undefined) participant.players = null;
+
     // Backups written before team logos carry no crest, which means the folder
     // default rather than a missing image on every screen.
     if (participant.logo === undefined) participant.logo = null;
   }
+
   // The competition slice travels with backups and snapshots verbatim.
-  state.radball =
-    typeof input.radball === 'object' && input.radball !== null && !Array.isArray(input.radball)
-      ? input.radball
-      : null;
-  if (state.radball && typeof state.radball.decisionSeq !== 'number') {
+  state.radball = isRecord(input.radball) ? input.radball : null;
+
+  if (state.radball && !isNumber(state.radball.decisionSeq)) {
     state.radball.decisionSeq = 0;
   }
+
   // Snapshots written before the language setting existed carry no value; an
   // unrecognised one is treated the same way rather than reaching the client.
   if (state.settings.language !== 'en' && state.settings.language !== 'de') {
     state.settings.language = 'en';
   }
+
   // Likewise the clock screen's look: an unknown style falls back to the hall
   // clock rather than leaving the wall rendering nothing.
   if (!isClockStyle(state.settings.clockStyle)) {
     state.settings.clockStyle = 'classic';
   }
+
   // Likewise the break length: a snapshot written before the break had a clock
   // carries no value, and one that is not a usable length falls back to the
   // default rather than leaving the pause without a countdown.
@@ -694,6 +941,17 @@ function sanitiseState(input: Partial<TournamentState>): TournamentState {
   ) {
     state.settings.breakDurationSec = DEFAULT_BREAK_DURATION_SEC;
   }
+
+  // The auto-backup interval gets the same treatment: the wire validator
+  // bounds it 1..1440, but this path is a text editor's, and a non-number here
+  // would reach the backup scheduler as NaN -- setInterval(NaN) re-arms every
+  // millisecond.
+  const backupInterval = state.settings.autoBackupIntervalMin;
+
+  if (!Number.isFinite(backupInterval) || backupInterval < 1 || backupInterval > 1440) {
+    state.settings.autoBackupIntervalMin = 30;
+  }
+
   // Snapshots written before per-field displays existed carry only the global
   // screen. Unknown values fall back to the board so a hand-edited file never
   // leaves a projector rendering nothing.
@@ -704,6 +962,7 @@ function sanitiseState(input: Partial<TournamentState>): TournamentState {
   // rather than state belonging to one competition, so a restore brings them
   // back exactly as the exported file had them.
   state.savedTournaments = sanitiseSavedTournamentLibrary(input.savedTournaments);
+
   return state;
 }
 
@@ -715,38 +974,46 @@ function sanitiseState(input: Partial<TournamentState>): TournamentState {
  */
 function sanitiseDisplaySettings(state: TournamentState): void {
   const settings = state.settings;
+
   if (!isDisplayScreen(settings.displayScreen)) {
     settings.displayScreen = 'scores';
   }
+
   if (settings.displayMessage === null || settings.displayMessage === undefined) {
     settings.displayMessage = null;
-  } else if (typeof settings.displayMessage !== 'string') {
+  } else if (!isString(settings.displayMessage)) {
     settings.displayMessage = null;
   } else {
     const trimmed = settings.displayMessage.trim();
     settings.displayMessage = trimmed === '' ? null : trimmed.slice(0, 160);
   }
-  const cleanScreens: Record<string, TournamentState['settings']['displayScreen']> = {};
-  const rawScreens = (settings.displayScreens ?? {}) as Record<string, unknown>;
-  if (rawScreens && typeof rawScreens === 'object' && !Array.isArray(rawScreens)) {
-    for (const [fieldId, screen] of Object.entries(rawScreens)) {
+
+  const cleanScreens: Record<string, DisplayScreen> = {};
+
+  if (isRecord(settings.displayScreens)) {
+    for (const [fieldId, screen] of Object.entries(settings.displayScreens)) {
       if (!isFieldId(fieldId)) continue;
+
       if (!isDisplayScreen(screen)) continue;
       cleanScreens[fieldId] = screen;
     }
   }
+
   settings.displayScreens = cleanScreens;
   const cleanMessages: Record<string, string | null> = {};
-  const rawMessages = (settings.displayMessages ?? {}) as Record<string, unknown>;
-  if (rawMessages && typeof rawMessages === 'object' && !Array.isArray(rawMessages)) {
-    for (const [fieldId, message] of Object.entries(rawMessages)) {
+
+  if (isRecord(settings.displayMessages)) {
+    for (const [fieldId, message] of Object.entries(settings.displayMessages)) {
       if (!isFieldId(fieldId)) continue;
+
       if (message === null) {
         cleanMessages[fieldId] = null;
         continue;
       }
-      if (typeof message !== 'string') continue;
+
+      if (!isString(message)) continue;
       const trimmed = message.trim();
+
       if (trimmed === '') {
         cleanMessages[fieldId] = null;
       } else {
@@ -754,5 +1021,6 @@ function sanitiseDisplaySettings(state: TournamentState): void {
       }
     }
   }
+
   settings.displayMessages = cleanMessages;
 }

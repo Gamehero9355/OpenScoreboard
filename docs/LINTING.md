@@ -12,6 +12,31 @@ npm run check       # typecheck + lint + tests  (what CI runs)
 config file to be useful, and runs in well under a second on this tree. It is
 configured in `.oxlintrc.json`.
 
+## The vendored anti-slop plugin
+
+`tools/oxlint/anti-slop/` is a vendored oxlint JS plugin (see its
+`UPSTREAM.md` for provenance) wired up through `jsPlugins` in
+`.oxlintrc.json`. Its rules reject low-evidence patterns: unsound type casts
+without a `// SAFETY: <invariant>` comment, runtime `typeof` narrowing, open
+`unknown`-valued dictionaries, conditional empty-object spreads, filter+map
+double passes, chained assertions. The boundaries they push code towards are
+already part of the architecture:
+
+- everything out of `JSON.parse` is a `JsonValue` (`src/shared/types.ts`) and
+  gets decoded by named guards/decoders (`isString`, `asInt`, ...) instead of
+  `typeof` probing or casting;
+- `no-runtime-typeof` runs with its documented `allowInTypeGuards: true`
+  option, so primitive `typeof` lives only inside type predicates (the rule's
+  own sanctioned escape) — keep it that way;
+- a composite value that a command validator built field by field may be read
+  with the one documented `structured<T>` seam in `src/backend/network/dispatch.ts`;
+  anything else is a cast that needs a real `SAFETY:` justification.
+
+The plugin directory is lint-exempt (`ignorePatterns`), so on updates run the
+changed rules against this tree explicitly rather than trusting the green lint
+run. Do not weaken rule severity; a rule that structurally clashes with the
+house style goes through the disabled-rules table below, with a reason.
+
 ## No formatter, on purpose
 
 **Do not add Prettier (or any whole-file reformatter) to this project.**

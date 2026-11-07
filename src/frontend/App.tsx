@@ -49,6 +49,7 @@ export function App() {
       readOnly,
     });
     setStarted(true);
+
     return installConnectivityHandlers();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -65,12 +66,15 @@ export function App() {
     const root = document.documentElement;
     const theme = settings?.theme ?? (window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
     root.setAttribute('data-theme', theme);
+
     try {
       window.localStorage.setItem('tsb.theme', theme);
     } catch {
       /* ignore */
     }
+
     if (settings?.primaryColor) root.style.setProperty('--brand', settings.primaryColor);
+
     if (settings?.accentColor) root.style.setProperty('--accent', settings.accentColor);
     const meta = document.querySelector('meta[name="theme-color"]');
     meta?.setAttribute('content', theme === 'light' ? '#eef1f5' : '#0b0d10');
@@ -79,23 +83,56 @@ export function App() {
   /* --- service worker (production only, so dev reloads stay instant) ------- */
   useEffect(() => {
     if (!import.meta.env.PROD) return;
+
     if (!('serviceWorker' in navigator)) return;
     // A new build on the host takes over the worker and says so. Without this an
     // already-open screen keeps running the previous bundle out of the service
     // worker's cache -- the host rebuilds, every phone still shows the old UI,
     // and the only cure is a hard refresh nobody thinks to do.
     let reloaded = false;
+
     const onMessage = (event: MessageEvent) => {
       if (event.data?.type !== 'tsb:new-build' || reloaded) return;
       reloaded = true;
+
       // One reload is enough and cannot loop: the page it loads is already the
       // current build, so its worker is the active one and `activate` is over.
-      window.location.reload();
+      // But the reload lands on the NEW index.html, whose hashed assets are in
+      // no cache yet -- so a reload fired while the backend is restarting (the
+      // usual way a build reaches the host mid-event) would blank the very wall
+      // the shell exists to protect. Probe the server first and reload only
+      // once it answers; until then the old cached build keeps rendering.
+      const probe = async (): Promise<boolean> => {
+        try {
+          const response = await fetch('/api/health', { cache: 'no-store' });
+
+          return response.ok;
+        } catch {
+          return false;
+        }
+      };
+
+      const reloadWhenUp = async (): Promise<void> => {
+        for (;;) {
+          if (await probe()) {
+            window.location.reload();
+
+            return;
+          }
+
+          await new Promise((resolve) => setTimeout(resolve, 2000));
+        }
+      };
+
+      void reloadWhenUp();
     };
+
     navigator.serviceWorker.addEventListener('message', onMessage);
+
     const id = window.setTimeout(() => {
       navigator.serviceWorker.register('/sw.js').catch(() => undefined);
     }, 1500);
+
     return () => {
       window.clearTimeout(id);
       navigator.serviceWorker.removeEventListener('message', onMessage);
@@ -126,6 +163,7 @@ export function App() {
 
   const page = useMemo(() => {
     const [first, second] = route.segments;
+
     switch (first) {
       case undefined:
         return <HomePage />;
@@ -133,8 +171,10 @@ export function App() {
         return <HostPage />;
       case 'field': {
         const fieldId: FieldId = second && /^[1-9][0-9]*$/.test(second) ? second : '1';
+
         return <OperatorPage fieldId={fieldId} />;
       }
+
       case 'display':
         return <DisplayPage view={second && /^[1-9][0-9]*$/.test(second) ? second : 'both'} />;
       case 'bracket':
@@ -182,16 +222,9 @@ export function App() {
     return <div className="empty">{t('app.starting')}</div>;
   }
 
-  if (isOperator || route.path.startsWith('/print')) {
-    return (
-      <>
-        {page}
-        <Toasts />
-      </>
-    );
-  }
-
-  if (isDisplay) {
+  // Operator, display and print pages render without the app shell -- their
+  // own header (or none, for a TV) is the whole chrome they get.
+  if (isOperator || isDisplay || route.path.startsWith('/print')) {
     return (
       <>
         {page}
@@ -210,6 +243,7 @@ export function App() {
   }
 
   const canControl = CONTROL_ROLES.includes(snapshot.role) || snapshot.role === 'operator';
+
   return (
     <div className="app">
       <header className="topbar">
@@ -284,6 +318,7 @@ function NavItem({
   current: string;
 }) {
   const active = to === '/' ? current === '/' : current.startsWith(to);
+
   return (
     <Link to={to} className={cx('nav__item')} aria-current={active ? 'page' : undefined} aria-label={label} title={label}>
       {icon}
@@ -295,20 +330,31 @@ function NavItem({
 /** The browser tab title. Takes `t()` because it runs outside any component. */
 function titleFor(path: string, tournament: string, t: (key: MessageKey) => string): string {
   if (path.startsWith('/host')) return `${t('nav.host')} · ${tournament}`;
+
   if (path.startsWith('/display')) return `${t('nav.display')} · ${tournament}`;
+
   if (path.startsWith('/field')) return `${t('nav.field')} · ${tournament}`;
+
   if (path.startsWith('/radball')) return `${t('nav.radball')} · ${tournament}`;
+
   if (path.startsWith('/bracket')) return `${t('nav.bracket')} · ${tournament}`;
+
   if (path.startsWith('/results')) return `${t('nav.results')} · ${tournament}`;
+
   if (path.startsWith('/standings')) return `${t('nav.standings')} · ${tournament}`;
+
   if (path.startsWith('/settings')) return `${t('settings.title')} · ${t('app.name')}`;
+
   if (path.startsWith('/setup')) return `${t('nav.setup')} · ${t('app.name')}`;
+
   if (path.startsWith('/teams')) return `${t('team.title')} · ${t('app.name')}`;
+
   return tournament;
 }
 
 function NotFound({ path }: { path: string }) {
   const { t } = useI18n();
+
   return (
     <div className="empty stack g3" style={{ margin: 'auto' }}>
       <p>
@@ -324,25 +370,41 @@ function NotFound({ path }: { path: string }) {
 function topicFor(path: string): string {
   if (path.startsWith('/display')) return 'display';
   const fieldMatch = /^\/field\/([1-9][0-9]*)/.exec(path);
+
   if (fieldMatch) return `field:${fieldMatch[1]}`;
+
   if (path.startsWith('/field')) return 'field:1';
+
   if (path.startsWith('/host')) return 'host';
+
   if (path.startsWith('/radball')) return 'radball';
+
   if (path.startsWith('/bracket')) return 'bracket';
+
   if (path.startsWith('/results')) return 'results';
+
   if (path.startsWith('/standings')) return 'standings';
+
   if (path.startsWith('/teams')) return 'teams';
+
   if (path.startsWith('/print')) return 'print';
+
   return 'app';
 }
 
 function deviceLabel(): string {
   const agent = navigator.userAgent;
   const mobile = /Android|iPhone|iPad|iPod|Mobile/i.test(agent);
+
   if (/iPad|Tablet/i.test(agent)) return tr('device.tablet');
+
   if (mobile) return tr('device.phone');
+
   if (/Windows/i.test(agent)) return tr('device.windows');
+
   if (/Macintosh/i.test(agent)) return tr('device.mac');
+
   if (/Linux/i.test(agent)) return tr('device.linux');
+
   return tr('device.browser');
 }

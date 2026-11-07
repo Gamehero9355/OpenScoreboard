@@ -28,7 +28,9 @@
  * another.
  */
 import { useState } from 'react';
+import type { CommandPayload } from '../../shared/commands';
 import type { ClockStyle, DisplayScreen, FieldId } from '../../shared/types';
+import { isString } from '../../shared/types';
 import {
   CLOCK_STYLES,
   DISPLAY_SCREENS,
@@ -113,10 +115,12 @@ export function DisplayScreenPicker({
   // the tab around, or a tap meant for one field would quietly change both.
   const [showAll, setShowAll] = useState(false);
   const [shownField, setShownField] = useState<FieldId>(choice.field);
+
   if (shownField !== choice.field) {
     setShownField(choice.field);
     setShowAll(false);
   }
+
   const target: DisplayTarget = displayTargetFor(choice.field, showAll, allAllowed);
 
   const messageOf = (id: FieldId): string => (settings ? (displayMessageFor(settings, id) ?? '') : '');
@@ -139,6 +143,7 @@ export function DisplayScreenPicker({
   const wallScreenOf = (id: FieldId): DisplayScreen => {
     const matchId = snapshot.state?.fields[id]?.matchId;
     const match = matchId ? snapshot.state?.matches[matchId] : null;
+
     return screenAtBreak(settingOf(id), match?.state);
   };
 
@@ -180,16 +185,22 @@ export function DisplayScreenPicker({
   ) => {
     if (!canControl) return;
     const targets = target === 'all' ? scoped : [target];
+
     const results = await Promise.all(
-      targets.map((id) =>
-        live.command('display.setScreen', {
-          screen: typeof next === 'function' ? next(id) : next,
+      targets.map((id) => {
+        const payload: CommandPayload = {
+          screen: isString(next) ? next : next(id),
           target: id,
-          ...(text === undefined ? {} : { message: text }),
-        }),
-      ),
+        };
+
+        if (text !== undefined) payload.message = text;
+
+        return live.command('display.setScreen', payload);
+      }),
     );
+
     const refused = results.find((result) => !result.ok);
+
     if (refused) live.pushToast('warn', refused.error ?? t('err.generic'));
   };
 
@@ -216,6 +227,7 @@ export function DisplayScreenPicker({
       if (!(target in prev)) return prev;
       const next = { ...prev };
       delete next[target];
+
       return next;
     });
   };
@@ -239,6 +251,7 @@ export function DisplayScreenPicker({
         </span>
       );
     }
+
     if (status.kind === 'all') {
       return (
         <span className="display-status__line">
@@ -247,6 +260,7 @@ export function DisplayScreenPicker({
         </span>
       );
     }
+
     // The fields disagree: say so, and say which is which.
     return (
       <>
@@ -313,6 +327,7 @@ export function DisplayScreenPicker({
         >
           {DISPLAY_SCREENS.map((value) => {
             const active = currentScreen === value;
+
             return (
               <button
                 key={value}

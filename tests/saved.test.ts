@@ -11,17 +11,22 @@ import {
   emptySavedTournamentLibrary,
   emptySavedTournamentSetup,
   orderedSavedTournaments,
+  type JsonValue,
+  type SavedTournamentEntry,
   type SavedTournamentSetup,
   type TournamentState,
 } from '../src/shared/types';
 import {
   MAX_SAVED_TOURNAMENTS,
+  importTournamentSetups,
   removeTournamentSetup,
   renameTournamentSetup,
   sanitiseSavedTournamentLibrary,
   sanitiseSavedTournamentSetup,
   saveTournamentSetup,
+  type ImportSetupEntry,
 } from '../src/backend/tournament/saved';
+import { savedSetupFilename, savedTournamentsJson } from '../src/shared/exports';
 import { EXAMPLE_SETUPS, findExampleSetup } from '../src/shared/examples';
 import { COMMANDS } from '../src/shared/commands';
 import { createTournament } from '../src/backend/tournament/engine';
@@ -39,7 +44,7 @@ import {
   parseRadballTeams,
   rosterIssues,
 } from '../src/frontend/pages/SetupPage';
-import { createTestStore, adminCtx } from './helpers';
+import { createTestStore, adminCtx, rawJson } from './helpers';
 
 const newId = createIdGenerator();
 
@@ -55,17 +60,24 @@ function apply(fn: (s: TournamentState, c: Ctx, m: Mutation) => void, now?: numb
   const s = state();
   const mut = createMutation();
   fn(s, ctx(now), mut);
+
   return mut;
 }
 
-function validSetup(overrides: Partial<SavedTournamentSetup> = {}): SavedTournamentSetup {
-  return {
+function validSetup(
+  overrides: Partial<SavedTournamentSetup> = {},
+): SavedTournamentSetup & Record<string, JsonValue> {
+  const setup: SavedTournamentSetup = {
     ...emptySavedTournamentSetup(),
     name: 'City Open 2026',
     fieldNames: ['Hall', 'Side'],
     fieldBulk: ['Anna,Bulls\nBen,Bulls', 'Cara,Cobras\nDan,Cobras'],
     ...overrides,
   };
+
+  // SAFETY: the fixture is built only from JSON values (strings, numbers,
+  // arrays), so the cast only names the shape the sanitiser re-checks anyway.
+  return setup as SavedTournamentSetup & Record<string, JsonValue>;
 }
 
 /* ------------------------------------------------------------------ */
@@ -117,12 +129,14 @@ describe('saving a tournament setup', () => {
   it('overwrites in place, keeping the id and the creation date', () => {
     const s = state();
     const original = saveTournamentSetup(s, { name: 'City Open', setup: validSetup() }, ctx(1000), createMutation());
+
     const updated = saveTournamentSetup(
       s,
       { id: original.id, name: 'City Open', setup: validSetup({ name: 'City Open 2027' }) },
       ctx(2000),
       createMutation(),
     );
+
     expect(updated.id).toBe(original.id);
     expect(updated.createdAt).toBe(original.createdAt);
     expect(updated.updatedAt).toBe(2000);
@@ -157,10 +171,12 @@ describe('saving a tournament setup', () => {
     expect(() =>
       apply((s, c, m) => saveTournamentSetup(s, { name: '  ', setup: validSetup({ name: '  ' }) }, c, m)),
     ).toThrow(/Give this setup a name/);
+
     // The World Cup shape plays one group per field, on the shelf exactly as in
     // the wizard: two field rosters that cannot be two equal groups are refused.
     const roster = (count: number) =>
       Array.from({ length: count }, (_, index) => `t${index},x${index},y${index}`).join('\n');
+
     const worldCup = (
       s: TournamentState,
       c: Ctx,
@@ -174,6 +190,7 @@ describe('saving a tournament setup', () => {
         c,
         m,
       );
+
     expect(() => apply((s, c, m) => worldCup(s, c, m, [roster(5), roster(4)]))).toThrow(
       /same number of teams in both groups/i,
     );
@@ -190,6 +207,7 @@ describe('saving a tournament setup', () => {
 
   it('stops the shelf growing past its cap', () => {
     const s = state();
+
     for (let index = 0; index < MAX_SAVED_TOURNAMENTS; index += 1) {
       saveTournamentSetup(
         s,
@@ -198,6 +216,7 @@ describe('saving a tournament setup', () => {
         createMutation(),
       );
     }
+
     expect(() =>
       saveTournamentSetup(s, { name: 'One too many', setup: validSetup({ name: 'One too many' }) }, ctx(), createMutation()),
     ).toThrow(/at most/);
@@ -273,6 +292,7 @@ describe('normalising a saved setup', () => {
       finalMode: 'knockout',
       setupMode: 'chaos',
     });
+
     expect(setup.format).toBe('single-elimination');
     // Blank and non-string field names are dropped, and the cap holds at eight.
     expect(setup.fieldNames).toEqual(['Hall', 'Court', 'Pad', 'Ring', 'Track', 'Green', 'Blue']);
@@ -300,6 +320,7 @@ describe('normalising a saved setup', () => {
       fieldBulk: ['Anna', 'Ben', 'Cara'],
       radballBulk: ['A,x,y', 'B,z,w'],
     });
+
     expect(setup.fieldBulk).toEqual(['Anna']);
     expect(setup.radballBulk).toEqual(['A,x,y']);
   });
@@ -320,6 +341,7 @@ describe('normalising a saved setup', () => {
       },
       order: ['good', 'missing', 'noRoster'],
     });
+
     expect(orderedSavedTournaments(library).map((entry) => entry.name)).toEqual(['City Open']);
     // Unknown and dropped ids are pruned from the order rather than left dangling.
     expect(library.order).toEqual(['good']);
@@ -333,6 +355,7 @@ describe('normalising a saved setup', () => {
       },
       order: [],
     });
+
     expect(Object.keys(library.entries)).toEqual(['first']);
   });
 
@@ -350,6 +373,7 @@ describe('normalising a saved setup', () => {
       },
       order: ['a', 'b', 'c'],
     });
+
     expect(orderedSavedTournaments(library).map((entry) => entry.name)).toEqual(['Newest', 'Middle', 'Older']);
   });
 });
@@ -360,23 +384,26 @@ describe('normalising a saved setup', () => {
 
 describe('the shelf and the wizard agree', () => {
   it('shelves exactly what the wizard holds and gives it back unchanged', () => {
-    const draft = normaliseDraft({
-      ...createDraft(),
-      name: 'City Open 2026',
-      format: 'radball',
-      fieldNames: ['Hall', 'Side'],
-      radballBulk: ['RV Nord I,Anna Weber,Ben Otto', '', 'RV Süd I,Cara Mert,Dana Wolf'],
-      ageCategory: 'U15',
-      reducedTime: true,
-      minRestInput: '20',
-      radballSetupMode: 'advanced',
-      groupCount: 2,
-      doubleLeg: true,
-      rbFinalMode: 'ranking-matches',
-      durationInput: '07:30',
-      incrementsInput: '1,2',
-      savedAt: 1,
-    });
+    const draft = normaliseDraft(
+      rawJson({
+        ...createDraft(),
+        name: 'City Open 2026',
+        format: 'radball',
+        fieldNames: ['Hall', 'Side'],
+        radballBulk: ['RV Nord I,Anna Weber,Ben Otto', '', 'RV Süd I,Cara Mert,Dana Wolf'],
+        ageCategory: 'U15',
+        reducedTime: true,
+        minRestInput: '20',
+        radballSetupMode: 'advanced',
+        groupCount: 2,
+        doubleLeg: true,
+        rbFinalMode: 'ranking-matches',
+        durationInput: '07:30',
+        incrementsInput: '1,2',
+        savedAt: 1,
+      }),
+    );
+
     expect(draft).not.toBeNull();
     const setup = draftToSetup(draft!);
     expect(setup.durationSec).toBe(450);
@@ -395,14 +422,14 @@ describe('the shelf and the wizard agree', () => {
   });
 
   it('shelves an unreadable duration and increments box as the default, not as a failure', () => {
-    const draft = normaliseDraft({ ...createDraft(), durationInput: 'later', incrementsInput: '', savedAt: 1 })!;
+    const draft = normaliseDraft(rawJson({ ...createDraft(), durationInput: 'later', incrementsInput: '', savedAt: 1 }))!;
     const setup = draftToSetup(draft);
     expect(setup.durationSec).toBe(600);
     expect(setup.scoringIncrements).toEqual([1, 2, 3]);
   });
 
   it('keeps the host\'s own field names when a saved setup does not bring its own', () => {
-    const base = normaliseDraft({ ...createDraft(), fieldNames: ['Gym', 'Annex'] })!;
+    const base = normaliseDraft(rawJson({ ...createDraft(), fieldNames: ['Gym', 'Annex'] }))!;
     const setup = sanitiseSavedTournamentSetup({ fieldNames: ['Only'] });
     expect(setupToDraft(setup, base).fieldNames).toEqual(['Only']);
   });
@@ -506,10 +533,12 @@ describe('the built-in Radball 10-team example', () => {
     expect(new Set(teams.map((team) => team.name)).size).toBe(10);
     expect(teams.filter((team) => team.fieldId === '1')).toHaveLength(5);
     expect(teams.filter((team) => team.fieldId === '2')).toHaveLength(5);
+
     for (const team of teams) {
       expect(team.players[0]).toBeTruthy();
       expect(team.players[1]).toBeTruthy();
     }
+
     // No duplicate squad, player or half-filled row, so the roster step is clean.
     expect(rosterIssues(teams, example!.setup.fieldNames)).toEqual([]);
   });
@@ -552,9 +581,11 @@ describe('the built-in Radball 10-team example', () => {
    */
   it('creates a tournament from the example without walking a single step', () => {
     const effective = buildEffectiveSetup(draftFor(example!.setup));
+
     if (!('payload' in effective)) {
       throw new Error(`example would not create: ${effective.error} (step ${effective.step})`);
     }
+
     expect(effective.payload.name).toBe('Radball World Cup \u2014 10 teams');
     expect(effective.payload.format).toBe('radball');
     expect(effective.payload.participants).toHaveLength(10);
@@ -566,6 +597,7 @@ describe('the built-in Radball 10-team example', () => {
       confirmReplace: false,
       expectedTournamentId: null,
     });
+
     expect(verdict.ok, 'the server must accept a loaded setup').toBe(true);
 
     // The split travels as the home fields themselves: Group A is the five
@@ -582,10 +614,11 @@ describe('the built-in Radball 10-team example', () => {
       radballBulk: ['Team A,Anna,Ben'],
       setupMode: 'ten-team',
     });
+
     const effective = buildEffectiveSetup(draftFor(broken));
     expect('payload' in effective).toBe(false);
+
     if ('payload' in effective) return;
-    expect(typeof effective.error).toBe('string');
     expect(effective.error.length).toBeGreaterThan(0);
     // The host lands on a real step they can act on.
     expect(effective.step).toBeGreaterThanOrEqual(0);
@@ -600,6 +633,7 @@ describe('the built-in Radball 10-team example', () => {
 describe('the shelf survives a restart', () => {
   it('comes back from disk, and travels with a backup and a restore', async () => {
     const { store, dispose } = await createTestStore('saved-setup');
+
     try {
       store.apply((s, c, m) => {
         saveTournamentSetup(s, { name: 'City Open', setup: validSetup() }, c, m);
@@ -607,6 +641,7 @@ describe('the shelf survives a restart', () => {
       await store.flush();
 
       const reopened = await TournamentStore.open(store.dataDir);
+
       try {
         expect(orderedSavedTournaments(reopened.state.savedTournaments).map((e) => e.name)).toEqual(['City Open']);
       } finally {
@@ -624,6 +659,7 @@ describe('the shelf survives a restart', () => {
 
   it('broadcasts the shelf so every screen agrees without a reload', async () => {
     const { store, dispose } = await createTestStore('saved-delta');
+
     try {
       const seen: boolean[] = [];
       const off = store.subscribe((delta) => seen.push(delta.savedTournaments !== undefined));
@@ -635,5 +671,208 @@ describe('the shelf survives a restart', () => {
     } finally {
       await dispose();
     }
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Importing a shelf file (setup.import)                              */
+/* ------------------------------------------------------------------ */
+
+describe('importing saved setups from a file', () => {
+  it('files the entries of an exported shelf with ids and dates intact', () => {
+    const s = state();
+    const mut = createMutation();
+
+    const result = importTournamentSetups(
+      s,
+      [{ id: 'from-file-1', name: 'City Open 2026', setup: validSetup(), createdAt: 500, updatedAt: 600 }],
+      ctx(700),
+      mut,
+    );
+
+    expect(result).toEqual({ added: 1, skipped: 0 });
+    const [entry] = orderedSavedTournaments(s.savedTournaments);
+    expect(entry.id).toBe('from-file-1');
+    expect(entry.name).toBe('City Open 2026');
+    expect(entry.createdAt).toBe(500);
+    expect(entry.updatedAt).toBe(600);
+    expect(entry.setup.fieldBulk).toEqual(['Anna,Bulls\nBen,Bulls', 'Cara,Cobras\nDan,Cobras']);
+    expect(mut.savedTournaments).toBe(true);
+    expect(mut.urgency).toBe('immediate');
+    expect(mut.events.map((event) => event.type)).toEqual(['SETUPS_IMPORTED']);
+  });
+
+  it('round-trips through the export document onto an empty shelf', () => {
+    const source = state();
+    saveTournamentSetup(source, { name: 'City Open', setup: validSetup() }, ctx(1000), createMutation());
+    saveTournamentSetup(
+      source,
+      { name: 'Country Cup', setup: validSetup({ name: 'Country Cup' }) },
+      ctx(1100),
+      createMutation(),
+    );
+
+    // SAFETY: the document is written by the server's own shelf export, which emits the documented setup-file shape
+    const doc = JSON.parse(savedTournamentsJson(orderedSavedTournaments(source.savedTournaments))) as {
+        kind: string;
+        entries: ImportSetupEntry[];
+      };
+
+    expect(doc.kind).toBe('saved-tournaments');
+
+    const target = state();
+    const result = importTournamentSetups(target, doc.entries, ctx(2000), createMutation());
+    expect(result).toEqual({ added: 2, skipped: 0 });
+    // The shelf lists newest first, so the names are compared as a set here.
+    expect(orderedSavedTournaments(target.savedTournaments).map((entry) => entry.name).sort()).toEqual([
+      'City Open',
+      'Country Cup',
+    ].sort());
+    // Ids travel with the file, so the same document stays a no-op when it
+    // comes back to the host it was exported from.
+    const targetIds = orderedSavedTournaments(target.savedTournaments).map((entry) => entry.id).sort();
+    const sourceIds = orderedSavedTournaments(source.savedTournaments).map((entry) => entry.id).sort();
+    expect(targetIds).toEqual(sourceIds);
+  });
+
+  it('re-importing the same file onto the same shelf adds nothing', () => {
+    const s = state();
+    saveTournamentSetup(s, { name: 'City Open', setup: validSetup() }, ctx(), createMutation());
+
+    // SAFETY: the document is written by the server's own shelf export, which emits the documented setup-file shape
+    const doc = JSON.parse(savedTournamentsJson(orderedSavedTournaments(s.savedTournaments))) as {
+        entries: ImportSetupEntry[];
+      };
+
+    const result = importTournamentSetups(s, doc.entries, ctx(), createMutation());
+    expect(result).toEqual({ added: 0, skipped: 1 });
+    expect(orderedSavedTournaments(s.savedTournaments)).toHaveLength(1);
+  });
+
+  it('a known id with different content files as a new entry instead of overwriting', () => {
+    const s = state();
+    const original = saveTournamentSetup(s, { name: 'City Open', setup: validSetup() }, ctx(), createMutation());
+
+    const result = importTournamentSetups(
+      s,
+      [{ id: original.id, name: 'City Open', setup: validSetup({ name: 'City Open Indoor' }) }],
+      ctx(),
+      createMutation(),
+    );
+
+    expect(result).toEqual({ added: 1, skipped: 0 });
+    const shelf = orderedSavedTournaments(s.savedTournaments);
+    expect(shelf).toHaveLength(2);
+    const kept = shelf.find((entry) => entry.id === original.id);
+    const filed = shelf.find((entry) => entry.id !== original.id);
+    expect(kept).toMatchObject({ name: 'City Open', setup: { name: 'City Open 2026' } });
+    expect(filed).toBeTruthy();
+    // The label is what the host tells apart, so the newcomer gets its own.
+    expect(filed?.name).toBe('City Open (2)');
+    expect(filed?.setup.name).toBe('City Open Indoor');
+  });
+
+  it('skips entries that could never create a tournament', () => {
+    const s = state();
+    const mut = createMutation();
+
+    const result = importTournamentSetups(
+      s,
+      [
+        { name: 'City Open', setup: validSetup() },
+        { name: 'Broken', setup: { format: 'mystery' } },
+        { name: 'Also broken', setup: 'not even an object' },
+      ],
+      ctx(),
+      mut,
+    );
+
+    expect(result).toEqual({ added: 1, skipped: 2 });
+    expect(orderedSavedTournaments(s.savedTournaments).map((entry) => entry.name)).toEqual(['City Open']);
+  });
+
+  it('pushes no event when nothing landed', () => {
+    const s = state();
+    const mut = createMutation();
+    const result = importTournamentSetups(s, [{ name: 'Broken', setup: 'nope' }], ctx(), mut);
+    expect(result).toEqual({ added: 0, skipped: 1 });
+    expect(orderedSavedTournaments(s.savedTournaments)).toHaveLength(0);
+    expect(mut.events).toEqual([]);
+  });
+
+  it('stops at the shelf cap and skips the rest', () => {
+    const s = state();
+
+    for (let index = 0; index < MAX_SAVED_TOURNAMENTS; index += 1) {
+      saveTournamentSetup(
+        s,
+        { name: `Event ${index + 1}`, setup: validSetup({ name: `Event ${index + 1}` }) },
+        ctx(),
+        createMutation(),
+      );
+    }
+
+    const result = importTournamentSetups(
+      s,
+      [{ name: 'One too many', setup: validSetup({ name: 'One too many' }) }],
+      ctx(),
+      createMutation(),
+    );
+
+    expect(result).toEqual({ added: 0, skipped: 1 });
+    expect(orderedSavedTournaments(s.savedTournaments)).toHaveLength(MAX_SAVED_TOURNAMENTS);
+  });
+
+  it('the setup.import command takes shelf entries and refuses malformed ones', () => {
+    const spec = COMMANDS['setup.import'];
+    expect(spec.permission).toBe('admin');
+    expect(spec.fieldScoped).toBe(false);
+
+    const ok = spec.validate({
+      entries: [{ id: 'from-file', name: 'City Open', setup: validSetup(), createdAt: 1, updatedAt: 2 }],
+    });
+
+    expect(ok.ok, 'the server must accept an exported shelf document').toBe(true);
+
+    if (ok.ok) expect(ok.value.entries).toHaveLength(1);
+    expect(spec.validate({}).ok).toBe(false);
+    expect(spec.validate({ entries: [] }).ok).toBe(false);
+    expect(spec.validate({ entries: 'nope' }).ok).toBe(false);
+    expect(spec.validate({ entries: [{ name: 'No setup' }] }).ok).toBe(false);
+    expect(spec.validate({ entries: [{ name: 'Fine', setup: validSetup() }, 'nope'] }).ok).toBe(false);
+    expect(
+      spec.validate({ entries: [{ name: 'x'.repeat(81), setup: validSetup() }] }).ok,
+    ).toBe(false);
+  });
+});
+
+describe('naming a single-setup export file', () => {
+  const at = new Date('2026-11-01T12:00:00Z');
+
+  const entryNamed = (name: string): SavedTournamentEntry => ({
+    id: 's_test',
+    name,
+    setup: validSetup({ name }),
+    createdAt: 1,
+    updatedAt: 1,
+  });
+
+  it('uses the shelf label as a slug plus the date', () => {
+    expect(savedSetupFilename(entryNamed('City Open 2026'), at)).toBe(
+      'saved-tournament-city-open-2026-2026-11-01.json',
+    );
+  });
+
+  it('transliterates umlauts instead of dropping them', () => {
+    expect(savedSetupFilename(entryNamed('Müllergasse Cup'), at)).toBe(
+      'saved-tournament-muellergasse-cup-2026-11-01.json',
+    );
+    expect(savedSetupFilename(entryNamed('Fußballstraße Open'), at)).toBe(
+      'saved-tournament-fussballstrasse-open-2026-11-01.json',
+    );
+  });
+
+  it('falls back to a plain name when the label holds nothing file-safe', () => {
+    expect(savedSetupFilename(entryNamed('///'), at)).toBe('saved-tournament-setup-2026-11-01.json');
   });
 });

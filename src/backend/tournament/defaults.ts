@@ -63,6 +63,7 @@ export function createEmptyState(settings?: Partial<Settings>): TournamentState 
     const id = String(index + 1);
     fields[id] = createField(id, name);
   });
+
   return {
     tournament: null,
     participants: {},
@@ -81,4 +82,5 @@ export function createEmptyState(settings?: Partial<Settings>): TournamentState 
 }
 
 export const MAX_EVENTS = 2000;
+
 export const MAX_MATCH_HISTORY = 300;

@@ -17,22 +17,29 @@ import {
   type TournamentState,
 } from '../../shared/types';
 import { EngineError } from '../util/errors';
+import { isRecordKeySafe } from '../../shared/protocol';
+import { isNumber, isRecord, isString } from '../../shared/types';
+import type { JsonValue } from '../../shared/types';
 import type { Ctx, Mutation } from './state';
 import { pushEvent } from './state';
 
 /** A club can enter a handful of squads; a season never needs more than this. */
 export const MAX_LIBRARY_TEAMS = 512;
+
 const MAX_NAME = 60;
 
 /** A bare file name in the host's logos folder, or null for the default crest. */
 function normaliseLogo(value: string | null | undefined): string | null {
-  if (typeof value !== 'string') return null;
+  if (!isString(value)) return null;
   const trimmed = value.trim();
+
   // Defence in depth: the wire validator already refuses paths and odd
   // extensions, but this value is also read from disk on restore, so a
   // hand-edited backup cannot put a traversal in front of the logo route.
   if (!trimmed || /[\\/]/.test(trimmed) || trimmed === '.' || trimmed === '..') return null;
+
   if (!/\.(png|jpe?g|webp|gif|svg|avif)$/i.test(trimmed)) return null;
+
   return trimmed.slice(0, 120);
 }
 
@@ -60,26 +67,35 @@ function normaliseName(value: string): string {
  */
 function assertUsable(input: LibraryTeamInput, library: TeamLibrary, ignoreId?: string): void {
   const name = normaliseName(input.name);
+
   if (!name) throw new EngineError('BAD_REQUEST', 'Enter a team name.');
+
   if (name.length > MAX_NAME) {
     throw new EngineError('BAD_REQUEST', `Team name must be ${MAX_NAME} characters or fewer.`);
   }
+
   if (input.club !== null && input.club.length > MAX_NAME) {
     throw new EngineError('BAD_REQUEST', `The club must be ${MAX_NAME} characters or fewer.`);
   }
+
   const [first, second] = input.players;
+
   if (first && second && first.toLowerCase() === second.toLowerCase()) {
     throw new EngineError('BAD_REQUEST', 'Player 1 and player 2 must be different people.');
   }
+
   if (first.length > MAX_NAME || second.length > MAX_NAME) {
     throw new EngineError('BAD_REQUEST', `Player names must be ${MAX_NAME} characters or fewer.`);
   }
+
   if (!isRadballAgeCategory(input.ageCategory)) {
     throw new EngineError('BAD_REQUEST', 'Choose a Radball age group for this team.');
   }
+
   const clash = Object.values(library.teams).find(
     (entry) => entry.id !== ignoreId && entry.name.toLowerCase() === name.toLowerCase(),
   );
+
   if (clash) {
     throw new EngineError('CONFLICT', `The team library already holds "${clash.name}".`);
   }
@@ -107,24 +123,29 @@ function insertTeam(
     ageCategory: input.ageCategory,
     logo: normaliseLogo(input.logo),
   };
+
   try {
     assertUsable(normalised, library);
   } catch {
     return null;
   }
+
   if (library.order.length >= MAX_LIBRARY_TEAMS) return null;
+
   const entry: TeamLibraryEntry = {
     id: makeId('t'),
     name: normalised.name,
     club: normalised.club,
-    players: normalised.players as [string, string],
+    players: normalised.players,
     ageCategory: normalised.ageCategory,
     logo: normalised.logo ?? null,
     createdAt: now,
     updatedAt: now,
   };
+
   library.teams[entry.id] = entry;
   library.order.push(entry.id);
+
   return entry;
 }
 
@@ -137,16 +158,31 @@ export function addLibraryTeam(
   const library = state.teamLibrary;
   // Validate up front so the host gets the precise reason, then file the squad.
   assertUsable(input, library);
+
   if (library.order.length >= MAX_LIBRARY_TEAMS) {
     throw new EngineError('BAD_REQUEST', `The team library holds at most ${MAX_LIBRARY_TEAMS} teams.`);
   }
+
   const entry = insertTeam(library, input, ctx.now, ctx.newId);
+
   if (!entry) throw new EngineError('INTERNAL', 'That team could not be filed in the library.');
   markLibraryDirty(mut);
   pushEvent(mut, 'TEAM_ADDED', { key: 'event.teamAdded', params: { name: entry.name } }, {
     data: { teamId: entry.id, ageCategory: entry.ageCategory },
   });
+
   return entry;
+}
+
+/**
+ * Same belt as the shelf's `ownEntry`: a team id from a hand-edited file must
+ * not resolve through the prototype chain, or an existence check passes and
+ * the following writes land on `Object.prototype` itself.
+ */
+function ownTeam(library: TeamLibrary, id: string): TeamLibraryEntry | undefined {
+  if (!Object.prototype.hasOwnProperty.call(library.teams, id)) return undefined;
+
+  return library.teams[id];
 }
 
 export function updateLibraryTeam(
@@ -157,7 +193,8 @@ export function updateLibraryTeam(
   mut: Mutation,
 ): TeamLibraryEntry {
   const library = state.teamLibrary;
-  const entry = library.teams[id];
+  const entry = ownTeam(library, id);
+
   if (!entry) throw new EngineError('NOT_FOUND', 'That team is no longer in the library.');
 
   const next: LibraryTeamInput = {
@@ -167,6 +204,7 @@ export function updateLibraryTeam(
     ageCategory: patch.ageCategory !== undefined ? patch.ageCategory : entry.ageCategory,
     logo: patch.logo !== undefined ? normaliseLogo(patch.logo) : entry.logo,
   };
+
   assertUsable(next, library, id);
 
   entry.name = next.name;
@@ -179,12 +217,14 @@ export function updateLibraryTeam(
   pushEvent(mut, 'TEAM_UPDATED', { key: 'event.teamUpdated', params: { name: entry.name } }, {
     data: { teamId: entry.id, ageCategory: entry.ageCategory },
   });
+
   return entry;
 }
 
 export function removeLibraryTeam(state: TournamentState, id: string, mut: Mutation): TeamLibraryEntry {
   const library = state.teamLibrary;
-  const entry = library.teams[id];
+  const entry = ownTeam(library, id);
+
   if (!entry) throw new EngineError('NOT_FOUND', 'That team is no longer in the library.');
   delete library.teams[id];
   library.order = library.order.filter((teamId) => teamId !== id);
@@ -192,19 +232,26 @@ export function removeLibraryTeam(state: TournamentState, id: string, mut: Mutat
   pushEvent(mut, 'TEAM_REMOVED', { key: 'event.teamRemoved', params: { name: entry.name } }, {
     data: { teamId: id },
   });
+
   return entry;
 }
 
 /** Reorder within the whole library; ids the host did not send keep their place. */
 export function reorderLibraryTeams(state: TournamentState, ids: string[], mut: Mutation): void {
   const library = state.teamLibrary;
-  const known = ids.filter((id) => Boolean(library.teams[id]));
+  const known = ids.filter((id) => Boolean(ownTeam(library, id)));
   const seen = new Set(known);
   const missing = library.order.filter((id) => !seen.has(id));
   library.order = [...known, ...missing];
   markLibraryDirty(mut);
   pushEvent(mut, 'TEAM_UPDATED', { key: 'event.teamOrder' });
 }
+
+/** How a bulk import went: squads filed and the rows refused, with reasons. */
+export type ImportTeamsOutcome = {
+  added: number;
+  skipped: string[];
+};
 
 /**
  * Bulk entry. `append` keeps what is on file and adds the new squads,
@@ -218,25 +265,31 @@ export function importLibraryTeams(
   mode: 'append' | 'replace',
   ctx: Ctx,
   mut: Mutation,
-): { added: number; skipped: string[] } {
+): ImportTeamsOutcome {
   const library = state.teamLibrary;
+
   if (mode === 'replace') {
     library.teams = {};
     library.order = [];
   }
+
   const skipped: string[] = [];
   let added = 0;
+
   for (const raw of inputs) {
     if (library.order.length >= MAX_LIBRARY_TEAMS) {
       skipped.push(`stopped at ${MAX_LIBRARY_TEAMS} teams`);
       break;
     }
+
     const name = normaliseName(raw.name);
     const entry = insertTeam(library, raw, ctx.now, ctx.newId);
+
     if (entry) {
       added += 1;
       continue;
     }
+
     // Report the same reason the single-entry path would have given.
     try {
       assertUsable(raw, library);
@@ -247,6 +300,7 @@ export function importLibraryTeams(
       );
     }
   }
+
   markLibraryDirty(mut);
   // Four shapes, because "1 team" and "3 teams" read differently in both
   // languages and a count substitution cannot fix that from a template.
@@ -256,6 +310,7 @@ export function importLibraryTeams(
     key: skipped.length > 0 ? importedSkipped : imported,
     params: { n: added, skipped: skipped.length },
   });
+
   return { added, skipped };
 }
 
@@ -264,61 +319,73 @@ export function importLibraryTeams(
  * anything malformed rather than refusing to start, so a hand-edited file can
  * never take the whole scoreboard down with it.
  */
-export function sanitiseTeamLibrary(input: unknown): TeamLibrary {
-  if (!input || typeof input !== 'object' || Array.isArray(input)) return emptyTeamLibrary();
-  const raw = input as Partial<TeamLibrary>;
-  const source = raw.teams && typeof raw.teams === 'object' ? raw.teams : {};
+export function sanitiseTeamLibrary(input: JsonValue | TeamLibrary | undefined): TeamLibrary {
+  if (!isRecord(input)) return emptyTeamLibrary();
+  const source = isRecord(input.teams) ? input.teams : {};
   const teams: Record<string, TeamLibraryEntry> = {};
+
   for (const [id, value] of Object.entries(source)) {
-    if (!value || typeof value !== 'object' || Array.isArray(value)) continue;
-    const entry = value as Partial<TeamLibraryEntry>;
-    const name = typeof entry.name === 'string' ? entry.name.trim() : '';
+    if (!isRecordKeySafe(id)) continue;
+
+    if (!isRecord(value)) continue;
+    const name = isString(value.name) ? value.name.trim() : '';
+
     if (!name) continue;
-    const players = Array.isArray(entry.players) ? entry.players : [];
+    const players = Array.isArray(value.players) ? value.players : [];
     // The pair is optional on the wire, so it is optional on disk: a squad
     // filed before its duo was known must survive the restart with its empty
     // (or half-known) names intact, not be silently deleted here.
-    const first = typeof players[0] === 'string' ? players[0].trim() : '';
-    const second = typeof players[1] === 'string' ? players[1].trim() : '';
-    const createdAt = typeof entry.createdAt === 'number' ? entry.createdAt : Date.now();
+    const first = isString(players[0]) ? players[0].trim() : '';
+    const second = isString(players[1]) ? players[1].trim() : '';
+    const createdAt = isNumber(value.createdAt) ? value.createdAt : Date.now();
     teams[id] = {
       id,
       name,
-      club: typeof entry.club === 'string' && entry.club.trim() ? entry.club : null,
+      club: isString(value.club) && value.club.trim() ? value.club : null,
       players: [first, second],
-      ageCategory: isRadballAgeCategory(entry.ageCategory) ? entry.ageCategory : 'ELITE',
+      ageCategory: isRadballAgeCategory(value.ageCategory) ? value.ageCategory : 'ELITE',
       // A library written before logos existed has no key here, and it has to
       // come back as an explicit null rather than undefined.
-      logo: normaliseLogo(typeof entry.logo === 'string' ? entry.logo : null),
+      logo: normaliseLogo(isString(value.logo) ? value.logo : null),
       createdAt,
-      updatedAt: typeof entry.updatedAt === 'number' ? entry.updatedAt : createdAt,
+      updatedAt: isNumber(value.updatedAt) ? value.updatedAt : createdAt,
     };
   }
+
   // The first name to claim a spelling keeps it, so a duplicated row cannot
   // leave the host with two identical squads in one library.
   const claimed = new Set<string>();
+
   for (const id of Object.keys(teams)) {
     const team = teams[id];
+
     if (!team) continue;
     const key = team.name.toLowerCase();
+
     if (claimed.has(key)) {
       delete teams[id];
       continue;
     }
+
     claimed.add(key);
   }
-  const order = Array.isArray(raw.order)
-    ? raw.order.filter((id): id is string => typeof id === 'string' && Boolean(teams[id]))
+
+  const order = Array.isArray(input.order)
+    ? input.order.filter((id): id is string => isString(id) && Boolean(teams[id]))
     : [];
+
   const seen = new Set(order);
+
   for (const id of Object.keys(teams)) {
     if (!seen.has(id)) order.push(id);
   }
+
   return { teams, order };
 }
 
 /** Age groups that currently hold at least one team, in ruleset order. */
 export function populatedAgeCategories(library: TeamLibrary): RadballAgeCategory[] {
   const used = new Set(Object.values(library.teams).map((entry) => entry.ageCategory));
+
   return RADBALL_AGE_CATEGORIES.filter((age) => used.has(age));
 }

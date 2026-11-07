@@ -16,6 +16,7 @@ function ids(count: number): string[] {
 
 function single(n: number, thirdPlace = true) {
   const size = nextPowerOfTwo(n);
+
   return generateBracket({
     tournamentId: 't',
     slots: seedSlots(ids(n), size),
@@ -26,6 +27,7 @@ function single(n: number, thirdPlace = true) {
 
 function double(n: number) {
   const size = nextPowerOfTwo(n);
+
   return generateBracket({
     tournamentId: 't',
     slots: seedSlots(ids(n), size),
@@ -37,6 +39,7 @@ function double(n: number) {
 /** How many slots are filled from each match (i.e. incoming references). */
 function feederCounts(matches: GeneratedMatch[]): Map<string, number> {
   const counts = new Map<string, number>();
+
   for (const match of matches) {
     for (const slot of [match.slotA, match.slotB]) {
       if (slot.kind === 'winner-of' || slot.kind === 'loser-of') {
@@ -44,17 +47,20 @@ function feederCounts(matches: GeneratedMatch[]): Map<string, number> {
       }
     }
   }
+
   return counts;
 }
 
 /** Slots that are entered directly by a participant (or a bye). */
 function directSlotCount(matches: GeneratedMatch[]): number {
   let count = 0;
+
   for (const match of matches) {
     for (const slot of [match.slotA, match.slotB]) {
       if (slot.kind === 'participant' || slot.kind === 'bye') count += 1;
     }
   }
+
   return count;
 }
 
@@ -94,18 +100,21 @@ describe('bracket maths', () => {
       // their slot index. Seeds i and i+1 must first meet as late as possible.
       const slotOf = new Map<number, number>();
       order.forEach((seed, slot) => slotOf.set(seed, slot));
+
       for (let seed = 1; seed < size; seed += 1) {
-        const a = slotOf.get(seed) as number;
-        const b = (slotOf.get(seed + 1) ?? 0) as number;
+        const a = slotOf.get(seed)!;
+        const b = slotOf.get(seed + 1) ?? 0;
         let differing = 0;
+
         for (let bit = 1; bit < size; bit *= 2) if ((a & bit) !== (b & bit)) differing += 1;
         // Consecutive seeds must be separated by at least log2(size) - 1 levels,
         // which for size 8 means they can only meet in the final or semifinal.
         expect(differing).toBeGreaterThan(0);
       }
+
       // Seeds 1 and 2 can only meet in the final: opposite halves.
       const half = size / 2;
-      expect((slotOf.get(1) as number) < half).toBe((slotOf.get(2) as number) >= half);
+      expect(slotOf.get(1)! < half).toBe(slotOf.get(2)! >= half);
     }
   });
 
@@ -145,6 +154,7 @@ describe('single elimination bracket', () => {
     expect(sinks[0].id).toBe(roots[0].id);
     // Every feeder reference points at a match that exists.
     const idset = new Set(matches.map((m) => m.id));
+
     for (const referenced of feeders.keys()) expect(idset.has(referenced)).toBe(true);
   });
 
@@ -153,10 +163,12 @@ describe('single elimination bracket', () => {
       const size = nextPowerOfTwo(n);
       const bracket = single(n, false);
       const round0 = bracket.matches.filter((m) => m.round === 0);
+
       const occupied = round0.flatMap((m) => [
         m.slotA.kind === 'participant' ? m.slotA.participantId : null,
         m.slotB.kind === 'participant' ? m.slotB.participantId : null,
       ]);
+
       expect(occupied.filter(Boolean)).toHaveLength(n);
       expect(round0).toHaveLength(size / 2);
     }
@@ -172,6 +184,7 @@ describe('single elimination bracket', () => {
     const names = single(16, false)
       .matches.filter((m) => m.bracket === 'winners')
       .map((m) => m.roundName);
+
     expect(names).toContain('Quarterfinals');
     expect(names).toContain('Semifinals');
     expect(names).toContain('Final');
@@ -217,6 +230,7 @@ describe('double elimination bracket', () => {
 
     // Round sizes alternate: minor rounds halve, major rounds stay level.
     const byRound = new Map<number, number>();
+
     for (const match of losers) byRound.set(match.round, (byRound.get(match.round) ?? 0) + 1);
     const sizes = [...byRound.entries()].sort((a, b) => a[0] - b[0]).map(([, count]) => count);
     expect(sizes[sizes.length - 1]).toBe(1);
@@ -225,12 +239,15 @@ describe('double elimination bracket', () => {
   it('drops every losers-bracket entrant exactly once', () => {
     const bracket = double(8);
     const drops = bracket.matches.filter((m) => m.bracket === 'losers');
+
     const fromWinners = drops.flatMap((m) =>
       [m.slotA, m.slotB].filter((slot) => slot.kind === 'loser-of'),
     );
+
     // Seven winners-bracket matches produce seven drops (the final produces the
     // grand-final drop, which is counted as well).
     expect(fromWinners.length).toBeGreaterThanOrEqual(7);
+
     for (const slot of fromWinners) {
       expect(slot.kind).toBe('loser-of');
     }
@@ -241,13 +258,16 @@ describe('field-aware seeding', () => {
   const pairs = (slots: (string | null)[]) =>
     slots.reduce<[string | null, string | null][]>((out, _value, index) => {
       if (index % 2 === 0) out.push([slots[index], slots[index + 1]]);
+
       return out;
     }, []);
 
   it('keeps each field’s players inside their own half of the bracket', () => {
     const slots = seedSlotsByField([{ participantIds: ['a1', 'a2', 'a3', 'a4'] }, { participantIds: ['b1', 'b2', 'b3', 'b4'] }], 8);
     const home = new Map<string, string>();
+
     for (const id of ['a1', 'a2', 'a3', 'a4']) home.set(id, 'a');
+
     for (const id of ['b1', 'b2', 'b3', 'b4']) home.set(id, 'b');
     const opening = pairs(slots).map(([x, y]) => [x ? home.get(x) : null, y ? home.get(y) : null]);
     // Two opening matches per field, and the first two belong to the first one.
@@ -275,6 +295,7 @@ describe('field-aware seeding', () => {
       // More fields than opening pairs: every group still gets its player in.
       [ids(1), ['b1'], ['c1'], ['d1'], ['e1'], ['f1'], ['g1'], ['h1']],
     ];
+
     for (const split of splits) {
       const groups = split.map((participantIds) => ({ participantIds }));
       const total = split.reduce((sum, group) => sum + group.length, 0);

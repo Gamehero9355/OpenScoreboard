@@ -26,17 +26,22 @@ afterEach(async () => {
 async function makeStore(label: string): Promise<TestStore> {
   const store = await createTestStore(label);
   openStores.push(store);
+
   return store;
 }
 
 function radballTeams(count: number): ParticipantInput[] {
-  return Array.from({ length: count }, (_, index) => ({
-    name: `Team ${index + 1}`,
-    team: `RV ${index + 1}`,
-    seed: null,
-    checkedIn: true,
-    players: [`Player A${index + 1}`, `Player B${index + 1}`] as [string, string],
-  }));
+  return Array.from({ length: count }, (_, index) => {
+    const players: [string, string] = [`Player A${index + 1}`, `Player B${index + 1}`];
+
+    return {
+      name: `Team ${index + 1}`,
+      team: `RV ${index + 1}`,
+      seed: null,
+      checkedIn: true,
+      players,
+    };
+  });
 }
 
 async function createEliteRadball(store: TestStore): Promise<void> {
@@ -62,7 +67,9 @@ async function createEliteRadball(store: TestStore): Promise<void> {
 
 function firstGroupMatchId(store: TestStore): string {
   const match = Object.values(store.store.state.matches).find((m) => m.radball?.kind === 'group');
+
   if (!match) throw new Error('No group fixture');
+
   return match.id;
 }
 
@@ -102,7 +109,9 @@ describe('radball match lengths', () => {
     let decisionId = '';
     run(store.store, ctx, (state, c, mut) => {
       const competition = state.radball;
+
       if (!competition) throw new Error('No competition');
+
       const match = createDecisionMatch(
         state,
         {
@@ -115,6 +124,7 @@ describe('radball match lengths', () => {
         c,
         mut,
       );
+
       decisionId = match.id;
     });
     expect(store.store.state.matches[decisionId].timer.durationSec).toBe(420);

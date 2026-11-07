@@ -30,6 +30,7 @@ function scaffoldProject(): string {
   mkdirSync(join(root, 'src', 'frontend'), { recursive: true });
   mkdirSync(join(root, 'src', 'backend'), { recursive: true });
   writeFileSync(join(root, 'src', 'app.ts'), 'export {};\n');
+
   return root;
 }
 
@@ -49,12 +50,13 @@ function markServerBuilt(root: string, when: Date): void {
   utimesSync(stamp, when, when);
 }
 
-function runCheck(root: string, side?: string): { status: number | null; stdout: string } {
+function runCheck(root: string, side?: string) {
   const result = spawnSync(
     process.execPath,
     side ? [join(root, 'scripts', 'needs-build.mjs'), side] : [join(root, 'scripts', 'needs-build.mjs')],
     { encoding: 'utf8' },
   );
+
   return { status: result.status, stdout: result.stdout };
 }
 

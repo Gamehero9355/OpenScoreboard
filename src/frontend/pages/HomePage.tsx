@@ -6,9 +6,9 @@
  * copyable, and it has a QR code next to it so a phone can join in one scan
  * without anyone typing an IP address.
  */
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { JoinLink } from '../../shared/types';
-import { fieldIds, isRealMatch, nameOf } from '../../shared/matchUtils';
+import { fieldIds, fieldName, isRealMatch, nameOf } from '../../shared/matchUtils';
 import { computeResults } from '../../shared/stats';
 import { live } from '../lib/live';
 import { useLive, useNow } from '../lib/hooks';
@@ -37,6 +37,7 @@ export function HomePage() {
     setBusy(true);
     const result = await live.command('system.demo');
     setBusy(false);
+
     if (result.ok) {
       live.pushToast('success', t('home.demoCreated'));
       navigate('/host');
@@ -45,7 +46,9 @@ export function HomePage() {
     }
   };
 
-  const results = state ? computeResults(state) : null;
+  // Every sibling page memoises this; the home screen re-renders on each delta.
+  const results = useMemo(() => (state ? computeResults(state) : null), [state]);
+
   // Read the fields rather than the matches: a finished match keeps the field
   // it was played on for the history, so only the field knows what is live now.
   const liveMatches = state
@@ -54,6 +57,7 @@ export function HomePage() {
         .map((matchId) => (matchId ? state.matches[matchId] : null))
         .filter((match): match is NonNullable<typeof match> => Boolean(match))
     : [];
+
   const playedMatches = state ? Object.values(state.matches).filter((match) => isRealMatch(match)).length : 0;
 
   return (
@@ -151,7 +155,7 @@ export function HomePage() {
                           {nameOf(state!, match.participantBId)}
                         </span>
                         <span className="tiny faint">
-                          {match.fieldId ? state!.fields[match.fieldId].name : t('home.queued')}
+                          {match.fieldId ? fieldName(state!, match.fieldId) : t('home.queued')}
                         </span>
                         <span className="tnum">
                           <strong>{match.scoreA}</strong> : <strong>{match.scoreB}</strong>
@@ -279,15 +283,20 @@ function Stat({ label, value }: { label: string; value: string }) {
  * then the screens. Each field's operator code lives only on its own dashboard
  * field tab, so it is excluded here to avoid duplicates.
  */
-function orderedSidebarLinks(links: { purpose: string }[]): JoinLink[] {
+function orderedSidebarLinks(links: JoinLink[]): JoinLink[] {
   const rank = (purpose: string): number => {
     if (purpose === 'host') return 50;
+
     if (purpose === 'display') return 60;
+
     if (purpose === 'bracket') return 70;
+
     if (purpose === 'results') return 80;
+
     return 99;
   };
-  return [...(links as JoinLink[])]
+
+  return [...links]
     .filter((link) => link.purpose !== 'general' && !link.purpose.startsWith('display-') && !link.purpose.startsWith('field-'))
     .sort((a, b) => rank(a.purpose) - rank(b.purpose));
 }
@@ -296,7 +305,10 @@ function formatUptime(seconds: number): string {
   const total = Math.max(0, Math.floor(seconds));
   const hours = Math.floor(total / 3600);
   const minutes = Math.floor((total % 3600) / 60);
+
   if (hours > 0) return `${hours}h ${minutes}m`;
+
   if (minutes > 0) return `${minutes}m ${total % 60}s`;
+
   return `${total}s`;
 }

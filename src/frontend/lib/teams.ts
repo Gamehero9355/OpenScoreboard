@@ -39,6 +39,7 @@ export const DEFAULT_AGE_GROUP: RadballAgeCategory = 'ELITE';
 export function ageGroupLabel(age: RadballAgeCategory, t?: Translate): string {
   if (age === 'ELITE') return t ? t('radball.eliteNoLimit') : 'Elite · no age limit';
   const years = Number(age.slice(1));
+
   return t ? t('radball.underAge', { age, years }) : `${age} · under ${years}`;
 }
 
@@ -57,23 +58,39 @@ export function teamsInAgeGroup(
 
 export function teamsForTab(library: TeamLibrary | null | undefined, tab: AgeGroupTab): TeamLibraryEntry[] {
   if (tab === 'all') return libraryTeams(library);
+
   return teamsInAgeGroup(library, tab);
 }
 
 /** How many teams each tab holds, for the count in the tab label. */
 export function ageGroupCounts(library: TeamLibrary | null | undefined): Record<AgeGroupTab, number> {
-  const counts = Object.fromEntries(AGE_GROUP_TABS.map((tab) => [tab, 0])) as Record<AgeGroupTab, number>;
+  // Mirrors AGE_GROUP_TABS; the Record annotation makes a missed tab a compile error.
+  const counts: Record<AgeGroupTab, number> = {
+    all: 0,
+    U11: 0,
+    U13: 0,
+    U15: 0,
+    U17: 0,
+    U19: 0,
+    U23: 0,
+    ELITE: 0,
+  };
+
   for (const entry of libraryTeams(library)) {
     counts[entry.ageCategory] += 1;
     counts.all += 1;
   }
+
   return counts;
 }
 
 export function teamLabel(entry: TeamLibraryEntry): string {
   const [first, second] = entry.players;
+
   if (!first && !second) return entry.name;
+
   if (!first || !second) return first || second;
+
   return `${first} & ${second}`;
 }
 
@@ -96,6 +113,7 @@ export interface LibraryTeamIssue {
 }
 
 const NAME_HEADERS = new Set(['team', 'team name', 'name', 'mannschaft', 'verein']);
+
 const COLUMN_HEADERS = new Set([
   'club',
   'player 1',
@@ -118,14 +136,17 @@ const COLUMN_HEADERS = new Set([
   'elite',
 ]);
 
-/** Split one line on `,` or `;`, honouring double-quoted cells. */
-function splitCsvLine(line: string): string[] {
+/** Split one line on `,` or `;`, honouring double-quoted cells. Shared with the
+ * setup wizard, which parses the same paste formats. */
+export function splitCsvLine(line: string): string[] {
   const separator = line.includes(';') && !line.includes(',') ? ';' : ',';
   const cells: string[] = [];
   let current = '';
   let quoted = false;
+
   for (let index = 0; index < line.length; index += 1) {
     const char = line[index];
+
     if (quoted) {
       if (char === '"') {
         if (line[index + 1] === '"') {
@@ -146,7 +167,9 @@ function splitCsvLine(line: string): string[] {
       current += char;
     }
   }
+
   cells.push(current);
+
   return cells.map((cell) => cell.replace(/^\uFEFF/, '').trim());
 }
 
@@ -166,6 +189,7 @@ export function parseLibraryTeams(raw: string, fallbackAge: RadballAgeCategory =
     // Skip a header row, but only when column 1 names the team *and* another
     // column names a field -- otherwise a squad called "U13" would vanish.
     const lowered = cells.map((cell) => cell.toLowerCase());
+
     if (NAME_HEADERS.has(lowered[0] ?? '') && lowered.slice(1).some((cell) => COLUMN_HEADERS.has(cell))) {
       return;
     }
@@ -175,9 +199,11 @@ export function parseLibraryTeams(raw: string, fallbackAge: RadballAgeCategory =
     const hasClub = body.length >= 4;
     const name = (body[0] ?? '').trim();
     const club = hasClub ? (body[1] ?? '').trim() || null : null;
+
     const players: [string, string] = hasClub
       ? [(body[2] ?? '').trim(), (body[3] ?? '').trim()]
       : [(body[1] ?? '').trim(), (body[2] ?? '').trim()];
+
     out.push({
       name,
       club,
@@ -186,18 +212,23 @@ export function parseLibraryTeams(raw: string, fallbackAge: RadballAgeCategory =
       line: index + 1,
     });
   });
+
   return out;
 }
 
 function parseAgeCell(value: string): RadballAgeCategory | null {
   const normalised = value.trim().toUpperCase().replace(/\s+/g, '');
+
   if (isRadballAgeCategory(normalised)) return normalised;
   // "U13", "U-13" and "13" all mean the same sheet column.
   const numeric = /^U?-?(\d{1,2})$/.exec(normalised);
+
   if (numeric) {
     const candidate = `U${numeric[1]}`;
+
     if (isRadballAgeCategory(candidate)) return candidate;
   }
+
   return null;
 }
 
@@ -212,21 +243,27 @@ export function libraryTeamIssues(teams: ParsedLibraryTeam[], t?: Translate): Li
   const issues: LibraryTeamIssue[] = [];
   const say = (key: MessageKey, params?: MessageParams) => (t ? t(key, params) : tr(key, params));
   const names = new Map<string, number[]>();
+
   for (const team of teams) {
     const add = (message: string) => issues.push({ line: team.line, message });
+
     if (!team.name) add(say('teams.err.nameColumn'));
     else if (team.name.length > 60) add(say('teams.err.nameLong'));
+
     if (team.club && team.club.length > 60) add(say('teams.err.clubLong'));
+
     if (team.players[0] && team.players[1] && team.players[0].toLowerCase() === team.players[1].toLowerCase()) {
       add(say('teams.err.differentPlayers'));
     } else if (team.players.some((player) => player.length > 60)) {
       add(say('teams.err.playerNamesLong'));
     }
+
     if (team.name) {
       const key = team.name.toLowerCase();
       names.set(key, [...(names.get(key) ?? []), team.line]);
     }
   }
+
   for (const [name, lines] of names) {
     if (lines.length < 2) continue;
     issues.push({
@@ -234,6 +271,7 @@ export function libraryTeamIssues(teams: ParsedLibraryTeam[], t?: Translate): Li
       message: say('teams.err.duplicateName', { name, count: lines.length }),
     });
   }
+
   return issues;
 }
 
@@ -247,6 +285,7 @@ export function libraryIssueSummary(issues: LibraryTeamIssue[]): string {
   if (issues.length === 0) return '';
   const first = issues[0];
   const rest = issues.length - 1;
+
   return rest > 0
     ? tr('teams.lineSummaryMore', { line: first.line, message: first.message, n: rest })
     : tr('teams.lineSummary', { line: first.line, message: first.message });
@@ -277,7 +316,9 @@ export function libraryRosterLines(entries: TeamLibraryEntry[]): string[] {
     const cells = entry.club
       ? [entry.name, entry.club, entry.players[0], entry.players[1]]
       : [entry.name, entry.players[0], entry.players[1]];
+
     if (entry.logo) cells.push(entry.logo);
+
     return cells.map(csvCell).join(',');
   });
 }
@@ -299,7 +340,9 @@ export function libraryRosterLines(entries: TeamLibraryEntry[]): string[] {
 export function libraryParticipantLines(entries: TeamLibraryEntry[]): string[] {
   return entries.map((entry) => {
     const cells = [entry.name, entry.club ?? ''];
+
     if (entry.logo) cells.push('', entry.logo);
+
     return cells.map(csvCell).join(',');
   });
 }

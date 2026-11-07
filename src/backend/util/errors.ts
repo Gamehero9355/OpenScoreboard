@@ -3,6 +3,8 @@
  * EngineError is reported as a generic failure so no stack trace ever reaches a
  * browser on the LAN.
  */
+import type { JsonValue } from '../../shared/types';
+
 export type ErrorCode =
   | 'BAD_REQUEST'
   | 'NOT_FOUND'
@@ -28,21 +30,12 @@ export type ErrorCode =
 
 export class EngineError extends Error {
   readonly code: ErrorCode;
-  readonly details: Record<string, unknown> | null;
+  readonly details: Record<string, JsonValue> | null;
 
-  constructor(code: ErrorCode, message: string, details?: Record<string, unknown>) {
+  constructor(code: ErrorCode, message: string, details?: Record<string, JsonValue>) {
     super(message);
     this.name = 'EngineError';
     this.code = code;
     this.details = details ?? null;
   }
-}
-
-export function isEngineError(error: unknown): error is EngineError {
-  return error instanceof EngineError;
-}
-
-export function errorCode(error: unknown): ErrorCode {
-  if (isEngineError(error)) return error.code;
-  return 'INTERNAL';
 }

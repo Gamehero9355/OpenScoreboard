@@ -1,6 +1,7 @@
 /**
- * The "Load" half of the New tournament page: one shelf of setups, and the
- * dialogs that put a new one on it and rename one.
+ * The "Load" half of the New tournament page: one shelf of setups, the
+ * dialogs that put a new one on it and rename one, and the shelf's file
+ * transfer (export the shelf, import a shelf file).
  *
  * The event that ships with the app sits at the top of that shelf instead of in
  * a panel of its own, so there is a single place to look. It keeps its dashed
@@ -14,12 +15,14 @@
  */
 import { useState } from 'react';
 import { EXAMPLE_SETUPS, type ExampleSetup } from '../../shared/examples';
+import { savedTournamentsJson, savedSetupFilename } from '../../shared/exports';
 import type { SavedTournamentEntry, SavedTournamentLibrary } from '../../shared/types';
 import { live } from '../lib/live';
 import { savedSetupFacts, savedSetupLabel, savedSetupSummary, savedSetups } from '../lib/saved';
 import { asTranslate, useI18n } from '../lib/useI18n';
-import { cx } from '../lib/util';
-import { IconEdit, IconSave, IconTrash } from './icons';
+import { cx, downloadBlob } from '../lib/util';
+import { SavedSetupTransfer } from './SavedSetupTransfer';
+import { IconDownload, IconEdit, IconSave, IconTrash } from './icons';
 import { Badge, Button, ConfirmDialog, Modal, Panel, TextField } from './primitives';
 
 const MAX_LABEL = 80;
@@ -53,10 +56,13 @@ export function SavedTournamentsPanel({
     setBusy(true);
     const result = await live.command('setup.rename', { id: renaming.id, name });
     setBusy(false);
+
     if (!result.ok) {
       live.pushToast('error', result.error ?? t('err.generic'));
+
       return;
     }
+
     setRenaming(null);
     live.pushToast('success', t('saved.renamedToast', { name }));
   };
@@ -66,10 +72,13 @@ export function SavedTournamentsPanel({
     setBusy(true);
     const result = await live.command('setup.remove', { id: removing.id });
     setBusy(false);
+
     if (!result.ok) {
       live.pushToast('error', result.error ?? t('err.generic'));
+
       return;
     }
+
     setRemoving(null);
     live.pushToast('info', t('saved.removedToast', { name: removing.name }));
   };
@@ -105,8 +114,13 @@ export function SavedTournamentsPanel({
                   <span className="setup-shelf__meta">
                     <Badge tone="accent">{t('saved.exampleBadge')}</Badge>
                     <span className="small dim">
-                      {savedSetupSummary(example.setup, asTranslate(t)).format} · {savedSetupSummary(example.setup, asTranslate(t)).roster} ·{' '}
-                      {savedSetupSummary(example.setup, asTranslate(t)).rule} · {t('saved.shipsWithApp')}
+                      {(() => {
+                        // One summary per example, not three translations of
+                        // the same sentence per render.
+                        const summary = savedSetupSummary(example.setup, asTranslate(t));
+
+                        return `${summary.format} · ${summary.roster} · ${summary.rule} · ${t('saved.shipsWithApp')}`;
+                      })()}
                     </span>
                   </span>
                 </div>
@@ -132,6 +146,7 @@ export function SavedTournamentsPanel({
               />
             ))}
           </ul>
+          <SavedSetupTransfer bulk={false} />
         </div>
 
         {renaming ? (
@@ -179,6 +194,7 @@ function SavedSetupCard({
   const { t } = useI18n();
   const label = savedSetupLabel(entry);
   const facts = savedSetupFacts(entry, Date.now(), t);
+
   return (
     <li className={cx('setup-shelf__card', active && 'setup-shelf__card--active')}>
       <div className="setup-shelf__main">
@@ -204,6 +220,15 @@ function SavedSetupCard({
         </Button>
         <Button size="sm" tone="ghost" aria-label={`${t('action.rename')}: ${label}`} onClick={onRename}>
           <IconEdit size={14} />
+        </Button>
+        <Button
+          size="sm"
+          tone="ghost"
+          title={t('saved.exportOneTitle')}
+          aria-label={`${t('saved.exportOneTitle')}: ${label}`}
+          onClick={() => downloadBlob(savedTournamentsJson([entry]), savedSetupFilename(entry), 'application/json')}
+        >
+          <IconDownload size={14} />
         </Button>
         <Button size="sm" tone="ghost" aria-label={`${t('action.delete')}: ${label}`} onClick={onRemove}>
           <IconTrash size={14} />
@@ -242,6 +267,7 @@ export function SaveSetupDialog({
   const tooLong = trimmed.length > MAX_LABEL;
   const replaces = clash !== null && trimmed.toLowerCase() === clash.name.toLowerCase();
   const canSave = trimmed.length > 0 && !tooLong;
+
   return (
     <Modal
       title={t('action.save')}
@@ -302,6 +328,7 @@ function RenameSetupDialog({
   const trimmed = name.trim();
   const tooLong = trimmed.length > MAX_LABEL;
   const unchanged = trimmed === entry.name;
+
   return (
     <Modal
       title={t('action.rename')}

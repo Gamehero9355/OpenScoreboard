@@ -50,9 +50,11 @@ export function displayStatusFor(
   if (target !== 'all') {
     return { kind: 'field', fieldId: target, screen: screenOf(target) };
   }
+
   const seen = fields.map((fieldId): FieldScreen => ({ fieldId, screen: screenOf(fieldId) }));
   const first = seen[0];
   const uniform = first !== undefined && seen.every((entry) => entry.screen === first.screen);
+
   return uniform ? { kind: 'all', screen: first.screen } : { kind: 'mixed', fields: seen };
 }
 
@@ -68,12 +70,16 @@ export function displayStatusFor(
  * operator's link may not touch the other field's screen. With a single field
  * on offer there is nothing to choose between, so it is not offered at all.
  */
+/** The field the console edits, and whether "all fields" is on offer for it. */
+export type DisplayFieldChoice = { field: FieldId; allAllowed: boolean };
+
 export function displayFieldChoice(
   scoped: FieldId[],
   activeField: FieldId | undefined,
   isAdmin: boolean,
-): { field: FieldId; allAllowed: boolean } {
+): DisplayFieldChoice {
   const field = activeField && scoped.includes(activeField) ? activeField : (scoped[0] ?? '1');
+
   return { field, allAllowed: isAdmin && scoped.length > 1 };
 }
 

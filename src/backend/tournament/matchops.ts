@@ -3,13 +3,12 @@
  * starting, pausing, finishing, cancelling and the automatic next-match flow.
  */
 import type { FieldId, Match, TournamentState } from '../../shared/types';
-import { compareFieldIds } from '../../shared/types';
-import { homeFieldOf } from '../../shared/matchUtils';
+import { fieldIds, homeFieldOf, isLiveMatchState } from '../../shared/matchUtils';
 import { EngineError } from '../util/errors';
 import { recalculateRadball, schedulableOn, teamLiveMatches } from './radball';
 import { assertFinalPhaseDependency, requiresShootout } from './radball10';
 import { completeMatch, finaliseTournament, releaseField, resolveBracket } from './resolve';
-import { resetScores } from './scoring';
+import { assertNoDownstreamProgress, resetScores } from './scoring';
 import {
   type Ctx,
   type Mutation,
@@ -24,26 +23,25 @@ import {
   touchMatch,
 } from './state';
 
-/** All playing-field ids in canonical numeric order. The tournament can be
- *  configured with 1..MAX_FIELDS fields, so nothing here may assume two. */
-export function fieldIds(state: TournamentState): FieldId[] {
-  return Object.keys(state.fields).sort(compareFieldIds);
-}
-
 /* ------------------------------------------------------------------ */
 /* Selectors                                                          */
 /* ------------------------------------------------------------------ */
 
-function queueRank(state: TournamentState, matchId: string): number {
-  const index = state.matchOrder.indexOf(matchId);
-  return index === -1 ? Number.MAX_SAFE_INTEGER : index;
-}
-
-/** Ready matches that are not on a field yet, in queue order. */
+/** Ready matches that are not on a field yet, in queue order. The rank map
+ *  keeps the sort from running an `indexOf` per comparison over every call --
+ *  this selector runs on each field's "next match" lookup and after every
+ *  finish. */
 function readyMatches(state: TournamentState): Match[] {
+  const rank = new Map(state.matchOrder.map((id, index) => [id, index]));
+
   return Object.values(state.matches)
     .filter((m) => m.state === 'READY' && !m.fieldId)
-    .sort((a, b) => queueRank(state, a.id) - queueRank(state, b.id) || a.round - b.round || a.position - b.position);
+    .sort(
+      (a, b) =>
+        (rank.get(a.id) ?? Number.MAX_SAFE_INTEGER) - (rank.get(b.id) ?? Number.MAX_SAFE_INTEGER) ||
+        a.round - b.round ||
+        a.position - b.position,
+    );
 }
 
 /**
@@ -58,10 +56,14 @@ function readyMatches(state: TournamentState): Match[] {
  */
 export function getNextAvailableMatch(state: TournamentState, fieldId?: FieldId): Match | null {
   const ready = readyMatches(state);
+
   if (ready.length === 0) return null;
+
   if (!fieldId) return ready[0] ?? null;
   const own = ready.find((m) => homeFieldOf(state, m) === fieldId);
+
   if (own) return own;
+
   return ready.find((m) => homeFieldOf(state, m) === null) ?? null;
 }
 
@@ -77,27 +79,35 @@ export function assignMatchToField(
   mut: Mutation,
 ): void {
   const match = state.matches[matchId];
+
   if (!match) throw new EngineError('MATCH_NOT_FOUND', 'That match no longer exists.');
   const field = state.fields[fieldId];
+
   if (!field) throw new EngineError('FIELD_NOT_FOUND', `Field ${fieldId} does not exist.`);
+
   if (match.state === 'FINISHED') throw new EngineError('INVALID_STATE', 'That match is already finished.');
+
   if (match.state === 'CANCELLED') throw new EngineError('INVALID_STATE', 'That match was cancelled.');
   // Checked before the generic "no participants" refusal, because that one would
   // be true and useless: a final waiting on its semifinals has no participants
   // *for a reason*, and the operator needs to be told which reason.
   assertFinalPhaseDependency(state, match);
+
   if (!match.participantAId || !match.participantBId) {
     throw new EngineError('INVALID_STATE', 'Both participants must be known before the match can be played.');
   }
+
   if (match.fieldId === fieldId) return;
 
   // Server-side hard validation (§17): a team may never sit on two fields at
   // once. The UI hint is secondary; this rule is enforced on every command.
   for (const teamId of [match.participantAId, match.participantBId]) {
     if (!teamId) continue;
+
     const clash = teamLiveMatches(state, teamId).find(
       (live) => live.id !== matchId && live.fieldId !== null && live.fieldId !== fieldId,
     );
+
     if (clash && clash.fieldId) {
       throw new EngineError(
         'TEAM_BUSY',
@@ -108,15 +118,18 @@ export function assignMatchToField(
   }
 
   const occupant = field.matchId ? state.matches[field.matchId] : null;
+
   if (occupant && occupant.id !== matchId) {
-    if (occupant.state === 'RUNNING' || occupant.state === 'PAUSED' || occupant.state === 'HALFTIME') {
+    if (isLiveMatchState(occupant.state)) {
       throw new EngineError(
         'FIELD_BUSY',
         `${field.name} is running ${occupant.roundName}. Finish or unassign it first.`,
         { fieldId, matchId: occupant.id },
       );
     }
+
     occupant.fieldId = null;
+
     if (occupant.state === 'ASSIGNED') occupant.state = 'READY';
     touchMatch(mut, occupant.id);
     pushEvent(
@@ -129,6 +142,7 @@ export function assignMatchToField(
 
   if (match.fieldId && match.fieldId !== fieldId) {
     const previousField = state.fields[match.fieldId];
+
     if (previousField) {
       previousField.matchId = null;
       mut.fields.add(previousField.id);
@@ -136,6 +150,7 @@ export function assignMatchToField(
   }
 
   match.fieldId = fieldId;
+
   if (match.state !== 'RUNNING' && match.state !== 'PAUSED' && match.state !== 'HALFTIME') match.state = 'ASSIGNED';
   field.matchId = match.id;
   mut.fields.add(fieldId);
@@ -157,13 +172,17 @@ export function unassignField(
   mut: Mutation,
 ): void {
   const field = state.fields[fieldId];
+
   if (!field) throw new EngineError('FIELD_NOT_FOUND', `Field ${fieldId} does not exist.`);
   const match = field.matchId ? state.matches[field.matchId] : null;
+
   if (match) {
-    if (match.state === 'RUNNING' || match.state === 'PAUSED' || match.state === 'HALFTIME') {
+    if (isLiveMatchState(match.state)) {
       throw new EngineError('FIELD_BUSY', `Stop ${match.roundName} before clearing ${field.name}.`);
     }
+
     match.fieldId = null;
+
     if (match.state === 'ASSIGNED') match.state = 'READY';
     touchMatch(mut, match.id);
     pushEvent(
@@ -173,6 +192,7 @@ export function unassignField(
       { fieldId, matchId: match.id },
     );
   }
+
   field.matchId = null;
   mut.fields.add(fieldId);
   mut.urgency = 'immediate';
@@ -182,25 +202,32 @@ export function unassignField(
 export function swapFields(state: TournamentState, mut: Mutation, fieldA: FieldId = '1', fieldB: FieldId = '2'): void {
   const a = state.fields[fieldA];
   const b = state.fields[fieldB];
+
   if (!a || !b) throw new EngineError('FIELD_NOT_FOUND', 'One of the selected fields does not exist.');
   const aMatch = a.matchId ? state.matches[a.matchId] : null;
   const bMatch = b.matchId ? state.matches[b.matchId] : null;
-  if (aMatch && (aMatch.state === 'RUNNING' || aMatch.state === 'PAUSED' || aMatch.state === 'HALFTIME')) {
+
+  if (aMatch && isLiveMatchState(aMatch.state)) {
     throw new EngineError('FIELD_BUSY', 'Stop the running match before swapping fields.');
   }
-  if (bMatch && (bMatch.state === 'RUNNING' || bMatch.state === 'PAUSED' || bMatch.state === 'HALFTIME')) {
+
+  if (bMatch && isLiveMatchState(bMatch.state)) {
     throw new EngineError('FIELD_BUSY', 'Stop the running match before swapping fields.');
   }
+
   a.matchId = bMatch?.id ?? null;
   b.matchId = aMatch?.id ?? null;
+
   if (aMatch) {
     aMatch.fieldId = fieldB;
     touchMatch(mut, aMatch.id);
   }
+
   if (bMatch) {
     bMatch.fieldId = fieldA;
     touchMatch(mut, bMatch.id);
   }
+
   mut.fields.add(fieldA);
   mut.fields.add(fieldB);
   pushEvent(mut, 'FIELD_UPDATED', {
@@ -212,15 +239,18 @@ export function swapFields(state: TournamentState, mut: Mutation, fieldA: FieldI
 
 export function autoAssign(state: TournamentState, ctx: Ctx, mut: Mutation): FieldId[] {
   const assigned: FieldId[] = [];
+
   for (const fieldId of fieldIds(state)) {
     if (state.fields[fieldId]?.matchId) continue;
     const next = nextSchedulableMatch(state, fieldId, ctx.now);
+
     // Keep going rather than stopping: the first field having nothing of its own
     // left must not keep a later field from picking up a match it does own.
     if (!next) continue;
     assignMatchToField(state, next.id, fieldId, ctx, mut);
     assigned.push(fieldId);
   }
+
   return assigned;
 }
 
@@ -233,14 +263,19 @@ export function autoAssign(state: TournamentState, ctx: Ctx, mut: Mutation): Fie
  */
 export function nextSchedulableMatch(state: TournamentState, fieldId: FieldId, now: number): Match | null {
   const next = getNextAvailableMatch(state, fieldId);
+
   if (!next) return null;
+
   if (state.tournament?.format !== 'radball') return next;
+
   if (schedulableOn(state, next, fieldId, now)) return next;
   const rank = new Map(state.matchOrder.map((id, index) => [id, index]));
+
   const ready = Object.values(state.matches)
     .filter((m) => m.state === 'READY' && !m.fieldId)
     .filter((m) => {
       const home = homeFieldOf(state, m);
+
       return home === fieldId || home === null;
     })
     .sort(
@@ -249,6 +284,7 @@ export function nextSchedulableMatch(state: TournamentState, fieldId: FieldId, n
         a.round - b.round ||
         a.position - b.position,
     );
+
   return ready.find((m) => m.id !== next.id && schedulableOn(state, m, fieldId, now)) ?? null;
 }
 
@@ -264,8 +300,10 @@ export function claimField(
   mut: Mutation,
 ): void {
   const field = state.fields[fieldId];
+
   if (!field) throw new EngineError('FIELD_NOT_FOUND', `Field ${fieldId} does not exist.`);
   const claim = ctx.actor;
+
   if (field.controlledBy && field.controlledBy !== claim && !force) {
     throw new EngineError(
       'FIELD_LOCKED',
@@ -273,6 +311,7 @@ export function claimField(
       { fieldId, controlledBy: field.controlledBy },
     );
   }
+
   if (field.controlledBy === claim) return;
   field.controlledBy = claim;
   field.controlledSince = ctx.now;
@@ -294,10 +333,13 @@ export function releaseFieldClaim(
   mut: Mutation,
 ): void {
   const field = state.fields[fieldId];
+
   if (!field) throw new EngineError('FIELD_NOT_FOUND', `Field ${fieldId} does not exist.`);
+
   if (field.controlledBy && field.controlledBy !== ctx.actor && !force) {
     throw new EngineError('FIELD_LOCKED', `${field.name} is controlled by ${field.controlledBy}.`, { fieldId });
   }
+
   field.controlledBy = null;
   field.controlledSince = null;
   mut.fields.add(fieldId);
@@ -321,23 +363,30 @@ export function startMatch(
   // send the operator looking for a score problem instead of at the match that is
   // still running.
   const target = state.matches[matchId];
+
   if (!target) throw new EngineError('MATCH_NOT_FOUND', 'That match no longer exists.');
   assertFinalPhaseDependency(state, target);
   const match = requirePlayable(state, matchId);
+
   // Idempotent on purpose: a double tap on START during a live event must not
   // produce an error banner.
   if (match.state === 'RUNNING') return;
+
   if (match.state === 'HALFTIME') throw new EngineError('INVALID_STATE', 'Start the second half before continuing.');
+
   if (match.timer.expired) throw new EngineError('INVALID_STATE', 'This match is already out of time. End or reset it.');
+
   if (!match.fieldId) {
     if (!fieldId) {
       throw new EngineError('INVALID_STATE', 'Assign the match to a playing field first.');
     }
+
     // Field placement validates the dependency chain server-side, so a final can
     // never be parked on a field while a semifinal is still running.
     assertFinalPhaseDependency(state, match);
     assignMatchToField(state, matchId, fieldId, ctx, mut);
   }
+
   assertFinalPhaseDependency(state, match);
   match.state = 'RUNNING';
   match.startedAt = match.startedAt ?? ctx.now;
@@ -358,7 +407,9 @@ export function pauseMatch(
   mut: Mutation,
 ): void {
   const match = requirePlayable(state, matchId);
+
   if (match.state === 'PAUSED') return;
+
   if (match.state !== 'RUNNING') throw new EngineError('INVALID_STATE', 'Only a running match can be paused.');
   match.state = 'PAUSED';
   stopTimer(match.timer, ctx.now);
@@ -376,9 +427,13 @@ export function resumeMatch(
   mut: Mutation,
 ): void {
   const match = requirePlayable(state, matchId);
+
   if (match.state === 'RUNNING') return;
+
   if (match.state === 'HALFTIME') throw new EngineError('INVALID_STATE', 'Start the second half from halftime.');
+
   if (match.timer.expired) throw new EngineError('INVALID_STATE', 'This match is already out of time. End or reset it.');
+
   if (match.state !== 'PAUSED') throw new EngineError('INVALID_STATE', 'This match is not paused.');
   match.state = 'RUNNING';
   startTimer(match.timer, ctx.now);
@@ -396,7 +451,9 @@ export function startSecondHalf(
   mut: Mutation,
 ): void {
   const match = requirePlayable(state, matchId);
+
   if (match.state !== 'HALFTIME') throw new EngineError('INVALID_STATE', 'This match is not at halftime.');
+
   if (match.timer.periodCount !== 2) throw new EngineError('INVALID_STATE', 'This match has no second half.');
   match.timer.period = 2;
   match.timer.periodStartElapsedMs = match.timer.elapsedMs;
@@ -468,21 +525,27 @@ export function enterHalftime(
  */
 export function endHalf(state: TournamentState, matchId: string, ctx: Ctx, mut: Mutation): void {
   const match = requirePlayable(state, matchId);
+
   if (match.timer.periodCount !== 2) {
     throw new EngineError('INVALID_STATE', 'This match is played in one half, so there is no break to go to.');
   }
+
   if (match.state === 'HALFTIME') {
     throw new EngineError('INVALID_STATE', 'This match is already at halftime.');
   }
+
   if (match.state === 'FINISHED' || match.state === 'CANCELLED') {
     throw new EngineError('INVALID_STATE', 'This match is already over.');
   }
+
   if (match.timer.period !== 1) {
     throw new EngineError('INVALID_STATE', 'This match is already in the second half.');
   }
+
   if (match.state !== 'RUNNING' && match.state !== 'PAUSED') {
     throw new EngineError('INVALID_STATE', 'Start the match before ending a half.');
   }
+
   enterHalftime(state, match, mut, ctx.now);
 }
 
@@ -493,13 +556,21 @@ export function cancelMatch(
   mut: Mutation,
 ): void {
   const match = state.matches[matchId];
+
   if (!match) throw new EngineError('MATCH_NOT_FOUND', 'That match no longer exists.');
+
   if (match.state === 'CANCELLED') throw new EngineError('INVALID_STATE', 'That match is already cancelled.');
+  // Same guard as reset and correction: a cancelled fixture changes what feeds
+  // the next round (or the Radball group ranking), and a downstream match that
+  // already ran would keep its stale teams while the bracket re-derives around
+  // it -- the "holds both 1st and 4th place" class of silent corruption.
+  assertNoDownstreamProgress(state, match);
   stopTimer(match.timer, ctx.now);
   match.state = 'CANCELLED';
   match.winnerId = null;
   match.loserId = null;
-  if (isOnField(state, match)) releaseField(state, match.fieldId as FieldId, mut);
+
+  if (match.fieldId !== null && isOnField(state, match)) releaseField(state, match.fieldId, mut);
   match.fieldId = null;
   touchMatch(mut, match.id);
   pushEvent(mut, 'MATCH_CANCELLED', { key: 'event.matchCancelled', params: { round: match.roundName } }, {
@@ -512,17 +583,27 @@ export function cancelMatch(
 
 export function resetMatch(state: TournamentState, matchId: string, ctx: Ctx, mut: Mutation): void {
   const match = state.matches[matchId];
+
   if (!match) throw new EngineError('MATCH_NOT_FOUND', 'That match no longer exists.');
+
   if (match.state === 'CANCELLED') {
     match.state = match.fieldId ? 'ASSIGNED' : 'READY';
-    match.locked = false;
     touchMatch(mut, match.id);
     resolveBracket(state, ctx, mut);
+    // Reactivating a cancelled Radball fixture re-opens its group: the
+    // standings marks, qualification and dependent decisions have to follow,
+    // the same rollback a reset result gets below. `locked` is deliberately
+    // left as it was -- the fixtures that carry the flag (Radball groups,
+    // manual fixtures, the grand-final reset) are pinned so resolveBracket
+    // never re-derives their sides.
+    recalculateRadball(state, ctx, mut);
     pushEvent(mut, 'MATCH_RESET', { key: 'event.matchReactivated', params: { round: match.roundName } }, {
       matchId: match.id,
     });
+
     return;
   }
+
   resetScores(state, match, ctx, mut);
   resolveBracket(state, ctx, mut);
   // A reset result (a rollback of a Radball result) must pull back the
@@ -537,10 +618,13 @@ export function setMatchReady(
   mut: Mutation,
 ): void {
   const match = state.matches[matchId];
+
   if (!match) throw new EngineError('MATCH_NOT_FOUND', 'That match no longer exists.');
+
   if (ready && !match.participantAId && !match.participantBId) {
     throw new EngineError('INVALID_STATE', 'This match has no participants yet.');
   }
+
   match.locked = true;
   match.state = ready
     ? match.participantAId && match.participantBId
@@ -573,16 +657,20 @@ export function finishMatch(
   mut: Mutation,
 ): Match {
   const match = state.matches[input.matchId];
+
   if (!match) throw new EngineError('MATCH_NOT_FOUND', 'That match no longer exists.');
+
   if (match.state === 'FINISHED') {
     throw new EngineError(
       'DUPLICATE_RESULT',
       `${match.roundName} was already finished. Use reset or correct score to change the result.`,
     );
   }
+
   if (match.state === 'CANCELLED') {
     throw new EngineError('INVALID_STATE', 'This match was cancelled. Reactivate it before ending it.');
   }
+
   if (!match.participantAId || !match.participantBId) {
     throw new EngineError('INVALID_STATE', 'Both participants must be known before the match can be ended.');
   }
@@ -591,6 +679,7 @@ export function finishMatch(
   const isDecision = meta?.kind === 'decision';
 
   let winnerId: string | null = null;
+
   if (input.winner === 'A') winnerId = match.participantAId;
   else if (input.winner === 'B') winnerId = match.participantBId;
   else if (match.scoreA > match.scoreB) winnerId = match.participantAId;
@@ -607,6 +696,7 @@ export function finishMatch(
         { matchId: match.id },
       );
     }
+
     winnerId = meta.shootout.winnerId;
   } else if (meta) {
     // §6: a level Radball group match is a legal draw worth one point to each
@@ -624,6 +714,7 @@ export function finishMatch(
   const loserId = winnerId === match.participantAId ? match.participantBId : winnerId === match.participantBId ? match.participantAId : null;
   const fieldId = match.fieldId;
   completeMatch(match, winnerId, loserId, ctx, mut);
+
   if (fieldId) {
     releaseField(state, fieldId, mut);
     mut.fields.add(fieldId);
@@ -694,9 +785,12 @@ export function finishMatch(
     // Only the finished field's own matches (or a match either field may host)
     // follow it: the other field's queue stays where it is.
     const next = nextSchedulableMatch(state, fieldId, ctx.now);
+
     if (next) assignMatchToField(state, next.id, fieldId, ctx, mut);
   }
+
   mut.urgency = 'immediate';
+
   return match;
 }
 
@@ -707,13 +801,17 @@ export function setTimer(
   mut: Mutation,
 ): void {
   const match = state.matches[matchId];
+
   if (!match) throw new EngineError('MATCH_NOT_FOUND', 'That match no longer exists.');
   const running = match.timer.running;
+
   if (patch.mode !== undefined) match.timer.mode = patch.mode;
+
   if (patch.durationSec !== undefined) {
     match.timer.durationSec = patch.durationSec;
     match.timer.periodDurationSec = patch.durationSec / match.timer.periodCount;
     match.timer.expired = false;
+
     if (match.state === 'HALFTIME') {
       match.timer.elapsedMs = match.timer.periodDurationSec * 1000;
       match.timer.periodStartElapsedMs = 0;
@@ -723,6 +821,7 @@ export function setTimer(
       match.timer.periodStartElapsedMs = 0;
     }
   }
+
   if (running) match.timer.anchorAt = Date.now();
   touchMatch(mut, match.id);
   pushEvent(mut, 'TIMER_UPDATED', { key: 'event.timerUpdated', params: { round: match.roundName } }, {
@@ -741,14 +840,18 @@ export function reorderQueue(state: TournamentState, matchIds: string[], mut: Mu
 
 function requirePlayable(state: TournamentState, matchId: string): Match {
   const match = state.matches[matchId];
+
   if (!match) throw new EngineError('MATCH_NOT_FOUND', 'That match no longer exists.');
+
   if (!match.participantAId || !match.participantBId) {
     throw new EngineError('INVALID_STATE', 'Both participants must be known before the match can run.');
   }
+
   return match;
 }
 
 function fieldLabel(state: TournamentState, fieldId: FieldId | null): string {
   if (!fieldId) return 'the field';
+
   return state.fields[fieldId]?.name ?? `field ${fieldId}`;
 }

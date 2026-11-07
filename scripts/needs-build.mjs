@@ -37,7 +37,7 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const SIDES = {
   client: {
     output: 'dist/client',
-    inputs: ['src/frontend', 'src/shared', 'public', 'index.html', 'vite.config.mts', 'tsconfig.json', 'package.json'],
+    inputs: ['src/frontend', 'src/shared', 'public', 'src/frontend/index.html', 'vite.config.mts', 'tsconfig.json', 'package.json'],
   },
   server: {
     output: 'dist/server',
@@ -54,26 +54,34 @@ const SRC_OWNER = { frontend: 'client', backend: 'server', shared: 'both' };
 function newestFile(target) {
   if (!existsSync(target)) return null;
   const stats = statSync(target);
+
   if (!stats.isDirectory()) return { path: target, mtimeMs: stats.mtimeMs };
   let newest = null;
+
   for (const entry of readdirSync(target)) {
     const found = newestFile(join(target, entry));
+
     if (found && (!newest || found.mtimeMs > newest.mtimeMs)) newest = found;
   }
+
   return newest;
 }
 
 function newestOutputMs(side) {
   const found = newestFile(join(root, SIDES[side].output));
+
   return found ? found.mtimeMs : null;
 }
 
 function inputsFor(side) {
   const srcDir = join(root, 'src');
+
   const entries = existsSync(srcDir)
     ? readdirSync(srcDir).map((entry) => `src/${entry}`)
     : [];
+
   const other = side === 'client' ? 'server' : 'client';
+
   return [
     ...SIDES[side].inputs,
     // Exclude only the directory the OTHER build owns; everything else --
@@ -85,31 +93,41 @@ function inputsFor(side) {
 
 function checkSide(side) {
   const builtAt = newestOutputMs(side);
+
   if (builtAt === null) return { stale: true, reason: 'no build yet' };
+
   for (const input of inputsFor(side)) {
     const found = newestFile(join(root, input));
+
     if (found && found.mtimeMs > builtAt) {
       return { stale: true, reason: `${relative(root, found.path)} is newer than the build` };
     }
   }
+
   return { stale: false };
 }
 
 function main() {
   const arg = process.argv[2] ?? '';
+
   if (arg === '') {
     let anyStale = false;
+
     for (const side of Object.keys(SIDES)) {
       const result = checkSide(side);
+
       if (result.stale) anyStale = true;
       console.log(`${side}: ${result.stale ? `stale: ${result.reason}` : 'up to date'}`);
     }
+
     process.exit(anyStale ? 1 : 0);
   }
+
   if (arg !== 'client' && arg !== 'server') {
     console.error(`usage: node needs-build.mjs [client|server] (got "${arg}")`);
     process.exit(1);
   }
+
   const result = checkSide(arg);
   console.log(result.stale ? `stale: ${result.reason}` : 'up to date');
   process.exit(result.stale ? 1 : 0);

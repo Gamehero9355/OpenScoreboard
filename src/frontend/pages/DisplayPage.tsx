@@ -26,7 +26,7 @@ export function DisplayPage({ view }: { view: string }) {
   useWakeLock(true);
 
   const available = state ? fieldIds(state) : [];
-  const fields = view === 'both' ? available : available.includes(view) ? [view] : [view];
+  const fields = view === 'both' ? available : [view];
   /**
    * Which screen is up. Each field display (`/display/1`, ...) follows its own
    * per-field value and falls back to the hall-wide one, so Field 1 can show
@@ -60,6 +60,7 @@ export function DisplayPage({ view }: { view: string }) {
     view === 'both' || !state
       ? null
       : (state.fields[view]?.matchId ? (state.matches[state.fields[view].matchId] ?? null) : null);
+
   const shownScreen = view === 'both' ? screen : screenAtBreak(screen, fieldMatch?.state);
   const boardVisible = shownScreen === 'scores';
 
@@ -100,6 +101,7 @@ export function DisplayPage({ view }: { view: string }) {
         {fields.map((fieldId) => {
           const field = state?.fields[fieldId];
           const match = field?.matchId ? state?.matches[field.matchId] ?? null : null;
+
           return (
             <section className="disp-board" key={fieldId} aria-label={fieldDisplayName(field?.name, fieldId, asTranslate(t))}>
               <header className="disp-board__head">

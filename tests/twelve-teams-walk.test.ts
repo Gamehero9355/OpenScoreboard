@@ -18,6 +18,7 @@ import type { ParticipantInput } from '../src/shared/commands';
 import type { TournamentState } from '../src/shared/types';
 
 const openStores: TestStore[] = [];
+
 afterEach(async () => {
   while (openStores.length > 0) await openStores.pop()?.dispose();
 });
@@ -45,6 +46,7 @@ function playGroups(state: TournamentState, store: TestStore, groupSize: number)
 async function twelveTeamStore(label: string): Promise<TestStore> {
   const store = await createTestStore(label);
   openStores.push(store);
+
   // Six squads per field: the field roster is the group, so Group A is Squad 1-6
   // and Group B is Squad 7-12.
   const teams: ParticipantInput[] = Array.from({ length: 12 }, (_, index) => ({
@@ -55,6 +57,7 @@ async function twelveTeamStore(label: string): Promise<TestStore> {
     players: [`P${index + 1}a`, `P${index + 1}b`],
     fieldId: index < 6 ? '1' : '2',
   }));
+
   run(store.store, adminCtx(store.store), (state, ctx, mut) => {
     createTournament(
       state,
@@ -73,6 +76,7 @@ async function twelveTeamStore(label: string): Promise<TestStore> {
       mut,
     );
   });
+
   return store;
 }
 
@@ -112,11 +116,14 @@ describe('a twelve-team World Cup describes itself correctly', () => {
       generateFinalPhase(state, ctx, mut, { confirm: true });
     });
     const structure = radball10FinalStructure(6);
+
     const play = (key: string) => {
       const id = `${store.store.state.tournament?.id}:rf10:${key.toLowerCase()}`;
       const match = store.store.state.matches[id];
+
       if (match) playMatch(store, match.id, 4, 2, '1');
     };
+
     structure
       .filter((entry) => entry.places && entry.key !== 'THIRD_PLACE' && entry.key !== 'FINAL')
       .forEach((entry) => play(entry.key));
@@ -131,10 +138,12 @@ describe('a twelve-team World Cup describes itself correctly', () => {
     expect(rows.map((row) => row.ordinal)).toEqual([
       '1st', '2nd', '3rd', '4th', '5th', '6th', '7th', '8th', '9th', '10th', '11th', '12th',
     ]);
+
     // Every place came from a match that was actually played.
     for (const row of rows) {
       expect(row.source).not.toBe('not decided');
     }
+
     expect(store.store.state.radball?.ten?.issues).toEqual([]);
     expect(store.store.state.tournament?.status).toBe('COMPLETED');
     expect(finalPhaseMatches(store.store.state)).toHaveLength(8);

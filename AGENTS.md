@@ -21,7 +21,9 @@ npm run check            # typecheck + lint + tests — exactly what CI runs; ru
 npm test -- tests/bracket.test.ts   # single test file (same as npx vitest run <file>)
 npm run typecheck        # tsc over tsconfig.json AND tsconfig.server.json
 npm run lint             # oxlint (read-only); npm run lint:fix to autofix
-npm run dev              # tsx watch backend on :3000 + Vite on :5273 (proxies /api, /logos, /ws to the backend)
+npm run dev              # tsx watch backend + Vite on :5273 (proxies /api, /logos, /ws to the backend).
+                         # The backend binds settings.port (persisted); set PORT=<n> to override the
+                         # dev session — vite.config.mts proxies to the same value.
 npm run build            # vite build -> dist/client, then tsc -p tsconfig.server.json -> dist/server
 npm start                # node dist/server/backend/index.js (built code, not src)
 node dist/server/backend/index.js --demo --open      # seeded 8-team tournament
@@ -81,7 +83,7 @@ Non-obvious wiring:
 - **State only changes through `store.apply((state, ctx, mut) => {...}, store.createContext(...))`.**
   Never assign to `store.state` directly; the store needs the `Mutation` to build deltas, and the
   rollback path depends on that copy.
-- **Wire protocol** (root `seed.mjs` speaks an obsolete shape — ignore it): client sends
+- **Wire protocol**: client sends
   `{ t: 'cmd', requestId, action, payload }`; server replies `{ t: 'ack', requestId, ok, code? }`
   plus broadcast `{ t: 'delta' }`, and `hello` / `state` / `notify` / `pong` / `timer`.
   `requestId` makes double taps idempotent.
@@ -126,6 +128,6 @@ watches branches only. `v1.0.0-rc.1`-style suffixes are published as pre-release
 
 There is no `AGENTS.md`, `CLAUDE.md`, `.cursorrules` or repo-local `opencode.json` in this tree;
 `.opencode/`, `.impeccable/`, `.freebuff/`, `.review-data/` are vendored tooling and gitignored.
-Root `seed.mjs` and `shot.cjs` are stale throwaway harnesses — for a protocol-level check use
-`node scripts/smoke-radball10.mjs <ws-url> <admin-token>` or `node scripts/queue-check.mjs <http-url>`
-against a running server.
+For a protocol-level check use `node scripts/smoke-radball10.mjs <ws-url> <admin-token>`,
+`node scripts/queue-check.mjs <http-url>` or `node scripts/queue-trace.mjs` (the full
+lifecycle trace) against a running server.

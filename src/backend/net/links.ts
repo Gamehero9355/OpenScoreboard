@@ -34,6 +34,7 @@ export function publicLinks(ctx: LinkContext): JoinLink[] {
   const root = trimmed(base(ctx.network));
   const fields = fieldEntries(ctx.settings);
   const combined = fields.length > 1 ? `${fields.length} playing fields` : 'the playing field';
+
   return [
     {
       purpose: 'general',
@@ -43,9 +44,9 @@ export function publicLinks(ctx: LinkContext): JoinLink[] {
       requiresPin: false,
       adminOnly: false,
     },
-    ...fields.map(({ id, name }) => {
+    ...fields.map(({ id, name }): JoinLink => {
       return {
-        purpose: `display-${id}` as JoinLink['purpose'],
+        purpose: `display-${id}`,
         label: `${name} display`,
         description: `Fullscreen board for a TV or projector showing ${name}.`,
         url: `${root}/display/${id}`,
@@ -88,6 +89,7 @@ export function adminLinks(ctx: LinkContext): JoinLink[] {
   const root = trimmed(base(ctx.network));
   // Tokens must exist before a link is rendered (fresh installs, more fields).
   ctx.access.ensureTokens(fieldEntries(ctx.settings).map((field) => field.id));
+
   const links: JoinLink[] = [
     {
       purpose: 'host',
@@ -98,9 +100,9 @@ export function adminLinks(ctx: LinkContext): JoinLink[] {
       requiresPin: false,
       adminOnly: true,
     },
-    ...fieldEntries(ctx.settings).map(({ id, name }) => {
+    ...fieldEntries(ctx.settings).map(({ id, name }): JoinLink => {
       return {
-        purpose: `field-${id}` as JoinLink['purpose'],
+        purpose: `field-${id}`,
         label: `${name} control`,
         description: `Scanner becomes the operator for ${name} (${name.toLowerCase().replace(/\s+/g, '-')} link).`,
         url: `${root}/field/${id}#t=${ctx.access.operatorToken(id)}`,
@@ -110,6 +112,7 @@ export function adminLinks(ctx: LinkContext): JoinLink[] {
       };
     }),
   ];
+
   return links;
 }
 

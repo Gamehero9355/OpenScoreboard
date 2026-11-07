@@ -45,32 +45,50 @@ import { tr } from './i18n';
 
 /** League match card. Fixed width, so every wire endpoint is exact. */
 export const LEAGUE_CARD_W = 196;
+
 export const LEAGUE_CARD_H = 68;
+
 /** A lane's title strip. Exported so the stylesheet cannot drift from it. */
 export const LEAGUE_LANE_HEAD_H = 34;
 
 /** Gap between two fixtures of one round. */
 const CARD_GAP_X = 10;
+
 /** Gap between two round rows of a lane. */
 const ROW_GAP_Y = 14;
+
 /** Left gutter of a lane, where the round ticks live. */
 const TICK_W = 46;
+
 /** Gap between a round tick and the fixtures it labels. */
 const TICK_GAP_X = 6;
+
 const LANE_HEAD_H = LEAGUE_LANE_HEAD_H;
+
 const LANE_PAD_X = 12;
+
 const LANE_PAD_Y = 12;
+
 const LANE_GAP_Y = 20;
+
 /** A qualification chip: the leaf a wire leaves from. */
 const OUT_H = 30;
+
 const OUT_GAP_Y = 6;
+
 /** Phase band header, and the gap the qualification wires need to breathe. */
 const BAND_HEAD_H = 34;
+
 const STAGE_GAP = 112;
+
 const PAD = 20;
+
 const GHOST_W = 330;
+
 const GHOST_H = 104;
+
 const CROWN_W = 250;
+
 const CROWN_H = 96;
 
 /* ------------------------------------------------------------------ */
@@ -227,6 +245,7 @@ function leftPort(box: Box): Port {
  */
 function wire(from: Port, to: Port): string {
   const reach = Math.max(18, Math.abs(to.x - from.x) / 2);
+
   return `M ${from.x} ${from.y} C ${from.x + reach} ${from.y}, ${to.x - reach} ${to.y}, ${to.x} ${to.y}`;
 }
 
@@ -249,8 +268,11 @@ function awardedPoints(state: TournamentState, match: Match, side: 'A' | 'B'): n
   const draw = config?.drawPoints ?? 1;
   const mine = side === 'A' ? match.scoreA : match.scoreB;
   const theirs = side === 'A' ? match.scoreB : match.scoreA;
+
   if (mine > theirs) return win;
+
   if (mine < theirs) return 0;
+
   return draw;
 }
 
@@ -297,9 +319,11 @@ function roundRows(matches: Match[], groupName: string | null): LaneDraft['rows'
     string,
     { key: string; title: string; fullTitle: string; matches: Match[] }
   >();
+
   for (const match of matches) {
     const key = `${match.round}::${match.roundName}`;
     let row = rows.get(key);
+
     if (!row) {
       row = {
         key,
@@ -309,15 +333,19 @@ function roundRows(matches: Match[], groupName: string | null): LaneDraft['rows'
       };
       rows.set(key, row);
     }
+
     row.matches.push(match);
   }
+
   for (const row of rows.values()) row.matches.sort((a, b) => a.position - b.position);
+
   return [...rows.values()];
 }
 
 /** Fixtures in the order a hall plays them: round first, then the host's order. */
 function sortFixtures(matches: Match[], state: TournamentState): Match[] {
   const created = new Map(state.matchOrder.map((id, index) => [id, index]));
+
   return [...matches].sort(
     (a, b) =>
       a.round - b.round ||
@@ -341,12 +369,14 @@ function playedOf(matches: Match[]): number {
 function shortRoundTitle(roundName: string, groupName: string | null): string {
   if (!groupName || !roundName.startsWith(groupName)) return roundName;
   const rest = roundName.slice(groupName.length).replace(/^[\s·—–-]+/, '');
+
   return rest || roundName;
 }
 
 /** Played of total, the one progress figure every masthead shares. */
 function stageMeta(matches: Match[]): string {
   const total = matches.filter((match) => match.state !== 'CANCELLED').length;
+
   return tr(total === 1 ? 'tree.stageMetaOne' : 'tree.stageMetaMany', {
     total,
     played: playedOf(matches),
@@ -358,7 +388,9 @@ function groupMeta(group: RadballGroup, matches: Match[]): string {
     group.qualifies > 0
       ? tr('tree.topAdvance', { n: group.qualifies })
       : tr('tree.decidesTitle');
+
   const legs = tr(group.doubleRoundRobin ? 'tree.doubleRoundRobin' : 'tree.singleRoundRobin');
+
   return tr('tree.groupMeta', {
     teams: group.teamIds.length,
     legs,
@@ -382,13 +414,18 @@ function groupMeta(group: RadballGroup, matches: Match[]): string {
  */
 function orphanLaneTitle(matches: Match[], phase: RadballPhase, t?: Translate): string {
   const kinds = new Set(matches.map((match) => match.radball?.kind));
+
   if (kinds.size === 1) {
     const only = [...kinds][0];
     const say = t ?? tr;
+
     if (only === 'final') return say('round.final');
+
     if (only === 'decision') return say('tree.playoffs');
+
     if (only === 'placement') return say('tree.placementMatches');
   }
+
   return phase.name;
 }
 
@@ -400,7 +437,9 @@ function orphanLaneTitle(matches: Match[], phase: RadballPhase, t?: Translate): 
  */
 function orphanLaneKind(matches: Match[]): string | null {
   const kinds = new Set(matches.map((match) => match.radball?.kind));
+
   if (kinds.size !== 1) return null;
+
   return [...kinds][0] ?? null;
 }
 
@@ -420,8 +459,11 @@ function tickRepeatsTitle(
 ): boolean {
   if (rows.length !== 1) return false;
   const round = rows[0]?.title;
+
   if (!round) return false;
+
   if (round.toLowerCase() === title.toLowerCase()) return true;
+
   return kind === 'final';
 }
 
@@ -439,6 +481,7 @@ function tickRepeatsTitle(
 function collectStages(state: TournamentState, t?: Translate): StageDraft[] {
   const competition = state.radball;
   const all = sortFixtures(Object.values(state.matches), state);
+
   // A tournament with no matches has no tree. Without this the fallback below
   // would answer an empty state with an empty "Fixtures" band, so the two
   // builders would disagree about when there is nothing to draw.
@@ -446,6 +489,7 @@ function collectStages(state: TournamentState, t?: Translate): StageDraft[] {
 
   if (!competition) {
     const rows = roundRows(all, null);
+
     return [
       {
         key: 'fixtures',
@@ -473,8 +517,10 @@ function collectStages(state: TournamentState, t?: Translate): StageDraft[] {
 
     for (const groupId of phase.groupIds) {
       const group = competition.groups[groupId];
+
       if (!group) continue;
       const matches = stageMatches.filter((match) => match.radball?.groupId === group.id);
+
       if (matches.length === 0) continue;
       const rows = roundRows(matches, group.name);
       lanes.push({
@@ -489,6 +535,7 @@ function collectStages(state: TournamentState, t?: Translate): StageDraft[] {
     }
 
     const orphans = stageMatches.filter((match) => !match.radball?.groupId);
+
     if (orphans.length > 0) {
       const title = orphanLaneTitle(orphans, phase, t);
       const rows = roundRows(orphans, null);
@@ -530,6 +577,7 @@ function laneWidth(lane: LaneDraft): number {
       Math.max(max, row.matches.length * LEAGUE_CARD_W + (row.matches.length - 1) * CARD_GAP_X),
     LEAGUE_CARD_W,
   );
+
   // Only a lane that draws a tick pays for the gutter. A lane whose header
   // already says what its round says draws none, and reserving the space
   // anyway left an empty margin beside its fixtures.
@@ -553,12 +601,15 @@ function rowsHeight(lane: LaneDraft): number {
  */
 function outputCount(lane: LaneDraft): number {
   if (lane.standings.length === 0 && lane.qualifies > 0) return 1;
+
   if (lane.qualifies > 0) return Math.min(lane.qualifies, lane.standings.length);
+
   return lane.standings.length > 0 ? 1 : 0;
 }
 
 function outputsHeight(lane: LaneDraft): number {
   const count = outputCount(lane);
+
   return count > 0 ? OUT_GAP_Y + count * OUT_H + (count - 1) * OUT_GAP_Y : 0;
 }
 
@@ -579,6 +630,7 @@ function stageWidth(stage: StageDraft): number {
   // The pending final round has no lanes, so its band would measure zero and
   // collapse to nothing. It is sized by the plate it holds instead.
   if (stage.lanes.length === 0) return GHOST_W;
+
   return stage.lanes.reduce((max, lane) => Math.max(max, laneWidth(lane)), 0);
 }
 
@@ -606,6 +658,7 @@ export function progressionTree(
   // one band short of the end, the last band is the plate the qualified teams
   // are heading for: the shape of the competition is legible before it is played.
   const hasFinal = collected.some((stage) => stage.final);
+
   const pendingFinal: StageDraft[] =
     competition?.pendingFinal && !hasFinal && collected.length > 0
       ? [
@@ -620,6 +673,7 @@ export function progressionTree(
           },
         ]
       : [];
+
   const stages = [...collected, ...pendingFinal];
 
   const bodyTop = PAD + BAND_HEAD_H;
@@ -634,6 +688,7 @@ export function progressionTree(
   const origins = new Map<string, { port: Port; stage: number }>();
 
   let cursorX = PAD;
+
   for (let stageIndex = 0; stageIndex < stages.length; stageIndex += 1) {
     const stage = stages[stageIndex];
     const width = stageWidth(stage);
@@ -667,6 +722,7 @@ export function progressionTree(
     // A single-lane final round therefore sits in the middle of the group stage
     // that feeds it, which is what a tree does and what a table never could.
     let cursorY = bodyTop + Math.max(0, (bodyHeight - stageHeight(stage)) / 2);
+
     for (const lane of stage.lanes) {
       const w = laneWidth(lane);
       const h = laneHeight(lane);
@@ -687,9 +743,11 @@ export function progressionTree(
       // left of it beside the gutter, so the card sits in the middle of its box.
       const gutter = hasTick ? TICK_W : 0;
       let rowY = cursorY + LANE_HEAD_H + LANE_PAD_Y;
+
       for (const row of lane.rows) {
         const rowW = row.matches.length * LEAGUE_CARD_W + (row.matches.length - 1) * CARD_GAP_X;
         let cardX = contentX + gutter + (contentW - gutter - rowW) / 2;
+
         if (hasTick) {
           ticks.push({
             key: `tick:${lane.key}:${row.key}`,
@@ -702,6 +760,7 @@ export function progressionTree(
             fullTitle: row.fullTitle,
           });
         }
+
         for (const match of row.matches) {
           cards.push({
             key: match.id,
@@ -714,6 +773,7 @@ export function progressionTree(
           cardKeys.push(match.id);
           cardX += LEAGUE_CARD_W + CARD_GAP_X;
         }
+
         rowY += LEAGUE_CARD_H + ROW_GAP_Y;
       }
 
@@ -723,6 +783,7 @@ export function progressionTree(
       // say the group reached further than it did.
       const outY = cursorY + LANE_HEAD_H + LANE_PAD_Y + rowsHeight(lane) + OUT_GAP_Y;
       const outputs = buildOutputs(state, lane, contentX + gutter, outY, contentW - gutter, t);
+
       for (const output of outputs) {
         if (!output.teamId) continue;
         origins.set(output.teamId, { port: rightPort(output), stage: stageIndex });
@@ -750,6 +811,7 @@ export function progressionTree(
   /* -- qualification wires ------------------------------------------- */
 
   const stageOfCard = new Map<string, number>();
+
   for (let stageIndex = 0; stageIndex < stages.length; stageIndex += 1) {
     for (const lane of stages[stageIndex].lanes) {
       for (const row of lane.rows) {
@@ -760,10 +822,13 @@ export function progressionTree(
 
   for (const card of cards) {
     const targetStage = stageOfCard.get(card.key) ?? 0;
+
     for (const side of ['A', 'B'] as const) {
       const teamId = side === 'A' ? card.match.participantAId : card.match.participantBId;
+
       if (!teamId) continue;
       const origin = origins.get(teamId);
+
       // A wire only ever runs forward. Inside one stage a team can appear in a
       // group lane and in the final lane, and drawing that as a wire would
       // promise a match that does not exist.
@@ -797,6 +862,7 @@ export function progressionTree(
 
   const championId = competition?.championId ?? null;
   let crown: PosterCrown | null = null;
+
   if (championId && state.participants[championId]) {
     // `cursorX` already carries the gap after the last band.
     crown = {
@@ -812,10 +878,12 @@ export function progressionTree(
     // was played, otherwise the table that put the champion on top. Guessing
     // here would be the one wire in the poster that could be wrong.
     const created = new Map(state.matchOrder.map((id, index) => [id, index]));
+
     const finalMatch = Object.values(state.matches)
       .filter((match) => match.radball?.kind === 'final' && match.state === 'FINISHED')
       .sort((a, b) => (created.get(a.id) ?? 0) - (created.get(b.id) ?? 0))
       .find((match) => match.winnerId === championId);
+
     const finalCard = finalMatch ? cards.find((card) => card.key === finalMatch.id) : undefined;
 
     if (finalCard) {
@@ -836,6 +904,7 @@ export function progressionTree(
       });
     } else {
       const origin = origins.get(championId);
+
       if (origin) {
         wires.push({
           key: 'crown:table',
@@ -917,6 +986,7 @@ function buildOutputs(
 
   if (lane.standings.length > 0) {
     const row = lane.standings[0];
+
     return [
       {
         key: `out:${lane.key}:lead`,

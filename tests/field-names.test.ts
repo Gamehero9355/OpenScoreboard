@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { fieldDisplayName, type Translate } from '../src/shared/matchUtils';
 
 const german: Translate = (key, params) => (key === 'field.label' ? `Feld ${params?.n}` : key);
+
 const english: Translate = (key, params) => (key === 'field.label' ? `Field ${params?.n}` : key);
 
 describe('fieldDisplayName', () => {

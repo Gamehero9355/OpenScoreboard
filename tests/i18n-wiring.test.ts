@@ -13,11 +13,16 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import WebSocket from 'ws';
 import { startServer, type RunningServer } from '../src/backend/index';
+import type { ClientHelloMessage, ClientMessage } from '../src/shared/types';
+import { readFrame, readJson } from './helpers';
 
 interface Greeted {
   role: string;
   language: string | undefined;
 }
+
+/** The ack the server answers a command with. */
+type Ack = { ok: boolean; code?: string };
 
 /** Connect, greet, and hand back the live client plus a way to watch it. */
 async function connect(port: number, token?: string): Promise<{
@@ -25,7 +30,7 @@ async function connect(port: number, token?: string): Promise<{
   role: string;
   initial: Greeted;
   nextState: () => Promise<Greeted>;
-  send: (payload: unknown) => void;
+  send: (payload: ClientMessage) => void;
   close: () => Promise<void>;
 }> {
   const socket = new WebSocket(`ws://127.0.0.1:${port}/ws`);
@@ -37,39 +42,44 @@ async function connect(port: number, token?: string): Promise<{
   const publish = (value: Greeted) => {
     role = value.role || role;
     const waiter = waiters.shift();
+
     if (waiter) waiter(value);
     else queue.push(value);
   };
+
   await new Promise<void>((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error('no greeting')), 5000);
     socket.on('error', reject);
     socket.on('open', () => {
-      socket.send(JSON.stringify({ t: 'hello', protocol: 1, ...(token ? { token } : {}) }));
+      const hello: ClientHelloMessage = { t: 'hello', protocol: 1 };
+
+      if (token) hello.token = token;
+      socket.send(JSON.stringify(hello));
     });
     socket.on('message', (raw: WebSocket.RawData) => {
-      const message = JSON.parse(String(raw)) as {
-        t: string;
-        state?: { role: string; state: { settings: { language?: string } } };
-        // A language change arrives as a `delta` carrying only the settings
-        // slice, not as a fresh `state` -- which is the whole point of the delta
-        // protocol and the reason a screen following the host needs no polling.
-        delta?: { settings?: { language?: string } };
-      };
-      if (message.t === 'state' && message.state) {
+      const message = readFrame(raw);
+
+      // A language change arrives as a `delta` carrying only the settings
+      // slice, not as a fresh `state` -- which is the whole point of the delta
+      // protocol and the reason a screen following the host needs no polling.
+      if (message.t === 'state') {
         publish({
           role: message.state.role,
           language: message.state.state.settings.language,
         });
         clearTimeout(timer);
         resolve();
+
         return;
       }
-      if (message.t === 'delta' && message.delta?.settings) {
+
+      if (message.t === 'delta' && message.delta.settings) {
         publish({ role, language: message.delta.settings.language });
       }
     });
   });
-  const initial = queue.shift() as Greeted;
+  const initial = queue.shift()!;
+
   return {
     socket,
     role,
@@ -78,6 +88,7 @@ async function connect(port: number, token?: string): Promise<{
     nextState: () =>
       new Promise<Greeted>((resolve) => {
         const value = queue.shift();
+
         if (value) resolve(value);
         else waiters.push(resolve);
       }),
@@ -94,6 +105,7 @@ async function connect(port: number, token?: string): Promise<{
 async function withServer(run: (server: RunningServer) => Promise<void>): Promise<void> {
   const dataDir = mkdtempSync(join(tmpdir(), 'tsb-lang-'));
   const server = await startServer({ dataDir, port: 0, quiet: true, demo: true, autoPort: false });
+
   try {
     await run(server);
   } finally {
@@ -129,14 +141,20 @@ describe('switching the language on the host', () => {
   it('acknowledges the command, so the button can show a failure', async () => {
     await withServer(async (server) => {
       const host = await connect(server.port);
-      const ack = new Promise<{ ok: boolean; code?: string }>((resolve) => {
+
+      const ack = new Promise<Ack>((resolve) => {
         host.socket.on('message', (raw: WebSocket.RawData) => {
-          const message = JSON.parse(String(raw)) as { t: string; requestId?: string; ok?: boolean; code?: string };
+          const message = readFrame(raw);
+
           if (message.t === 'ack' && message.requestId === 'de') {
-            resolve({ ok: Boolean(message.ok), ...(message.code ? { code: message.code } : {}) });
+            const result: Ack = { ok: Boolean(message.ok) };
+
+            if (message.code) result.code = message.code;
+            resolve(result);
           }
         });
       });
+
       host.send({ t: 'cmd', requestId: 'de', action: 'settings.update', payload: { patch: { language: 'de' } } });
       expect(await ack).toEqual({ ok: true });
       await host.close();
@@ -146,12 +164,15 @@ describe('switching the language on the host', () => {
   it('is refused for a language the app does not have', async () => {
     await withServer(async (server) => {
       const host = await connect(server.port);
+
       const reject = new Promise<{ ok: boolean }>((resolve) => {
         host.socket.on('message', (raw: WebSocket.RawData) => {
-          const message = JSON.parse(String(raw)) as { t: string; requestId?: string; ok?: boolean };
-          if (message.t === 'ack' && message.requestId === 'fr') resolve({ ok: Boolean(message.ok) });
+          const message = readFrame(raw);
+
+          if (message.t === 'ack' && message.requestId === 'fr') resolve({ ok: message.ok });
         });
       });
+
       host.send({ t: 'cmd', requestId: 'fr', action: 'settings.update', payload: { patch: { language: 'fr' } } });
       expect(await reject).toEqual({ ok: false });
       await host.close();
@@ -178,7 +199,7 @@ describe('switching the language on the host', () => {
       host.send({ t: 'cmd', requestId: 'de', action: 'settings.update', payload: { patch: { language: 'de' } } });
       await new Promise((r) => setTimeout(r, 300));
       const response = await fetch(`http://127.0.0.1:${server.port}/api/state`);
-      const body = (await response.json()) as { state: { settings: { language?: string } } };
+      const body = await readJson<{ state: { settings: { language?: string } } }>(response);
       expect(body.state.settings.language).toBe('de');
       await host.close();
     });

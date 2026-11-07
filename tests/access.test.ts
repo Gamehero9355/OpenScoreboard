@@ -11,14 +11,26 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
-import { PROTOCOL_VERSION, type ServerMessage } from '../src/shared/types';
+import {
+  PROTOCOL_VERSION,
+  type ClientHelloMessage,
+  type JoinLink,
+  type PublicState,
+  type ServerMessage,
+} from '../src/shared/types';
+import type { CommandPayload } from '../src/shared/commands';
 import { startServer, type RunningServer } from '../src/backend/index';
 import { buildDemoTournament } from '../src/backend/tournament/demo';
+import { readFrame, readJson } from './helpers';
 
 let server: RunningServer;
+
 let dataDir: string;
+
 let clientDir: string;
+
 let baseUrl: string;
+
 let wsUrl: string;
 
 beforeAll(async () => {
@@ -44,6 +56,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await server?.close();
+
   for (const dir of [dataDir, clientDir]) {
     try {
       rmSync(dir, { recursive: true, force: true });
@@ -53,12 +66,14 @@ afterAll(async () => {
   }
 });
 
+type AckResult = { ok: boolean; code?: string; error?: string };
+
 interface Session {
   socket: WebSocket;
   messages: ServerMessage[];
   role: () => string;
   notices: () => string[];
-  command: (action: string, payload?: unknown) => Promise<{ ok: boolean; code?: string; error?: string }>;
+  command: (action: string, payload?: CommandPayload) => Promise<AckResult>;
   close: () => Promise<void>;
 }
 
@@ -68,45 +83,54 @@ function open(token: string | null, pin?: string, readOnly?: boolean): Promise<S
     const messages: ServerMessage[] = [];
     let role = 'unknown';
 
-    socket.on('message', (raw: unknown) => {
-      const message = JSON.parse(String(raw)) as ServerMessage;
+    socket.on('message', (raw) => {
+      const message = readFrame(raw);
       messages.push(message);
+
       if (message.t === 'hello') role = message.role;
     });
     socket.on('error', reject);
     socket.once('open', () => {
-      socket.send(
-        JSON.stringify({
-          t: 'hello',
-          protocol: PROTOCOL_VERSION,
-          token,
-          ...(pin ? { pin } : {}),
-          ...(readOnly ? { readOnly: true } : {}),
-        }),
-      );
+      const hello: ClientHelloMessage = { t: 'hello', protocol: PROTOCOL_VERSION, token };
+
+      if (pin) hello.pin = pin;
+
+      if (readOnly) hello.readOnly = true;
+      socket.send(JSON.stringify(hello));
       // Wait until the greeting landed so the scope is final.
       const started = Date.now();
+
       const poll = () => {
         const greeted = messages.some((message) => message.t === 'state');
+
         if (greeted || Date.now() - started > 3000) {
           resolve({
             socket,
             messages,
             role: () => role,
             notices: () =>
-              messages
-                .filter((message) => message.t === 'notify')
-                .map((message) => (message.t === 'notify' ? (message.code ?? message.level) : '')),
+              messages.flatMap((message) =>
+                message.t === 'notify' ? [message.code ?? message.level] : [],
+              ),
             command: (action, payload) =>
-              new Promise((done) => {
+              new Promise<AckResult>((done) => {
                 const requestId = `r${Math.random().toString(36).slice(2)}`;
-                const onMessage = (raw: unknown) => {
-                  const message = JSON.parse(String(raw)) as ServerMessage;
+
+                const onMessage = (raw: WebSocket.RawData) => {
+                  const message = readFrame(raw);
+
                   if (message.t === 'ack' && message.requestId === requestId) {
                     socket.off('message', onMessage);
-                    done({ ok: message.ok, ...(message.code ? { code: message.code } : {}), ...(message.error ? { error: message.error } : {}) });
+
+                    const ack: AckResult = { ok: message.ok };
+
+                    if (message.code) ack.code = message.code;
+
+                    if (message.error) ack.error = message.error;
+                    done(ack);
                   }
                 };
+
                 socket.on('message', onMessage);
                 socket.send(JSON.stringify({ t: 'cmd', requestId, action, payload }));
                 setTimeout(
@@ -120,10 +144,13 @@ function open(token: string | null, pin?: string, readOnly?: boolean): Promise<S
                 socket.close();
               }),
           });
+
           return;
         }
+
         setTimeout(poll, 25);
       };
+
       poll();
     });
   });
@@ -131,17 +158,21 @@ function open(token: string | null, pin?: string, readOnly?: boolean): Promise<S
 
 async function hostToken(): Promise<string> {
   const response = await fetch(`${baseUrl}/api/links`);
-  const body = (await response.json()) as { links: { purpose: string; token?: string }[] };
+  const body = await readJson<{ links: JoinLink[] }>(response);
   const token = body.links.find((link) => link.purpose === 'host')?.token;
+
   if (!token) throw new Error('the host token is missing');
+
   return token;
 }
 
 async function operatorToken(field: 'field-1' | 'field-2'): Promise<string> {
   const response = await fetch(`${baseUrl}/api/links`);
-  const body = (await response.json()) as { links: { purpose: string; token?: string }[] };
+  const body = await readJson<{ links: JoinLink[] }>(response);
   const token = body.links.find((link) => link.purpose === field)?.token;
+
   if (!token) throw new Error(`${field} token is missing`);
+
   return token;
 }
 
@@ -150,6 +181,7 @@ describe('link exposure', () => {
     const token = await hostToken();
     const session = await open(token);
     const state = session.messages.find((message) => message.t === 'state');
+
     if (state?.t !== 'state') throw new Error('no state');
     const purposes = state.state.links.map((link) => link.purpose);
     expect(purposes).toContain('general');
@@ -161,8 +193,9 @@ describe('link exposure', () => {
 
   it('never sends a control token to an operator or a spectator', async () => {
     const operator = await operatorToken('field-1');
-    const asOperator = await (await fetch(`${baseUrl}/api/state?token=${operator}`)).json();
-    const purposes = (asOperator as { links: { purpose: string; token?: string; adminOnly: boolean }[] }).links;
+    const stateResponse = await fetch(`${baseUrl}/api/state?token=${operator}`);
+    const asOperator = await readJson<PublicState>(stateResponse);
+    const purposes = asOperator.links;
     expect(purposes.every((link) => !link.token)).toBe(true);
     expect(purposes.every((link) => !link.adminOnly)).toBe(true);
     expect(purposes.map((link) => link.purpose)).not.toContain('host');
@@ -201,6 +234,32 @@ describe('operator pin', () => {
     await Promise.all([withoutPin.close(), wrongPin.close(), rightPin.close(), pinSession.close()]);
   }, 20000);
 
+  it('keeps the old PIN when the save that carried a new one is refused', async () => {
+    const token = await operatorToken('field-2');
+    const host = await open(await hostToken());
+    const set = await host.command('settings.update', { patch: { operatorPin: '2468' } });
+    expect(set.ok).toBe(true);
+
+    // Both changes travel in one patch and the patch is refused: field 2
+    // still has a match on it, so shrinking to one field is refused. The PIN
+    // is one half of the same save to the operator -- it must not change
+    // because the other half failed.
+    const refused = await host.command('settings.update', {
+      patch: { operatorPin: '9999', fieldNames: ['Only'] },
+    });
+
+    expect(refused.ok).toBe(false);
+
+    const oldPin = await open(token, '2468');
+    expect(oldPin.role()).toBe('operator');
+    const newPin = await open(token, '9999');
+    expect(newPin.role()).toBe('spectator');
+
+    const removed = await host.command('settings.update', { patch: { operatorPin: null } });
+    expect(removed.ok).toBe(true);
+    await Promise.all([host.close(), oldPin.close(), newPin.close()]);
+  }, 20000);
+
   /**
    * The lockout is only a defence if repeating it gets slower. An earlier
    * version derived the backoff exponent from the attempt counter it had just
@@ -223,12 +282,14 @@ describe('operator pin', () => {
 describe('token rotation', () => {
   it('invalidates the old operator token and issues a working replacement', async () => {
     const before = await operatorToken('field-1');
+
     const response = await fetch(`${baseUrl}/api/access/rotate`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ kind: 'field-1' }),
     });
-    const body = (await response.json()) as { ok: boolean; token?: string };
+
+    const body = await readJson<{ ok: boolean; token?: string }>(response);
     expect(body.ok).toBe(true);
     expect(body.token).toBeTruthy();
     expect(body.token).not.toBe(before);
@@ -236,7 +297,7 @@ describe('token rotation', () => {
     const stale = await open(before);
     expect(stale.role()).toBe('spectator');
 
-    const fresh = await open(body.token as string);
+    const fresh = await open(body.token ?? null);
     expect(fresh.role()).toBe('operator');
 
     await Promise.all([stale.close(), fresh.close()]);
@@ -251,6 +312,7 @@ describe('tournament creation', () => {
     const host = await open(await hostToken());
     const currentId = server.store.state.tournament?.id;
     expect(currentId).toBeTruthy();
+
     const payload = {
       name: 'Fresh Codes Cup',
       participants: ['Ana', 'Ben', 'Cleo', 'Dara'],
@@ -261,6 +323,7 @@ describe('tournament creation', () => {
       settings: { defaultMatchDurationSec: 777, scoringIncrements: [1, 3], autoAssignNext: true },
       expectedTournamentId: currentId,
     };
+
     const staleConfirmation = await host.command('tournament.create', { ...payload, confirmReplace: true, expectedTournamentId: 'stale' });
     expect(staleConfirmation.ok).toBe(false);
     expect(staleConfirmation.code).toBe('CONFLICT');
@@ -296,8 +359,9 @@ describe('http surface', () => {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ kind: 'everything' }),
     });
+
     expect(response.status).toBe(400);
-    const body = (await response.json()) as { error: string };
+    const body = await readJson<{ error: string }>(response);
     expect(body.error).toContain('kind');
   });
 
@@ -317,6 +381,7 @@ describe('http surface', () => {
       },
       body: 'x=1',
     });
+
     expect(response.status).toBe(403);
   });
 
@@ -325,6 +390,7 @@ describe('http surface', () => {
       method: 'POST',
       headers: { 'content-type': 'application/json', origin: 'https://evil.example' },
     });
+
     expect(response.status).toBe(403);
   });
 
@@ -333,6 +399,7 @@ describe('http surface', () => {
       method: 'POST',
       headers: { 'content-type': 'application/json', origin: baseUrl },
     });
+
     expect(response.status).toBe(200);
   });
 
@@ -360,6 +427,7 @@ describe('http surface', () => {
   it('writes and restores a backup document', async () => {
     const backup = await fetch(`${baseUrl}/api/backup`);
     const document = await backup.json();
+
     // The content type is not decoration: a form post cannot set it without a
     // preflight, which is what keeps this route out of reach of a page on the
     // host PC. The real client always sends it.
@@ -367,6 +435,7 @@ describe('http surface', () => {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
     });
+
     expect((await prune.json()).ok).toBe(true);
 
     const restore = await fetch(`${baseUrl}/api/restore`, {
@@ -374,6 +443,7 @@ describe('http surface', () => {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(document),
     });
+
     expect(restore.status).toBe(200);
     expect(server.store.state.tournament).not.toBeNull();
 
@@ -382,6 +452,7 @@ describe('http surface', () => {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ nope: true }),
     });
+
     expect(broken.status).toBe(400);
   }, 20000);
 });
@@ -452,11 +523,13 @@ describe('display screen switching', () => {
     const hallPause = await host.command('display.setScreen', { screen: 'pause', message: 'Finale' });
     expect(hallPause.ok).toBe(true);
     expect(server.store.state.settings.displayMessage).toBe('Finale');
+
     const withMessage = await host.command('display.setScreen', {
       screen: 'pause',
       target: '1',
       message: 'Pause auf Feld 1',
     });
+
     expect(withMessage.ok).toBe(true);
     expect(server.store.state.settings.displayMessages?.['1']).toBe('Pause auf Feld 1');
     expect(server.store.state.settings.displayMessage).toBe('Finale');

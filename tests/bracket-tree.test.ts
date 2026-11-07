@@ -17,7 +17,10 @@
 import { describe, expect, it } from 'vitest';
 import type {
   Match,
+  RadballCompetition,
+  RadballGroup,
   RadballMatchMeta,
+  RadballPhase,
   StandingRow,
   TournamentState,
 } from '../src/shared/types';
@@ -32,23 +35,23 @@ import {
 
 function state(matches: Match[], radball?: TournamentState['radball']): TournamentState {
   const byId: Record<string, Match> = {};
+
   for (const match of matches) byId[match.id] = match;
+
+  // SAFETY: the tree layout reads matches, matchOrder and the participants' names; every other TournamentState slice stays empty
   return {
-    protocol: 2,
-    seq: 1,
-    updatedAt: 0,
     tournament: null,
     participants: Object.fromEntries(
       ['a1', 'a2', 'a3', 'a4', 'b1', 'b2', 'b3', 'c1', 'c2'].map((id) => [id, { id, name: id.toUpperCase() }]),
     ),
-    teams: {},
-    fields: {},
     matches: byId,
     matchOrder: matches.map((match) => match.id),
-    events: [],
-    settings: {} as TournamentState['settings'],
+    fields: {},
+    settings: {},
     radball: radball ?? null,
-  } as unknown as TournamentState;
+    seq: 1,
+    updatedAt: 0,
+  } as TournamentState;
 }
 
 let seq = 0;
@@ -73,8 +76,43 @@ function fixture(
   seq += 1;
   const groupId = options.groupId ?? null;
   const phaseId = options.phaseId ?? 'ph_A';
+
   const name =
     options.roundName ?? (groupId ? `Group ${groupId} · Round ${round + 1}` : `Round ${round + 1}`);
+
+  const meta: RadballMatchMeta | null = groupId
+    ? {
+        phaseId,
+        groupId,
+        kind: options.kind ?? 'group',
+        matchType: null,
+        finalKey: null,
+        semiNumber: null,
+        dependsOn: 'none',
+        requiresWinner: Boolean(options.qualifies),
+        decisionReason: options.reason ?? null,
+        sideChange: true,
+        neutralBall: false,
+        shootout: null,
+      }
+    : options.kind
+      ? {
+          phaseId: options.phaseId ?? 'ph_final',
+          groupId: null,
+          kind: options.kind,
+          matchType: null,
+          finalKey: null,
+          semiNumber: null,
+          dependsOn: 'none',
+          requiresWinner: true,
+          decisionReason: options.reason ?? null,
+          sideChange: true,
+          neutralBall: false,
+          shootout: null,
+        }
+      : null;
+
+  // SAFETY: the tree layout reads only the fields below (round geometry, slots, radball kind/phase/group); the scheduling fields it never reads stay unset
   return {
     id: `m${seq}`,
     round,
@@ -93,30 +131,8 @@ function fixture(
     slotA: teamA ? { kind: 'participant', participantId: teamA } : { kind: 'bye' },
     slotB: teamB ? { kind: 'participant', participantId: teamB } : { kind: 'bye' },
     isThirdPlace: options.kind === 'placement',
-    radball: groupId
-      ? {
-          phaseId,
-          groupId,
-          kind: options.kind ?? 'group',
-          requiresWinner: Boolean(options.qualifies),
-          decisionReason: options.reason ?? null,
-          sideChange: true,
-          neutralBall: false,
-          shootout: null,
-        }
-      : options.kind
-        ? {
-            phaseId: options.phaseId ?? 'ph_final',
-            groupId: null,
-            kind: options.kind,
-            requiresWinner: true,
-            decisionReason: options.reason ?? null,
-            sideChange: true,
-            neutralBall: false,
-            shootout: null,
-          }
-        : null,
-  } as unknown as Match;
+    radball: meta,
+  } as Match;
 }
 
 /**
@@ -126,6 +142,7 @@ function fixture(
  */
 function leagueMatches(): Match[] {
   seq = 0;
+
   return [
     fixture(0, 0, 'a1', 'a2', { groupId: 'A' }),
     fixture(0, 1, 'a3', 'a4', { groupId: 'A' }),
@@ -166,27 +183,30 @@ function leagueRadball(overrides: {
   pendingFinal?: boolean;
   championId?: string | null;
   finalPhase?: boolean;
-} = {}): TournamentState['radball'] {
-  const phases: Record<string, unknown> = {
-    ph_A: {
-      id: 'ph_A',
-      name: 'Group stage',
-      kind: 'group-stage',
-      groupIds: ['A', 'B'],
-      order: 0,
-      qualification: null,
-      status: 'RUNNING',
-    },
+} = {}): RadballCompetition {
+  const phases: Record<string, RadballPhase> = {};
+
+  phases.ph_A = {
+    id: 'ph_A',
+    name: 'Group stage',
+    kind: 'group-stage',
+    groupIds: ['A', 'B'],
+    order: 0,
+    qualification: null,
+    status: 'RUNNING',
   };
-  const groups: Record<string, unknown> = {
-    A: { id: 'A', name: 'Group A', phaseId: 'ph_A', teamIds: ['a1', 'a2', 'a3', 'a4'], doubleRoundRobin: false, qualifies: 2 },
-    B: { id: 'B', name: 'Group B', phaseId: 'ph_A', teamIds: ['b1', 'b2', 'b3'], doubleRoundRobin: false, qualifies: 1 },
-  };
+
+  const groups: Record<string, RadballGroup> = {};
+
+  groups.A = { id: 'A', name: 'Group A', phaseId: 'ph_A', teamIds: ['a1', 'a2', 'a3', 'a4'], doubleRoundRobin: false, qualifies: 2, fieldId: null };
+  groups.B = { id: 'B', name: 'Group B', phaseId: 'ph_A', teamIds: ['b1', 'b2', 'b3'], doubleRoundRobin: false, qualifies: 1, fieldId: null };
+
   const phaseOrder = ['ph_A'];
-  const tables: Record<string, StandingRow[]> = {
-    A: [row('a1', 1, 6, 'qualified'), row('a3', 2, 3, 'qualified'), row('a4', 3, 0, 'eliminated'), row('a2', 4, 0, 'eliminated')],
-    B: [row('b1', 1, 6, 'qualified')],
-  };
+
+  const tables: Record<string, StandingRow[]> = {};
+
+  tables.A = [row('a1', 1, 6, 'qualified'), row('a3', 2, 3, 'qualified'), row('a4', 3, 0, 'eliminated'), row('a2', 4, 0, 'eliminated')];
+  tables.B = [row('b1', 1, 6, 'qualified')];
 
   if (overrides.finalPhase) {
     phases.ph_final = {
@@ -207,11 +227,13 @@ function leagueRadball(overrides: {
       teamIds: ['a1', 'a3', 'b1'],
       doubleRoundRobin: false,
       qualifies: 0,
+      fieldId: null,
     };
     tables.g_final = [row('a1', 1, 6, 'qualified')];
     phaseOrder.push('ph_final');
   }
 
+  // SAFETY: the tree reads phases, groups, tables and the champion; the competition's system and ten-team slices are irrelevant to layout
   return {
     config: {},
     phases,
@@ -222,12 +244,13 @@ function leagueRadball(overrides: {
     championId: overrides.championId ?? null,
     pendingFinal: overrides.pendingFinal ? { mode: 'ranking-matches' } : null,
     decisionSeq: 0,
-  } as unknown as TournamentState['radball'];
+  } as RadballCompetition;
 }
 
 /** A completed competition: group stage plus a final round of ranked matches. */
 function finishedMatches(): Match[] {
   seq = 0;
+
   return [
     fixture(0, 0, 'a1', 'a2', { groupId: 'A' }),
     fixture(0, 1, 'a3', 'a4', { groupId: 'A' }),
@@ -288,9 +311,11 @@ describe('league tree', () => {
     const poster = progressionTree(state(leagueMatches(), leagueRadball()));
     // b3 plays a bye in round 1, so the row still holds both fixtures.
     const lane = poster.lanes[1];
+
     const firstRowCards = poster.cards.filter(
       (card) => card.y === lane.ticks[0].y - LEAGUE_CARD_H / 2,
     );
+
     expect(firstRowCards).toHaveLength(2);
   });
 
@@ -310,9 +335,11 @@ describe('league tree', () => {
     expect(wires.length).toBeGreaterThan(0);
 
     const ports = new Set(chips.map((chip) => `${chip.x + chip.width}@${chip.y + chip.height / 2}`));
+
     const targets = new Set(
       poster.cards.map((card) => `${card.x}@${card.y + LEAGUE_CARD_H / 2}`),
     );
+
     for (const wire of wires) {
       const numbers = (wire.d.match(/-?\d+(?:\.\d+)?/g) ?? []).map(Number);
       const [x0, y0, , , , , x1, y1] = numbers;
@@ -326,11 +353,13 @@ describe('league tree', () => {
   it('never draws a wire backwards, from a later phase to an earlier one', () => {
     const poster = progressionTree(state(finishedMatches(), leagueRadball({ finalPhase: true })));
     const laneX = poster.lanes.map((lane) => lane.x);
+
     for (const wire of poster.wires) {
       const numbers = (wire.d.match(/-?\d+(?:\.\d+)?/g) ?? []).map(Number);
       const [x0, , , , , , x1] = numbers;
       expect(x1).toBeGreaterThan(x0);
     }
+
     // Lanes run left to right in phase order, so a final-round lane can never
     // sit to the left of the group that fed it.
     expect(laneX).toEqual([...laneX].sort((a, b) => a - b));
@@ -338,6 +367,7 @@ describe('league tree', () => {
 
   it('has no duplicate keys anywhere, which would collapse two things into one', () => {
     const poster = progressionTree(state(finishedMatches(), leagueRadball({ finalPhase: true })));
+
     for (const list of [poster.bands, poster.lanes, poster.wires, poster.ghosts]) {
       const keys = list.map((item) => item.key);
       expect(new Set(keys).size).toBe(keys.length);
@@ -351,6 +381,7 @@ describe('league tree', () => {
       fixture(900, 0, 'a1', 'a3', { roundName: 'Ranking match 1' }),
       fixture(900, 1, 'a2', 'a4', { roundName: 'Ranking match 2' }),
     ];
+
     const poster = progressionTree(state(ranking));
     const ticks = poster.lanes[0].ticks;
     expect(ticks.map((tick) => tick.title)).toEqual(['Ranking match 1', 'Ranking match 2']);
@@ -374,6 +405,7 @@ describe('league tree', () => {
     const pending = poster.wires.filter((wire) => wire.tone === 'pending');
     // One wire per team that is through: A1, A3 and B1.
     expect(pending).toHaveLength(3);
+
     for (const wire of pending) {
       const numbers = (wire.d.match(/-?\d+(?:\.\d+)?/g) ?? []).map(Number);
       expect(numbers[6]).toBe(poster.ghosts[0].x);
@@ -389,6 +421,7 @@ describe('league tree', () => {
     const poster = progressionTree(
       state(finishedMatches(), leagueRadball({ finalPhase: true, championId: 'a1' })),
     );
+
     expect(poster.crown).not.toBeNull();
     expect(poster.crown!.name).toBe('A1');
     const crownWire = poster.wires.find((wire) => wire.tone === 'champion');
@@ -406,11 +439,14 @@ describe('league tree', () => {
     const poster = progressionTree(
       state(leagueMatches(), leagueRadball({ championId: 'a1' })),
     );
+
     expect(poster.crown!.name).toBe('A1');
     const crownWire = poster.wires.find((wire) => wire.tone === 'champion')!;
+
     const lead = poster.lanes
       .flatMap((lane) => lane.outputs)
       .find((out) => out.teamId === 'a1')!;
+
     const numbers = (crownWire.d.match(/-?\d+(?:\.\d+)?/g) ?? []).map(Number);
     expect(numbers[0]).toBe(lead.x + lead.width);
   });
@@ -422,17 +458,20 @@ describe('league tree', () => {
 
   it('keeps every card, chip and band inside the canvas it reports', () => {
     const poster = progressionTree(state(finishedMatches(), leagueRadball({ finalPhase: true })));
+
     for (const card of poster.cards) {
       expect(card.x).toBeGreaterThanOrEqual(0);
       expect(card.x + LEAGUE_CARD_W).toBeLessThanOrEqual(poster.width);
       expect(card.y + LEAGUE_CARD_H).toBeLessThanOrEqual(poster.height);
     }
+
     for (const lane of poster.lanes) {
       for (const output of lane.outputs) {
         expect(output.x + output.width).toBeLessThanOrEqual(poster.width);
         expect(output.y + output.height).toBeLessThanOrEqual(poster.height);
       }
     }
+
     for (const band of poster.bands) {
       expect(band.x + band.width).toBeLessThanOrEqual(poster.width);
     }
@@ -446,7 +485,8 @@ describe('league tree', () => {
       radball: null,
       roundName: `Round ${match.round + 1}`,
     }));
-    const poster = progressionTree(state(untagged as unknown as Match[]));
+
+    const poster = progressionTree(state(untagged));
     expect(poster.lanes).toHaveLength(1);
     expect(poster.lanes[0].ticks).toHaveLength(3);
     expect(poster.cards).toHaveLength(untagged.length);
@@ -462,6 +502,7 @@ describe('league tree', () => {
     expect(owned).toHaveLength(poster.cards.length);
     expect(new Set(owned).size).toBe(owned.length);
     expect([...owned].sort()).toEqual(poster.cards.map((card) => card.key).sort());
+
     // The lookup a lane uses has to resolve every key it hands out.
     for (const key of owned) expect(poster.cardsById.get(key)).toBeDefined();
   });
@@ -484,6 +525,7 @@ describe('league tree', () => {
    */
   function unevenState(): TournamentState {
     seq = 0;
+
     const matches = [
       fixture(0, 0, 'a1', 'a2', { groupId: 'A' }),
       fixture(0, 1, 'a3', 'a4', { groupId: 'A' }),
@@ -491,18 +533,17 @@ describe('league tree', () => {
       fixture(1, 3, 'a2', 'a4', { groupId: 'A' }),
       fixture(0, 4, 'b1', 'b2', { groupId: 'B' }),
     ];
-    const base = leagueRadball() as unknown as {
-      groups: Record<string, unknown>;
-      tables: Record<string, unknown>;
-    };
+
+    const base = leagueRadball();
+
     return state(matches, {
       ...base,
       groups: {
         ...base.groups,
-        B: { ...(base.groups.B as object), teamIds: ['b1', 'b2'] },
+        B: { ...base.groups.B, teamIds: ['b1', 'b2'] },
       },
       tables: { ...base.tables, B: [row('b1', 1, 6, 'qualified')] },
-    } as unknown as TournamentState['radball']);
+    });
   }
 
   it('gives a phase band the width of the lanes it titles', () => {
@@ -513,6 +554,7 @@ describe('league tree', () => {
     // as wide as the groups under it: the header stretched over empty space
     // and the next phase stood a whole band of nothing further to the right.
     expect(band.width).toBe(Math.max(...poster.lanes.map((lane) => lane.width)));
+
     for (const lane of poster.lanes) {
       expect(lane.x).toBeGreaterThanOrEqual(band.x);
       expect(lane.x + lane.width).toBeLessThanOrEqual(band.x + band.width);
@@ -533,10 +575,12 @@ describe('league tree', () => {
 
   it('lines the qualification chips up with the fixtures they come from', () => {
     const poster = progressionTree(state(leagueMatches(), leagueRadball()));
+
     for (const lane of poster.lanes) {
       const cards = lane.cardKeys.map((key) => poster.cardsById.get(key)!);
       const left = Math.min(...cards.map((card) => card.x));
       const right = Math.max(...cards.map((card) => card.x + LEAGUE_CARD_W));
+
       for (const output of lane.outputs) {
         // A chip that reached into the gutter would say the group reached
         // further than it did.
@@ -559,6 +603,7 @@ describe('league tree', () => {
     const poster = progressionTree(
       state(finishedMatches(), leagueRadball({ finalPhase: true, championId: 'a1' })),
     );
+
     expect(poster.crown).not.toBeNull();
     // The crown is the last thing on the poster, so it keeps the margin the
     // rest of the poster has. It used to sit flush against the right edge.
@@ -570,12 +615,14 @@ describe('knockout tree', () => {
   /** Four players, two rounds: quarterfinals feeding one semifinal. */
   function knockoutMatches(): Match[] {
     seq = 0;
-    const base = (round: number, position: number, a: string | null, b: string | null) => ({
+
+    const base = (round: number, position: number, a: string | null, b: string | null): Match => ({
       ...fixture(round, position, a, b, { state: 'READY' }),
       slotA: a ? { kind: 'participant', participantId: a } : { kind: 'winner-of', matchId: 'q1' },
       slotB: b ? { kind: 'participant', participantId: b } : { kind: 'winner-of', matchId: 'q2' },
       radball: null,
     });
+
     return [
       { ...base(0, 0, 'a', 'b'), id: 'q1' },
       { ...base(0, 1, 'c', 'd'), id: 'q2' },
@@ -585,7 +632,7 @@ describe('knockout tree', () => {
         slotA: { kind: 'winner-of', matchId: 'q1' },
         slotB: { kind: 'winner-of', matchId: 'q2' },
       },
-    ] as unknown as Match[];
+    ];
   }
 
   it('is not treated as a league', () => {
@@ -602,6 +649,7 @@ describe('knockout tree', () => {
   it('joins every wire to the card edge, not a PAD above it', () => {
     const knockoutState = state(knockoutMatches());
     const layout = computeLayout(bracketRounds(knockoutState));
+
     for (const wire of layout.connectors) {
       const [from, rest] = wire.key.split('->');
       const to = rest.slice(0, rest.lastIndexOf(':'));
@@ -623,6 +671,7 @@ describe('knockout tree', () => {
   it('keeps every card inside the canvas it reports', () => {
     const knockoutState = state(knockoutMatches());
     const layout = computeLayout(bracketRounds(knockoutState));
+
     for (const column of layout.columns) {
       for (const node of column.nodes) {
         expect(node.x + 244).toBeLessThanOrEqual(layout.width - 20);
@@ -640,6 +689,7 @@ describe('knockout tree', () => {
   it('reaches the poster unchanged, so both shapes share one renderer', () => {
     const knockoutState = state(knockoutMatches());
     const layout: ReturnType<typeof computeLayout> = computeLayout(bracketRounds(knockoutState));
+
     // The knockout poster is the layout with the same origin the wires use.
     const poster: Poster = {
       width: layout.width,
@@ -655,6 +705,7 @@ describe('knockout tree', () => {
       crown: null,
       wires: [],
     };
+
     expect(poster.width).toBe(layout.width);
     expect(poster.cardWidth).toBe(244);
   });

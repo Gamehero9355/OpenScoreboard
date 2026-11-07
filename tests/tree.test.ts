@@ -28,6 +28,7 @@ import {
 } from '../src/frontend/lib/radball10';
 
 const openStores: TestStore[] = [];
+
 afterEach(async () => {
   while (openStores.length > 0) await openStores.pop()?.dispose();
 });
@@ -35,6 +36,7 @@ afterEach(async () => {
 async function makeStore(label: string): Promise<TestStore> {
   const store = await createTestStore(label);
   openStores.push(store);
+
   return store;
 }
 
@@ -44,6 +46,7 @@ async function createDemo(label: string): Promise<TestStore> {
   run(store.store, adminCtx(store.store), (state, ctx, mut) => {
     buildRadball10Demo(state, ctx, mut);
   });
+
   return store;
 }
 
@@ -74,7 +77,9 @@ function playPreliminary(store: TestStore): void {
 describe('the preliminary fixture list', () => {
   const groupA = (state: TournamentState) => {
     const id = groupIdOfKey(state, 'GROUP_A');
+
     if (!id) throw new Error('no Group A');
+
     return id;
   };
 
@@ -256,6 +261,7 @@ describe('the final-phase ladder', () => {
     playPreliminary(store);
     const state = store.store.state;
     const groupA = groupIdOfKey(state, 'GROUP_A');
+
     if (!groupA) throw new Error('missing Group A');
     expect(state.radball?.ten?.groupFrozen[groupA]).toBe(true);
 
@@ -329,6 +335,7 @@ describe('the preliminary round', () => {
   it('reads as half done partway through', async () => {
     const store = await createDemo('progress-half');
     const groupA = groupIdOfKey(store.store.state, 'GROUP_A');
+
     if (!groupA) throw new Error('missing Group A');
     preliminaryMatches(store.store.state, groupA)
       .slice(0, 5)

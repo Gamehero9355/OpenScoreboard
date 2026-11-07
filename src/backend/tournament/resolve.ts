@@ -7,7 +7,7 @@
  * "copy the winner across" step that could run twice.
  */
 import type { Match, TournamentState } from '../../shared/types';
-import { decidingMatchIds } from '../../shared/matchUtils';
+import { decidingMatchIds, isLiveMatchState } from '../../shared/matchUtils';
 import { EngineError } from '../util/errors';
 import {
   type Ctx,
@@ -45,6 +45,7 @@ export function completeMatch(
 
 export function releaseField(state: TournamentState, fieldId: string, mut: Mutation): void {
   const field = state.fields[fieldId];
+
   if (!field) return;
   field.matchId = null;
   mut.fields.add(fieldId);
@@ -54,7 +55,9 @@ export function releaseField(state: TournamentState, fieldId: string, mut: Mutat
 function createResetMatch(state: TournamentState, grandFinal: Match, ctx: Ctx, mut: Mutation): Match {
   const id = `${grandFinal.tournamentId}:grand-final-reset`;
   const existing = state.matches[id];
+
   if (existing) return existing;
+
   const match: Match = {
     id,
     tournamentId: grandFinal.tournamentId,
@@ -93,11 +96,13 @@ function createResetMatch(state: TournamentState, grandFinal: Match, ctx: Ctx, m
     note: 'Required because the winners-bracket side lost the grand final.',
     radball: null,
   };
+
   state.matches[id] = match;
   state.matchOrder.push(id);
   touchMatch(mut, id);
   pushEvent(mut, 'BRACKET_UPDATED', { key: 'event.grandFinalReset' }, { matchId: id });
   void ctx;
+
   return match;
 }
 
@@ -117,14 +122,16 @@ export function resolveBracket(state: TournamentState, ctx: Ctx, mut: Mutation):
 
     for (const id of [...state.matchOrder]) {
       const match = state.matches[id];
+
       if (!match) continue;
+
       if (match.state === 'FINISHED' || match.state === 'CANCELLED') continue;
 
       const resA = resolveSlot(state, match, 'A');
       const resB = resolveSlot(state, match, 'B');
       const nextA = resA.status === 'filled' ? resA.participantId : null;
       const nextB = resB.status === 'filled' ? resB.participantId : null;
-      const live = match.state === 'RUNNING' || match.state === 'PAUSED' || match.state === 'HALFTIME';
+      const live = isLiveMatchState(match.state);
 
       // A live match may only ever gain a participant, never lose one: nobody
       // must be able to pull a player out from under a running scoreboard.
@@ -133,6 +140,7 @@ export function resolveBracket(state: TournamentState, ctx: Ctx, mut: Mutation):
         touchMatch(mut, match.id);
         changed = true;
       }
+
       if (nextB !== match.participantBId && (!live || nextB !== null)) {
         setSlotParticipantId(match, 'B', nextB);
         touchMatch(mut, match.id);
@@ -152,6 +160,7 @@ export function resolveBracket(state: TournamentState, ctx: Ctx, mut: Mutation):
         const bEmpty = resB.status === 'empty';
         const aFilled = resA.status === 'filled';
         const bFilled = resB.status === 'filled';
+
         if (aFilled && bEmpty) {
           completeMatch(match, nextA, null, ctx, mut);
           pushEvent(
@@ -166,6 +175,7 @@ export function resolveBracket(state: TournamentState, ctx: Ctx, mut: Mutation):
           changed = true;
           continue;
         }
+
         if (bFilled && aEmpty) {
           completeMatch(match, nextB, null, ctx, mut);
           pushEvent(
@@ -180,9 +190,11 @@ export function resolveBracket(state: TournamentState, ctx: Ctx, mut: Mutation):
           changed = true;
           continue;
         }
+
         if (aEmpty && bEmpty) {
           match.state = 'CANCELLED';
-          if (isOnField(state, match)) releaseField(state, match.fieldId as string, mut);
+
+          if (match.fieldId !== null && isOnField(state, match)) releaseField(state, match.fieldId, mut);
           match.fieldId = null;
           touchMatch(mut, match.id);
           changed = true;
@@ -192,6 +204,7 @@ export function resolveBracket(state: TournamentState, ctx: Ctx, mut: Mutation):
 
       if (!live) {
         const playable = Boolean(nextA && nextB);
+
         if (playable && match.state === 'WAITING') {
           match.state = 'READY';
           touchMatch(mut, match.id);
@@ -216,10 +229,13 @@ export function resolveBracket(state: TournamentState, ctx: Ctx, mut: Mutation):
  */
 export function finaliseTournament(state: TournamentState, ctx: Ctx, mut: Mutation): void {
   const tournament = state.tournament;
+
   if (!tournament) return;
+
   // Radball owns its own completion (tables, tie-breaks, champion) inside
   // recalculateRadball -- the knockout decider must never fire for it.
   if (tournament.format === 'radball') return;
+
   // A manual schedule owns its own ending too: there is no decider, so there is
   // nothing for this function to crown. `decidingMatchIds` already answers with
   // an empty list for it; the early return keeps the double-elimination reset
@@ -233,6 +249,7 @@ export function finaliseTournament(state: TournamentState, ctx: Ctx, mut: Mutati
   // the grand final, a single deciding rematch is required.
   if (tournament.format === 'double-elimination' && !state.matches[`${tournament.id}:grand-final-reset`]) {
     const grandFinal = Object.values(state.matches).find((m) => m.bracket === 'final');
+
     if (
       grandFinal &&
       grandFinal.state === 'FINISHED' &&
@@ -243,6 +260,7 @@ export function finaliseTournament(state: TournamentState, ctx: Ctx, mut: Mutati
     ) {
       createResetMatch(state, grandFinal, ctx, mut);
       resolveBracket(state, ctx, mut);
+
       return;
     }
   }
@@ -254,13 +272,16 @@ export function finaliseTournament(state: TournamentState, ctx: Ctx, mut: Mutati
       tournament.completedAt = null;
       mut.tournament = true;
     }
+
     return;
   }
 
   const finalId = deciding[deciding.length - 1];
+
   if (!finalId) return;
   const finalMatch = state.matches[finalId];
   const championId = finalMatch?.winnerId ?? null;
+
   if (championId && tournament.championId !== championId) {
     tournament.championId = championId;
     tournament.status = 'COMPLETED';
@@ -287,12 +308,15 @@ export function finaliseTournament(state: TournamentState, ctx: Ctx, mut: Mutati
 /** Full re-derivation: used after bulk changes (load, reset, manual seeding). */
 export function rebuild(state: TournamentState, ctx: Ctx, mut: Mutation): void {
   if (!state.tournament) return;
+
   if (state.tournament.format === 'double-elimination') {
     const resetId = `${state.tournament.id}:grand-final-reset`;
+
     if (state.matches[resetId]) {
       const anyScore = Object.values(state.matches).some(
         (m) => m.id !== resetId && (m.scoreA > 0 || m.scoreB > 0),
       );
+
       if (!anyScore) {
         delete state.matches[resetId];
         state.matchOrder = state.matchOrder.filter((id) => id !== resetId);
@@ -300,6 +324,7 @@ export function rebuild(state: TournamentState, ctx: Ctx, mut: Mutation): void {
       }
     }
   }
+
   resolveBracket(state, ctx, mut);
   finaliseTournament(state, ctx, mut);
 }

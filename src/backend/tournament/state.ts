@@ -13,8 +13,8 @@ import type {
   TournamentState,
 } from '../../shared/types';
 import { sentenceMessage, type EventSentence, type EventText } from '../../shared/eventMessages';
-import { isOnField, ordinal } from '../../shared/matchUtils';
-import { EngineError } from '../util/errors';
+import { isOnField } from '../../shared/matchUtils';
+import { isNumber, isString } from '../../shared/types';
 
 /* ------------------------------------------------------------------ */
 /* Mutation accumulator                                               */
@@ -28,7 +28,8 @@ export interface NewEvent {
   text?: EventText;
   fieldId?: FieldId | null;
   matchId?: string | null;
-  data?: Record<string, unknown>;
+  /** JSON-native values only: events are persisted, replayed and re-rendered. */
+  data?: Record<string, string | number | boolean | null>;
 }
 
 export interface Mutation {
@@ -82,16 +83,23 @@ export function pushEvent(
   mut: Mutation,
   type: AppEventType,
   sentence: EventSentence,
-  extra?: { fieldId?: FieldId | null; matchId?: string | null; data?: Record<string, unknown> },
+  extra?: {
+    fieldId?: FieldId | null;
+    matchId?: string | null;
+    data?: Record<string, string | number | boolean | null>;
+  },
 ): void {
-  mut.events.push({
+  const event: NewEvent = {
     type,
     message: sentenceMessage(sentence),
-    ...(typeof sentence === 'string' ? {} : { text: sentence }),
     fieldId: extra?.fieldId ?? null,
     matchId: extra?.matchId ?? null,
-    ...(extra?.data ? { data: extra.data } : {}),
-  });
+  };
+
+  if (!isString(sentence)) event.text = sentence;
+
+  if (extra?.data) event.data = extra.data;
+  mut.events.push(event);
 }
 
 /**
@@ -105,7 +113,6 @@ export function notify(mut: Mutation, level: 'info' | 'warn' | 'error', sentence
   mut.notify = {
     level,
     message: sentenceMessage(sentence),
-    ...(typeof sentence === 'string' ? {} : { text: sentence }),
   };
 }
 
@@ -120,12 +127,6 @@ export interface Ctx {
   /** For operator sessions: the only field they are allowed to touch. */
   fieldScope: FieldId | null;
   newId: (prefix: string) => string;
-}
-
-export function assertAdmin(ctx: Ctx): void {
-  if (ctx.role !== 'admin') {
-    throw new EngineError('FORBIDDEN', 'This action requires the host/admin interface.');
-  }
 }
 
 /* ------------------------------------------------------------------ */
@@ -157,19 +158,37 @@ export function normaliseTimerState(
   mode: 'down' | 'up',
   durationSec: number,
 ): TimerState {
-  const safeDuration = Number.isFinite(input?.durationSec) && (input?.durationSec ?? 0) > 0
-    ? (input?.durationSec as number)
-    : durationSec;
+  const rawDurationSec = input?.durationSec;
+
+  const safeDuration =
+    rawDurationSec !== undefined && Number.isFinite(rawDurationSec) && rawDurationSec > 0
+      ? rawDurationSec
+      : durationSec;
+
   const periodCount: 1 | 2 = input?.periodCount === 1 ? 1 : 2;
   const period: 1 | 2 = periodCount === 1 ? 1 : input?.period === 2 ? 2 : 1;
   const defaultPeriodDuration = periodCount === 1 ? safeDuration : safeDuration / 2;
-  const periodDurationSec = Number.isFinite(input?.periodDurationSec) && (input?.periodDurationSec ?? 0) > 0
-    ? (input?.periodDurationSec as number)
-    : defaultPeriodDuration;
-  const elapsedMs = Number.isFinite(input?.elapsedMs) ? Math.max(0, input?.elapsedMs as number) : 0;
-  const periodStartElapsedMs = period === 2 && Number.isFinite(input?.periodStartElapsedMs)
-    ? Math.max(0, input?.periodStartElapsedMs as number)
-    : 0;
+
+  const rawPeriodDurationSec = input?.periodDurationSec;
+
+  const periodDurationSec =
+    rawPeriodDurationSec !== undefined && Number.isFinite(rawPeriodDurationSec) && rawPeriodDurationSec > 0
+      ? rawPeriodDurationSec
+      : defaultPeriodDuration;
+
+  const rawElapsedMs = input?.elapsedMs;
+  const elapsedMs = rawElapsedMs !== undefined && Number.isFinite(rawElapsedMs) ? Math.max(0, rawElapsedMs) : 0;
+
+  const rawPeriodStartElapsedMs = input?.periodStartElapsedMs;
+
+  const periodStartElapsedMs =
+    period === 2 && rawPeriodStartElapsedMs !== undefined && Number.isFinite(rawPeriodStartElapsedMs)
+      ? Math.max(0, rawPeriodStartElapsedMs)
+      : 0;
+
+  const anchorAt = input?.anchorAt;
+  const breakEndsAt = input?.breakEndsAt;
+
   return {
     mode: input?.mode === 'up' || input?.mode === 'down' ? input.mode : mode,
     durationSec: safeDuration,
@@ -179,20 +198,18 @@ export function normaliseTimerState(
     periodStartElapsedMs,
     elapsedMs,
     running: input?.running === true,
-    anchorAt: typeof input?.anchorAt === 'number' ? input.anchorAt : null,
+    anchorAt: isNumber(anchorAt) ? anchorAt : null,
     expired: input?.expired === true,
     // A snapshot written before the break had a clock carries no anchor; an
     // unrecognised one is treated the same way rather than reaching a screen
     // that would count down from nothing.
-    breakEndsAt:
-      typeof input?.breakEndsAt === 'number' && Number.isFinite(input.breakEndsAt)
-        ? input.breakEndsAt
-        : null,
+    breakEndsAt: isNumber(breakEndsAt) && Number.isFinite(breakEndsAt) ? breakEndsAt : null,
   };
 }
 
 export function timerElapsed(timer: TimerState, now: number): number {
   if (!timer.running || timer.anchorAt === null) return Math.max(0, timer.elapsedMs);
+
   return Math.max(0, timer.elapsedMs + (now - timer.anchorAt));
 }
 
@@ -202,11 +219,6 @@ export function timerPeriodElapsed(timer: TimerState, now: number): number {
 
 export function timerRemaining(timer: TimerState, now: number): number {
   return Math.max(0, timer.periodDurationSec * 1000 - timerPeriodElapsed(timer, now));
-}
-
-/** The number a scoreboard should print right now. */
-export function timerDisplay(timer: TimerState, now: number): number {
-  return timer.mode === 'down' ? timerRemaining(timer, now) : timerElapsed(timer, now);
 }
 
 export function startTimer(timer: TimerState, now: number): void {
@@ -239,8 +251,10 @@ export function stopTimer(timer: TimerState, now: number): void {
   if (!timer.running || timer.anchorAt === null) {
     timer.running = false;
     timer.anchorAt = null;
+
     return;
   }
+
   timer.elapsedMs = Math.max(0, timer.elapsedMs + (now - timer.anchorAt));
   timer.running = false;
   timer.anchorAt = null;
@@ -297,9 +311,11 @@ export function setSlotParticipantId(match: Match, slot: 'A' | 'B', participantI
 export function resolveSlot(state: TournamentState, match: Match, slot: 'A' | 'B'): SlotResolution {
   const source = slotSource(match, slot);
   const current = slotParticipantId(match, slot);
+
   if (match.locked && current && state.participants[current]) {
     return { status: 'filled', participantId: current };
   }
+
   switch (source.kind) {
     case 'bye':
       return current && state.participants[current]
@@ -315,29 +331,40 @@ export function resolveSlot(state: TournamentState, match: Match, slot: 'A' | 'B
       // re-reads the table on the next resolve.
       const ranking = state.radball?.ten?.rankings[source.groupId];
       const teamId = ranking?.[source.rank - 1];
+
       if (teamId && state.participants[teamId]) return { status: 'filled', participantId: teamId };
       const group = state.radball?.groups[source.groupId];
+
       if (!group) return { status: 'empty' };
+
       // The group exists and owns this position, so the ranking simply is not
       // published yet: the group's fixtures are still being played. Pending, not
       // empty -- "empty" would walk the other side through and hand out a place
       // nobody played for.
       if (group.teamIds.length < source.rank) return { status: 'empty' };
+
       return { status: 'pending' };
     }
+
     case 'winner-of':
     case 'loser-of': {
       const feeder = state.matches[source.matchId];
+
       if (!feeder) return { status: 'empty' };
+
       if (feeder.state === 'CANCELLED') return { status: 'empty' };
+
       if (feeder.state === 'FINISHED') {
         const id = source.kind === 'winner-of' ? feeder.winnerId : feeder.loserId;
+
         return id && state.participants[id] ? { status: 'filled', participantId: id } : { status: 'empty' };
       }
+
       // The feeder is still playing: the slot is pending, never cached. This is
       // what makes resetting a finished match correctly un-fill the next round.
       return { status: 'pending' };
     }
+
     default:
       return { status: 'empty' };
   }
@@ -355,41 +382,9 @@ export function resolveSlot(state: TournamentState, match: Match, slot: 'A' | 'B
  */
 export { isOnField };
 
-/** Matches that only exist to pass someone through (byes). */
-export function isByeMatch(match: Match): boolean {
-  const a = match.slotA.kind === 'bye';
-  const b = match.slotB.kind === 'bye';
-  if (!a && !b) return false;
-  // A bye only counts for the scoreboard if the match never really happened.
-  return match.history.length === 0;
-}
-
 export function participantName(state: TournamentState, id: string | null): string {
   if (!id) return 'TBD';
   const p = state.participants[id];
+
   return p ? p.name : 'Unknown';
-}
-
-export function matchLabel(match: Match): string {
-  return `${match.roundName} · match ${match.position + 1}`;
-}
-
-/**
- * Human sentence for what a slot is still waiting on. A `group-rank` slot waits
- * for its group's table, which the host reads far better as "Group A 1st place"
- * than as "a feeder match".
- */
-export function slotSourceLabel(state: TournamentState, match: Match, slot: 'A' | 'B'): string {
-  const source = slotSource(match, slot);
-  if (source.kind === 'group-rank') {
-    const group = state.radball?.groups[source.groupId];
-    return `${group?.name ?? 'Group'} ${ordinal(source.rank)} place`;
-  }
-  if (source.kind === 'winner-of' || source.kind === 'loser-of') {
-    const feeder = state.matches[source.matchId];
-    const what = source.kind === 'winner-of' ? 'winner' : 'loser';
-    return feeder ? `${what} of ${feeder.roundName}` : 'a feeder match';
-  }
-  if (source.kind === 'participant') return 'a participant';
-  return 'nobody';
 }

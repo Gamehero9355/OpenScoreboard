@@ -33,14 +33,18 @@ export function BracketPage() {
   const summary = useMemo(() => {
     if (!state) return null;
     const results = computeResults(state);
+
     const onFields = fieldIds(state)
       .map((fieldId) => {
         const id = state.fields[fieldId].matchId;
         const match = id ? state.matches[id] : null;
+
         if (!match) return null;
+
         return `${state.fields[fieldId].name}: ${nameOf(state, match.participantAId)} vs ${nameOf(state, match.participantBId)}`;
       })
       .filter((entry): entry is string => Boolean(entry));
+
     return { results, onFields };
   }, [state]);
 
@@ -166,9 +170,11 @@ export function BracketPage() {
 /** The widest qualification cut in the competition, for the status line. */
 function maxQualifies(state: NonNullable<ReturnType<typeof useLive>['state']>): number {
   let widest = 0;
+
   for (const groupId of state.radball?.groupOrder ?? []) {
     widest = Math.max(widest, state.radball?.groups[groupId]?.qualifies ?? 0);
   }
+
   return widest;
 }
 

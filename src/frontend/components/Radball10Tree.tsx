@@ -148,6 +148,7 @@ function GroupCard({ state, group }: { state: TournamentState; group: GroupSlot 
   const { t } = useI18n();
   const table = state.radball?.tables[group.groupId] ?? [];
   const digest = groupFixtureDigest(state, group.groupId);
+
   return (
     <article className={cx('rbt__card', group.complete && 'rbt__card--complete')}>
       <header className="rbt__card-head">
@@ -330,10 +331,13 @@ function useSlotFeeds(rows: FinalPhaseRow[]): SlotWire[] {
   // to and a line to nowhere is worse than no line.
   return useMemo(() => {
     const wanted = new Set<string>();
+
     for (const row of rows) {
       if (row.slotAKey) wanted.add(row.slotAKey);
+
       if (row.slotBKey) wanted.add(row.slotBKey);
     }
+
     return [...wanted].map((key) => ({ from: key, to: key }));
   }, [rows]);
 }
@@ -353,9 +357,11 @@ function SlotFeeds({ wires }: { wires: SlotWire[] }) {
     const draw = () => {
       const svg = box.current;
       const root = svg?.closest('.rbt');
+
       if (!svg || !root) return;
       const base = root.getBoundingClientRect();
       const out: { d: string; key: string }[] = [];
+
       if (base.width === 0) return;
 
       // The wire leaves the *panel edge*, not the position cell.
@@ -366,10 +372,13 @@ function SlotFeeds({ wires }: { wires: SlotWire[] }) {
       // every line in the gutter between the two panels, where it can be
       // followed.
       const panel = root.querySelector<HTMLElement>('.rbt__section--groups');
+
       if (!panel) {
         setPaths([]);
+
         return;
       }
+
       const panelRect = panel.getBoundingClientRect();
       const gate = panelRect.right - base.left;
       // The wire stops at the final phase panel's *border*, not at the side text.
@@ -377,15 +386,19 @@ function SlotFeeds({ wires }: { wires: SlotWire[] }) {
       // pixels across the panel edge -- the line appeared to enter the card it
       // was meant to sit outside of.
       const landing = root.querySelector<HTMLElement>('.rbt__section--final');
+
       if (!landing) {
         setPaths([]);
+
         return;
       }
+
       const landingEdge = landing.getBoundingClientRect().left - base.left;
 
       for (const wire of wires) {
         const from = root.querySelector<HTMLElement>(`.rbt__pos[data-slot="${CSS.escape(wire.from)}"]`);
         const to = root.querySelector<HTMLElement>(`.rbt__side[data-slot="${CSS.escape(wire.to)}"]`);
+
         if (!from || !to) continue;
         const a = from.getBoundingClientRect();
         const b = to.getBoundingClientRect();
@@ -410,14 +423,17 @@ function SlotFeeds({ wires }: { wires: SlotWire[] }) {
           d: `M ${gate} ${y1} L ${out1} ${y1} C ${mid} ${y1}, ${mid} ${y2}, ${in1} ${y2} L ${x2} ${y2}`,
         });
       }
+
       setPaths(out);
     };
 
     draw();
     const observer = new ResizeObserver(draw);
     const root = box.current?.closest('.rbt');
+
     if (root) observer.observe(root);
     window.addEventListener('resize', draw);
+
     return () => {
       observer.disconnect();
       window.removeEventListener('resize', draw);
@@ -452,12 +468,14 @@ function SlotFeeds({ wires }: { wires: SlotWire[] }) {
  */
 function FinalPhaseList({ state, rows }: { state: TournamentState; rows: FinalPhaseRow[] }) {
   const { t } = useI18n();
+
   return (
     <ol className="rbt__ladder">
       {rows.map((row) => {
         const done = row.state === 'FINISHED';
         const winnerA = done && row.match?.winnerId === row.match?.participantAId && row.match?.winnerId !== null;
         const winnerB = done && row.match?.winnerId === row.match?.participantBId && row.match?.winnerId !== null;
+
         return (
           <li
             key={row.key}
@@ -481,7 +499,7 @@ function FinalPhaseList({ state, rows }: { state: TournamentState; rows: FinalPh
             </span>
             <span className="rbt__row-status">
               {row.blockedBy ? (
-                <span className="rbt__row-blocked tiny">waiting: {row.blockedBy}</span>
+                <span className="rbt__row-blocked tiny">{t('radball10.waitingFor', { names: row.blockedBy })}</span>
               ) : row.fieldId ? (
                 <span className="tiny dim">
                   {fieldDisplayName(state.fields[row.fieldId]?.name, row.fieldId, asTranslate(t))}

@@ -16,6 +16,27 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { LiveClient } from '../src/frontend/lib/live';
+import type { ClientMessage, FieldId, Match } from '../src/shared/types';
+
+/**
+ * The full-state frame the server sends on hello and on every resync. The
+ * client reads seq, matches and fields off it; the rest of the state slice
+ * stays empty because these fixtures never exercise it.
+ */
+interface StateFrame {
+  t: 'state';
+  state: {
+    protocol: number;
+    state: { seq: number; updatedAt: number; matches: Record<string, Match>; fields: Record<FieldId, never> };
+    network: null;
+    links: [];
+    role: string;
+    tokenScope: null;
+  };
+}
+
+/** The frames these tests feed a socket: a full state, a queue delta, an ack. */
+type TestFrame = StateFrame | { t: 'delta'; delta: { seq: number; updatedAt: number } } | { t: 'ack'; requestId: string; ok: boolean };
 
 interface FakeSocket {
   url: string;
@@ -28,8 +49,8 @@ interface FakeSocket {
   closeCount: number;
   send: (data: string) => void;
   close: () => void;
-  /** Deliver a `t: 'live'` frame, as the server does. */
-  deliver: (message: unknown) => void;
+  /** Deliver a server frame, as the ws hub does. */
+  deliver: (message: TestFrame) => void;
 }
 
 const CLOSED = 3;
@@ -40,8 +61,11 @@ const CLOSED = 3;
  * drains explicitly keeps the ordering observable instead of timer-dependent.
  */
 let sockets: FakeSocket[] = [];
+
 let closeQueue: Array<() => void> = [];
+
 let timers: Array<() => void> = [];
+
 let intervals = 0;
 
 class FakeWebSocket {
@@ -59,7 +83,7 @@ class FakeWebSocket {
   closeCount = 0;
 
   constructor(public url: string) {
-    sockets.push(this as unknown as FakeSocket);
+    sockets.push(this);
   }
 
   send(data: string): void {
@@ -68,12 +92,13 @@ class FakeWebSocket {
 
   close(): void {
     this.closeCount += 1;
+
     if (this.readyState === CLOSED) return;
     this.readyState = CLOSED;
     closeQueue.push(() => this.onclose?.());
   }
 
-  deliver(message: unknown): void {
+  deliver(message: TestFrame): void {
     this.onmessage?.({ data: JSON.stringify(message) });
   }
 }
@@ -82,6 +107,7 @@ class FakeWebSocket {
 function drainCloses(): void {
   const queued = closeQueue;
   closeQueue = [];
+
   for (const run of queued) run();
 }
 
@@ -89,10 +115,13 @@ function drainCloses(): void {
 function drainTimers(): void {
   const queued = timers;
   timers = [];
+
   for (const run of queued) run();
 }
 
-const globals = globalThis as Record<string, unknown>;
+// SAFETY: Node exposes these globals as accessor properties the tests replace wholesale; the intersection only names the keys stub() writes
+const globals = globalThis as typeof globalThis & Record<string, PropertyDescriptor['value']>;
+
 let saved: Array<[string, PropertyDescriptor | undefined]> = [];
 
 /**
@@ -100,7 +129,7 @@ let saved: Array<[string, PropertyDescriptor | undefined]> = [];
  * plain assignment throws. Define rather than assign, and remember the original
  * descriptor so `afterEach` can put it back exactly as it was.
  */
-function stub(key: string, value: unknown): void {
+function stub(key: string, value: PropertyDescriptor['value']): void {
   saved.push([key, Object.getOwnPropertyDescriptor(globals, key)]);
   Object.defineProperty(globals, key, { value, configurable: true, writable: true });
 }
@@ -118,11 +147,13 @@ beforeEach(() => {
     location: globals.location,
     setTimeout: (fn: () => void) => {
       timers.push(fn);
+
       return timers.length;
     },
     clearTimeout: () => {},
     setInterval: () => {
       intervals += 1;
+
       return intervals;
     },
     clearInterval: () => {},
@@ -136,14 +167,16 @@ afterEach(() => {
     if (descriptor) Object.defineProperty(globals, key, descriptor);
     else delete globals[key];
   }
+
   saved = [];
 });
 
 /** The full-state frame the server sends on hello and on every resync. */
-function stateFrame(seq: number): unknown {
+function stateFrame(seq: number): StateFrame {
   return {
     t: 'state',
     state: {
+      protocol: 2,
       state: { seq, updatedAt: seq, matches: {}, fields: {} },
       network: null,
       links: [],
@@ -159,6 +192,7 @@ function openSocket(index: number): FakeSocket {
   socket.readyState = FakeWebSocket.OPEN;
   socket.onopen?.();
   socket.deliver(stateFrame(1));
+
   return socket;
 }
 
@@ -169,6 +203,7 @@ function connectedClient(pin: string | null = null): LiveClient {
   expect(sockets).toHaveLength(1);
   openSocket(0);
   expect(client.getSnapshot().connection).toBe('live');
+
   return client;
 }
 
@@ -220,10 +255,19 @@ describe('socket replacement', () => {
     openSocket(1);
     drainCloses();
 
-    const hello = (socket: FakeSocket) =>
-      socket.sent.map((raw) => JSON.parse(raw) as { t: string; pin?: string }).find((m) => m.t === 'hello');
-    expect(hello(sockets[0])?.pin).toBeUndefined();
-    expect(hello(sockets[1])?.pin).toBe('4321');
+    const helloPin = (socket: FakeSocket): string | null | undefined => {
+      for (const raw of socket.sent) {
+        // SAFETY: the frame is one LiveClient itself serialised, which is the documented ClientHelloMessage shape
+        const message = JSON.parse(raw) as ClientMessage;
+
+        if (message.t === 'hello') return message.pin;
+      }
+
+      return undefined;
+    };
+
+    expect(helloPin(sockets[0])).toBeUndefined();
+    expect(helloPin(sockets[1])).toBe('4321');
   });
 
   it('does not fail the pending commands of the live connection', async () => {
@@ -240,10 +284,17 @@ describe('socket replacement', () => {
     expect(client.getSnapshot().pending).toBe(1);
     expect(client.getSnapshot().connection).toBe('live');
 
-    const sent = sockets[1].sent.map((raw) => JSON.parse(raw) as { t: string; requestId?: string });
-    const requestId = sent.find((m) => m.t === 'cmd')?.requestId;
+    let requestId: string | undefined;
+
+    for (const raw of sockets[1].sent) {
+      // SAFETY: the frame is one LiveClient itself serialised, which is the documented ClientCommandMessage shape
+      const message = JSON.parse(raw) as ClientMessage;
+
+      if (message.t === 'cmd') requestId = message.requestId;
+    }
+
     expect(requestId).toBeDefined();
-    sockets[1].deliver({ t: 'ack', requestId, ok: true });
+    sockets[1].deliver({ t: 'ack', requestId: requestId!, ok: true });
     await expect(result).resolves.toMatchObject({ ok: true });
   });
 });

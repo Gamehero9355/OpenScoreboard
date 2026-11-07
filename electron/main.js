@@ -12,15 +12,22 @@
 'use strict';
 
 const { app, BrowserWindow, Menu, dialog, shell, screen } = require('electron');
+
 const { join } = require('node:path');
 
 const DEV_URL = process.env.TSB_DEV_URL || '';
+
 let server = null;
+
 let baseUrl = '';
+
 let adminUrl = '';
+
 let shuttingDown = false;
+
 /** Windows that belong to the event (dashboards, displays), keyed by route. */
 const windows = new Map();
+
 /** Origins the app window may load: the local server itself, nothing else. */
 const ownOrigins = new Set();
 
@@ -31,6 +38,28 @@ const BOOT_PAGE_URL = `data:text/html,${encodeURIComponent(
 )}`;
 
 /**
+ * Re-read the server's live network info, so the guard and the join address
+ * follow a LAN address that changed after startup. DHCP re-assigns and access
+ * points get switched -- routine at venues -- and the server re-detects both;
+ * an origin set frozen at boot would shunt every in-app navigation to the
+ * system browser and make "Copy join address" hand out a dead URL.
+ */
+function refreshOrigins() {
+  if (!server) return;
+  const url = server.network().url || server.url;
+
+  if (url && url !== baseUrl) baseUrl = url;
+
+  try {
+    ownOrigins.add(new URL(url).origin);
+  } catch {
+    /* an unreadable base URL still leaves the loopback fallback below */
+  }
+
+  ownOrigins.add(`http://127.0.0.1:${server.port}`);
+}
+
+/**
  * True when `url` points at the local server.
  *
  * Compared by origin, never by a string prefix: `'http://127.0.0.1'.startsWith`
@@ -38,6 +67,8 @@ const BOOT_PAGE_URL = `data:text/html,${encodeURIComponent(
  * machine entirely. A malformed URL belongs to nobody, so it is refused.
  */
 function isOwnUrl(url) {
+  refreshOrigins();
+
   try {
     return ownOrigins.has(new URL(url).origin);
   } catch {
@@ -54,6 +85,7 @@ if (!app.requestSingleInstanceLock()) {
 } else {
   app.on('second-instance', () => {
     const first = windows.values().next().value;
+
     if (first && !first.isDestroyed()) {
       if (first.isMinimized()) first.restore();
       first.focus();
@@ -77,9 +109,20 @@ async function start() {
   // Vite dev server is used and the backend is started separately by `npm run dev`.
   if (DEV_URL) {
     baseUrl = DEV_URL.replace(/\/$/, '');
+
+    // The dev server is ours too: without it in the set, the navigation guard
+    // would shunt in-app navigations (display routes, window.open) to the
+    // system browser because `isOwnUrl` knows no origin at all.
+    try {
+      ownOrigins.add(new URL(DEV_URL).origin);
+    } catch {
+      /* an unreadable DEV_URL falls back to loopback handling below */
+    }
+
     buildMenu(dataDir);
     openWindow('host', '/host', { width: 1500, height: 940 });
     focusMeetingDisplay();
+
     return;
   }
 
@@ -104,18 +147,29 @@ async function start() {
   } catch {
     /* an unreadable base URL still leaves the loopback fallback below */
   }
+
   ownOrigins.add(`http://127.0.0.1:${server.port}`);
 
   buildMenu(dataDir);
-  hostWin.loadURL(adminUrl);
+  // A failed load (server died between listen and load, a hardening tool
+  // blocking loopback) must not leave the boot page up forever with no error.
+  hostWin.loadURL(adminUrl).catch(() => {
+    hostWin.loadURL(
+      `data:text/html,${encodeURIComponent(
+        '<!doctype html><html><body style="margin:0;height:100vh;display:grid;place-items:center;background:#0b0d10;color:#8b93a1;font:15px system-ui,sans-serif"><p>The local server did not answer. Restart the app.</p></body></html>',
+      )}`,
+    ).catch(() => undefined);
+  });
   focusMeetingDisplay();
 }
 
 /** Open (or focus) a window for one route of the app. */
 function openWindow(key, path, options = {}) {
   const existing = windows.get(key);
+
   if (existing && !existing.isDestroyed()) {
     existing.focus();
+
     return existing;
   }
 
@@ -146,7 +200,9 @@ function openWindow(key, path, options = {}) {
     if (isOwnUrl(url)) {
       return { action: 'allow', overrideBrowserWindowOptions: { backgroundColor: '#0b0d10' } };
     }
+
     void shell.openExternal(url);
+
     return { action: 'deny' };
   });
   win.webContents.on('will-navigate', (event, url) => {
@@ -170,7 +226,9 @@ function openWindow(key, path, options = {}) {
   if (options.fullscreen) win.setFullScreen(true);
 
   windows.set(key, win);
+
   if (options.display) placeOnDisplay(win, options.display);
+
   return win;
 }
 
@@ -178,14 +236,17 @@ function openWindow(key, path, options = {}) {
 function placeOnDisplay(win, index) {
   const displays = screen.getAllDisplays();
   const target = displays[index];
+
   if (!target) return;
   const bounds = target.bounds;
   win.setBounds({ x: bounds.x + 40, y: bounds.y + 40, width: Math.min(1600, bounds.width - 80), height: Math.min(1000, bounds.height - 80) });
+
   if (displays.length > 1) win.setFullScreen(true);
 }
 
 function focusMeetingDisplay() {
   const displays = screen.getAllDisplays();
+
   if (displays.length < 2) return;
   // A second screen is almost always the hall projector: put the board on it.
   openWindow('display', '/display', { display: 1, fullscreen: true, width: 1280, height: 720 });
@@ -198,10 +259,12 @@ function focusMeetingDisplay() {
 function fieldNames() {
   try {
     const names = server?.store?.state?.settings?.fieldNames;
+
     if (Array.isArray(names) && names.length > 0) return names.slice(0, 8);
   } catch {
     /* fall through to the default */
   }
+
   return ['Field 1', 'Field 2'];
 }
 
@@ -219,11 +282,16 @@ function buildMenu(dataDir) {
           accelerator: 'CmdOrCtrl+1',
           click: () => openWindow('host', '/host'),
         },
-        ...names.map((name, index) => ({
-          label: `${name} operator`,
-          ...(accelerators[index] ? { accelerator: accelerators[index] } : {}),
-          click: () => openWindow(`field${index + 1}`, `/field/${index + 1}`, { width: 520, height: 900 }),
-        })),
+        ...names.map((name, index) => {
+          const entry = {
+            label: `${name} operator`,
+            click: () => openWindow(`field${index + 1}`, `/field/${index + 1}`, { width: 520, height: 900 }),
+          };
+
+          if (accelerators[index]) entry.accelerator = accelerators[index];
+
+          return entry;
+        }),
         { type: 'separator' },
         {
           label: names.length > 1 ? `Live display (all ${names.length} fields)` : 'Live display',
@@ -266,6 +334,7 @@ function buildMenu(dataDir) {
           accelerator: 'F11',
           click: () => {
             const win = BrowserWindow.getFocusedWindow();
+
             if (win) win.setFullScreen(!win.isFullScreen());
           },
         },
@@ -291,8 +360,10 @@ function buildMenu(dataDir) {
           label: 'Copy join address',
           click: async () => {
             const { clipboard } = require('electron');
+            refreshOrigins();
             clipboard.writeText(baseUrl);
             const win = windows.get('host');
+
             if (win) win.focus();
           },
         },
@@ -321,7 +392,7 @@ function buildMenu(dataDir) {
               type: 'info',
               title: 'Tournament Scoreboard',
               message: `Tournament Scoreboard ${app.getVersion()}`,
-              detail: `Local server: ${baseUrl}\nData folder: ${dataDir}\n\nRuns entirely offline on your own network.`,
+              detail: `Local server: ${(server && server.network().url) || baseUrl}\nData folder: ${dataDir}\n\nRuns entirely offline on your own network.`,
             }),
         },
       ],
@@ -344,7 +415,8 @@ app.on('before-quit', (event) => {
   shuttingDown = true;
   event.preventDefault();
   const timeout = setTimeout(() => app.exit(0), 4000);
-  if (typeof timeout.unref === 'function') timeout.unref();
+
+  timeout.unref();
   server
     .close()
     .catch(() => undefined)

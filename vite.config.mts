@@ -4,6 +4,9 @@ import { isAbsolute, join, resolve } from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 
+// The backend reads the same variable (StartOptions port fallback), so setting
+// PORT aligns both halves of the dev stack even when the persisted settings
+// port differs. Defaults to the documented :3000.
 const BACKEND_PORT = Number(process.env.PORT || 3000);
 
 /**
@@ -30,6 +33,7 @@ export function buildFingerprint(emittedFilenames: string[]): string {
  */
 function stampServiceWorkerCache(): Plugin {
   let outDir = '';
+
   return {
     name: 'tsb-stamp-service-worker-cache',
     configResolved(config) {
@@ -41,6 +45,7 @@ function stampServiceWorkerCache(): Plugin {
     writeBundle(_options, bundle) {
       const buildId = buildFingerprint(Object.keys(bundle));
       const file = join(outDir, 'sw.js');
+
       try {
         writeFileSync(file, readFileSync(file, 'utf8').replace(/__BUILD_ID__/g, buildId), 'utf8');
       } catch {

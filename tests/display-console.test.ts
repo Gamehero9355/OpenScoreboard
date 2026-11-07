@@ -20,8 +20,8 @@ import {
 import type { DisplayScreen, FieldId } from '../src/shared/types';
 
 /** A hall with two fields showing two different pictures. */
-const screens: Record<string, DisplayScreen> = { '1': 'clock', '2': 'standings' };
-const screenOf = (id: FieldId): DisplayScreen => screens[id] ?? 'scores';
+const screenOf = (id: FieldId): DisplayScreen =>
+  id === '1' ? 'clock' : id === '2' ? 'standings' : 'scores';
 
 describe('what is on the wall', () => {
   it('answers for the field that is open, and only for it', () => {
@@ -39,8 +39,8 @@ describe('what is on the wall', () => {
   });
 
   it('answers with one screen while the fields agree', () => {
-    const same: Record<string, DisplayScreen> = { '1': 'clock', '2': 'clock' };
-    expect(displayStatusFor('all', ['1', '2'], (id) => same[id] ?? 'scores')).toEqual({
+    const same = (id: FieldId): DisplayScreen => (id === '1' || id === '2' ? 'clock' : 'scores');
+    expect(displayStatusFor('all', ['1', '2'], same)).toEqual({
       kind: 'all',
       screen: 'clock',
     });

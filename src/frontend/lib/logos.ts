@@ -21,29 +21,47 @@ export const FALLBACK_LOGO_FILE = 'default.svg';
 const EMPTY: LogoIndex = { files: [], defaultFile: null, dir: '', exists: false };
 
 let cached: LogoIndex | null = null;
+
 let inflight: Promise<LogoIndex> | null = null;
+
 const listeners = new Set<(index: LogoIndex) => void>();
 
 function publish(index: LogoIndex): LogoIndex {
   cached = index;
+
   for (const listener of listeners) listener(index);
+
   return index;
 }
 
 async function fetchIndex(): Promise<LogoIndex> {
   if (cached) return cached;
+
   if (!inflight) {
     inflight = fetch('/api/logos', { cache: 'no-store' })
       .then(async (response) => {
         if (!response.ok) throw new Error('logo list unavailable');
-        return (await response.json()) as LogoIndex;
+
+        const index: LogoIndex = await response.json();
+
+        return index;
       })
-      .catch(() => EMPTY)
       .then((index) => {
         inflight = null;
+
         return publish({ ...EMPTY, ...index });
+      })
+      .catch(() => {
+        // A failed fetch answers EMPTY for this caller but is deliberately
+        // not published into `cached`: the server answering slowly at startup
+        // must not cost the folder's crests for the whole session. The next
+        // subscriber retries.
+        inflight = null;
+
+        return EMPTY;
       });
   }
+
   return inflight;
 }
 
@@ -52,18 +70,22 @@ export function useLogos(): LogoIndex {
   const [index, setIndex] = useState<LogoIndex>(() => cached ?? EMPTY);
   useEffect(() => {
     let live = true;
+
     const onChange = (next: LogoIndex) => {
       if (live) setIndex(next);
     };
+
     listeners.add(onChange);
     void fetchIndex().then((next) => {
       if (live) setIndex(next);
     });
+
     return () => {
       live = false;
       listeners.delete(onChange);
     };
   }, []);
+
   return index;
 }
 
@@ -75,6 +97,7 @@ export function useLogos(): LogoIndex {
  */
 export function refreshLogos(): Promise<LogoIndex> {
   cached = null;
+
   return fetchIndex();
 }
 
@@ -87,6 +110,7 @@ export function refreshLogos(): Promise<LogoIndex> {
  */
 export function logoSrc(logo: string | null | undefined, index: LogoIndex | null): string | null {
   const chosen = logo?.trim() ? logo.trim() : (index?.defaultFile ?? FALLBACK_LOGO_FILE);
+
   return `/logos/${encodeURIComponent(chosen)}`;
 }
 
@@ -100,5 +124,6 @@ export function logoSrc(logo: string | null | undefined, index: LogoIndex | null
 export function resolvableLogo(logo: string | null | undefined, index: LogoIndex | null): string | null {
   if (!index) return null;
   const chosen = logo?.trim() ? logo.trim() : (index.defaultFile ?? FALLBACK_LOGO_FILE);
+
   return index.files.includes(chosen) ? chosen : null;
 }

@@ -36,7 +36,7 @@ import { startMatch } from '../src/backend/tournament/matchops';
 import { adminCtx, createTestStore, playableMatches, run, type TestStore } from './helpers';
 
 /** Build the event shape the engine pushes, for the renderer tests. */
-function event(text: EventText, message: string): AppEvent {
+function event(text: EventText | undefined, message: string): AppEvent {
   return {
     seq: 1,
     ts: 0,
@@ -67,6 +67,7 @@ describe('the engine sentence table', () => {
     // compares German against the table the server renders from, which is the
     // pair that has to agree for a value to arrive at all.
     const names = (template: string) => [...(template.match(/\{(\w+)\}/g) ?? [])].sort();
+
     for (const key of EVENT_TEXT_KEYS) {
       expect(names(MESSAGES.de[key]), `${key} (de)`).toEqual(names(EVENT_TEXTS[key]));
     }
@@ -155,15 +156,17 @@ describe('reading a server sentence in German', () => {
 
 describe('falling back to the stored wording', () => {
   it('renders a line with no key exactly as it was written', () => {
-    const bare = event(undefined as never, 'Participant added: Anna');
-    delete (bare as { text?: unknown }).text;
+    const bare = event(undefined, 'Participant added: Anna');
+    delete bare.text;
     setActiveLocale('de');
     expect(eventLine(bare)).toBe('Participant added: Anna');
   });
 
   it('falls back when the key belongs to a build this one does not know', () => {
     setActiveLocale('de');
-    expect(sentenceLine({ key: 'event.fromTheFuture' } as unknown as EventText, 'Something happened.')).toBe(
+    const unknownKey: string = 'event.fromTheFuture';
+    // SAFETY: the key is deliberately one this build's catalogue does not ship — exercising the fallback is the point
+    expect(sentenceLine({ key: unknownKey } as EventText, 'Something happened.')).toBe(
       'Something happened.',
     );
   });
@@ -173,6 +176,7 @@ describe('falling back to the stored wording', () => {
       { key: 'event.matchStarted', params: { round: 'Round 3', field: 'Field 1' } },
       'Round 3 started on Field 1.',
     );
+
     expect(eventLine(started)).toBe('Round 3 started on Field 1.');
   });
 });
@@ -239,8 +243,8 @@ describe('the engine pushes a translatable line', () => {
     // The name mapping itself is asserted literally above; this asserts the
     // wiring: the key reached the state, and the renderer put the translated
     // name and the sentence together without the engine knowing any German.
-    expect(eventLine(started as AppEvent)).toBe(`${roundNameLabel(match.roundName)} auf Field 1 gestartet.`);
-    expect(eventLine(started as AppEvent)).toMatch(/gestartet\.$/);
+    expect(eventLine(started!)).toBe(`${roundNameLabel(match.roundName)} auf Field 1 gestartet.`);
+    expect(eventLine(started!)).toMatch(/gestartet\.$/);
   });
 
   it('keeps the score line as free text, because it reads the same in both', () => {

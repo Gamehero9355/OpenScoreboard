@@ -8,13 +8,13 @@
  */
 import { useState } from 'react';
 import type { FieldId, JoinLink, Match, TournamentState } from '../../shared/types';
-import { fieldDisplayName, homeFieldOf, nameOf, isRealMatch, waitingReason } from '../../shared/matchUtils';
+import { fieldDisplayName, homeFieldOf, nameOf, openMatches, waitingReason } from '../../shared/matchUtils';
 import { asTranslate, useI18n } from '../lib/useI18n';
 import { live } from '../lib/live';
-import { cx, formatTime, keyOf } from '../lib/util';
-import { Badge, Button, CopyableUrl, Empty, MatchStateBadge } from './primitives';
+import { formatTime, keyOf } from '../lib/util';
+import { Badge, Button, CopyableUrl } from './primitives';
 import { QrCode } from './QrPanel';
-import { FieldTitleBar, MatchClock, ScoreBlock } from './scoreboard';
+import { FieldTitleBar, ScoreBlock } from './scoreboard';
 import { IconLock, IconQr, IconRedo, IconSwap, IconUndo } from './icons';
 
 export interface FieldCardProps {
@@ -92,9 +92,14 @@ function FieldQrCodes({
   hasTournament: boolean;
   fieldName: string;
 }) {
-  const [open, setOpen] = useState(true);
+  // QR links are important during setup, but the field queue is the routine
+  // action during play. Keep the links available without letting them push the
+  // queue below the first screen by default.
+  const [open, setOpen] = useState(false);
   const { t } = useI18n();
+
   if (!operatorLink && !displayLink) return null;
+
   return (
     <div className="stack g2" style={{ borderTop: '1px solid var(--line)', paddingTop: 'var(--space-3)' }}>
       <div className="between">
@@ -142,6 +147,7 @@ function FieldQrCodes({
 function FieldQrTile({ link, title, hint }: { link: JoinLink; title: string; hint: string }) {
   const { t } = useI18n();
   const [copied, setCopied] = useState(false);
+
   return (
     <div className="stack g2">
       <span className="tiny dim">{title}</span>
@@ -168,11 +174,14 @@ function IdleField({ state, fieldId, onAssign }: FieldCardProps) {
   const assignTop = async () => {
     if (!suggestion) {
       onAssign(fieldId);
+
       return;
     }
+
     setBusy(true);
     const result = await live.command('match.assign', { matchId: suggestion.id, fieldId });
     setBusy(false);
+
     if (!result.ok) live.pushToast('warn', result.error ?? t('err.generic'));
   };
 
@@ -223,6 +232,7 @@ function LiveMatch({
   const halftime = match.state === 'HALFTIME';
   const finished = match.state === 'FINISHED';
   const playable = Boolean(match.participantAId && match.participantBId);
+
   /**
    * Whether the break can still be called: a match played in two halves, still
    * in the first of them, and under way. The button appears exactly while it
@@ -329,7 +339,7 @@ function LiveMatch({
           </Button>
         ) : null}
         <Button tone="danger" disabled={finished || !playable} onClick={() => onEndMatch(match)}>
-          {t('action.finish')}
+          {t('action.chooseWinnerFinish')}
         </Button>
       </div>
 
@@ -358,7 +368,7 @@ function LiveMatch({
           disabled={finished || !playable}
           title={t('fc.finishFromScore')}
         >
-          {t('action.finish')}
+          {t('action.finishFromScore')}
         </Button>
       </div>
 
@@ -426,36 +436,16 @@ function LiveMatch({
  * field's queue.
  */
 function suggestNext(state: TournamentState, fieldId: FieldId): Match | null {
-  const rank = new Map(state.matchOrder.map((id, index) => [id, index]));
-  const ready = Object.values(state.matches).filter(
+  // `openMatches` is the ordering every queue panel shows (bracket rank, then
+  // round, then position) -- suggesting by rank alone would disagree with the
+  // list right above it whenever round or position decides the tie.
+  const ready = openMatches(state).filter(
     (match) => match.state === 'READY' && !match.fieldId && match.participantAId && match.participantBId,
   );
-  ready.sort((a, b) => (rank.get(a.id) ?? 9999) - (rank.get(b.id) ?? 9999));
-  const own = ready.find((match) => homeFieldOf(state, match) === fieldId);
-  if (own) return own;
-  return ready.find((match) => homeFieldOf(state, match) === null) ?? null;
-}
 
-/** Compact "what is on the fields" summary used by the sidebar. */
-export function FieldSummary({ state, fieldId }: { state: TournamentState; fieldId: FieldId }) {
-  const { t } = useI18n();
-  const field = state.fields[fieldId];
-  const match = field.matchId ? state.matches[field.matchId] ?? null : null;
-  if (!match) {
-    return <Empty>{`${fieldDisplayName(field.name, fieldId, asTranslate(t))} ${t('field.free')}`}</Empty>;
-  }
-  return (
-    <div className="compact-list__row">
-      <span className="tiny faint nowrap">{fieldDisplayName(field.name, fieldId, asTranslate(t))}</span>
-      <span className="grow nowrap">
-        {nameOf(state, match.participantAId)} <span className="faint">vs</span>{' '}
-        {nameOf(state, match.participantBId)}
-      </span>
-      <span className={cx('tnum', 'small')}>
-        <strong>{match.scoreA}</strong> : <strong>{match.scoreB}</strong>
-      </span>
-      {match.state === 'FINISHED' ? <MatchStateBadge state={match.state} /> : <MatchClock match={match} />}
-      {isRealMatch(match) ? null : <span className="tiny faint">{t('fc.noScore')}</span>}
-    </div>
-  );
+  const own = ready.find((match) => homeFieldOf(state, match) === fieldId);
+
+  if (own) return own;
+
+  return ready.find((match) => homeFieldOf(state, match) === null) ?? null;
 }

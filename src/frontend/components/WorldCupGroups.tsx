@@ -33,6 +33,7 @@ export interface WorldCupGroupsProps {
 
 export function WorldCupGroups({ groups }: WorldCupGroupsProps) {
   const { t } = useI18n();
+
   return (
     <div className="wc-groups">
       <div className="wc-groups__cols">
@@ -68,8 +69,8 @@ export function WorldCupGroups({ groups }: WorldCupGroupsProps) {
 
       <p className="hint">
         {t('radball.wcExplainer', {
-          a: groups[0]?.teams.length || 1,
-          b: groups[1]?.teams.length || 1,
+          a: groups[0]?.teams.length ?? 0,
+          b: groups[1]?.teams.length ?? 0,
         })}
       </p>
     </div>

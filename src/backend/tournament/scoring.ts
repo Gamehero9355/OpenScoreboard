@@ -10,6 +10,7 @@ import { radballDecisionSec, radballMatchSec } from '../../shared/types';
 import { EngineError } from '../util/errors';
 import { MAX_MATCH_HISTORY } from './defaults';
 import { recalculateRadball } from './radball';
+import { finaliseTournament, resolveBracket } from './resolve';
 import {
   type Ctx,
   type Mutation,
@@ -21,7 +22,13 @@ import {
   touchMatch,
 } from './state';
 
-function scores(match: Match): { a: number; b: number } {
+/** The two scores of a match, in display order. */
+type MatchScore = {
+  a: number;
+  b: number;
+};
+
+function scores(match: Match): MatchScore {
   return { a: match.scoreA, b: match.scoreB };
 }
 
@@ -38,6 +45,7 @@ function applyScores(match: Match, a: number, b: number): void {
  */
 function pushHistory(match: Match, action: ScoreAction): void {
   match.history.push(action);
+
   if (match.history.length > MAX_MATCH_HISTORY) match.history.splice(0, match.history.length - MAX_MATCH_HISTORY);
 }
 
@@ -66,14 +74,18 @@ function record(
     nextB: next.b,
     note,
   };
+
   pushHistory(match, action);
   match.redoStack = [];
+
   return action;
 }
 
 export function requireMatch(state: TournamentState, matchId: string): Match {
   const match = state.matches[matchId];
+
   if (!match) throw new EngineError('MATCH_NOT_FOUND', 'That match no longer exists.');
+
   return match;
 }
 
@@ -81,9 +93,11 @@ function requireEditable(match: Match, _ctx: Ctx): void {
   if (match.state === 'FINISHED') {
     throw new EngineError('INVALID_STATE', 'This match is already finished. Reset or correct it first.');
   }
+
   if (match.state === 'CANCELLED') {
     throw new EngineError('INVALID_STATE', 'This match was cancelled. Reactivate it first.');
   }
+
   if (!match.participantAId || !match.participantBId) {
     throw new EngineError('INVALID_STATE', 'Both participants must be known before scoring.');
   }
@@ -102,13 +116,17 @@ export function updateScore(
   const prev = scores(match);
   const current = side === 'A' ? match.scoreA : match.scoreB;
   const target = current + delta;
+
   if (target < 0) {
     throw new EngineError('INVALID_SCORE', 'A score cannot go below zero. Use UNDO to remove a point.');
   }
+
   const max = state.settings.maxScore;
+
   if (max !== null && target > max) {
     throw new EngineError('INVALID_SCORE', `The configured maximum score is ${max}.`);
   }
+
   if (side === 'A') match.scoreA = target;
   else match.scoreB = target;
   const next = scores(match);
@@ -122,14 +140,17 @@ export function updateScore(
     fieldId: match.fieldId,
     data: { scoreA: next.a, scoreB: next.b },
   });
+
   const reachedTarget =
     max !== null && (match.scoreA >= max || match.scoreB >= max) && state.settings.winCondition !== 'manual';
-  if (reachedTarget) {
+
+  if (reachedTarget && max !== null) {
     notify(mut, 'info', {
       key: 'notify.targetReached',
-      params: { max: max as number, round: match.roundName },
+      params: { max, round: match.roundName },
     });
   }
+
   return action;
 }
 
@@ -146,9 +167,11 @@ export function updateScore(
 export function undoScore(state: TournamentState, match: Match, ctx: Ctx, mut: Mutation): ScoreAction {
   requireEditable(match, ctx);
   const action = match.history.pop();
+
   if (!action) {
     throw new EngineError('INVALID_STATE', 'There is nothing to undo for this match.');
   }
+
   applyScores(match, action.prevA, action.prevB);
   match.redoStack.push(action);
   touchMatch(mut, match.id);
@@ -162,15 +185,18 @@ export function undoScore(state: TournamentState, match: Match, ctx: Ctx, mut: M
     { matchId: match.id, fieldId: match.fieldId },
   );
   void state;
+
   return action;
 }
 
 export function redoScore(state: TournamentState, match: Match, ctx: Ctx, mut: Mutation): ScoreAction {
   requireEditable(match, ctx);
   const action = match.redoStack.pop();
+
   if (!action) {
     throw new EngineError('INVALID_STATE', 'There is nothing to redo for this match.');
   }
+
   applyScores(match, action.nextA, action.nextB);
   pushHistory(match, action);
   touchMatch(mut, match.id);
@@ -181,6 +207,7 @@ export function redoScore(state: TournamentState, match: Match, ctx: Ctx, mut: M
     { matchId: match.id, fieldId: match.fieldId },
   );
   void state;
+
   return action;
 }
 
@@ -194,20 +221,36 @@ export function correctScore(
   note: string | null,
 ): ScoreAction {
   const prev = scores(match);
+
   if (prev.a === scoreA && prev.b === scoreB) {
     throw new EngineError('INVALID_SCORE', 'The correction equals the current score.');
   }
+
   const allowed = match.state === 'FINISHED' || match.state === 'CANCELLED';
+
   if (allowed) {
     // Correcting a finished match must not silently break the bracket.
     assertNoDownstreamProgress(state, match);
-    match.state = 'READY';
+    // Same field handling as `resetScores`: a match that is no longer on its
+    // field goes back to the queue. Keeping the stale `fieldId` would drop it
+    // out of every engine queue (they all require an empty field) while the
+    // UI still lists it there.
+    const stillOnField = isOnField(state, match);
+
+    if (!stillOnField) match.fieldId = null;
+    match.state = stillOnField ? 'ASSIGNED' : 'READY';
     match.winnerId = null;
     match.loserId = null;
     match.finishedAt = null;
-    if (state.tournament) state.tournament.championId = null;
+
+    if (state.tournament) {
+      state.tournament.championId = null;
+      mut.tournament = true;
+    }
   }
+
   applyScores(match, scoreA, scoreB);
+
   const action = record(
     match,
     'correct',
@@ -219,6 +262,7 @@ export function correctScore(
     0,
     note,
   );
+
   touchMatch(mut, match.id);
   pushEvent(
     mut,
@@ -231,6 +275,16 @@ export function correctScore(
   // §30: a corrected result rolls back its consequences -- standings,
   // qualification, dependent decision matches -- and recalculates them.
   recalculateRadball(state, ctx, mut);
+
+  if (allowed) {
+    // The un-finished match has left its winner unset, so every downstream slot
+    // has to be re-derived from its feeder and the completion re-evaluated --
+    // the same pair `resetMatch` runs after `resetScores`. Without it, a
+    // corrected semifinal would leave the final holding the team that lost.
+    resolveBracket(state, ctx, mut);
+    finaliseTournament(state, ctx, mut);
+  }
+
   return action;
 }
 
@@ -249,18 +303,23 @@ export function correctScore(
 export function assertNoDownstreamProgress(state: TournamentState, match: Match): void {
   const groupId = match.radball?.groupId ?? null;
   const blockers: Match[] = [];
+
   for (const candidate of Object.values(state.matches)) {
     if (candidate.id === match.id) continue;
     const feedsFrom = feedsFromMatch(candidate.slotA, match.id);
     const feedsTo = feedsFromMatch(candidate.slotB, match.id);
+
     const feedsFromGroup =
       groupId !== null &&
       (readsGroupRank(candidate.slotA, groupId) || readsGroupRank(candidate.slotB, groupId));
+
     if (!feedsFrom && !feedsTo && !feedsFromGroup) continue;
+
     if (candidate.state === 'RUNNING' || candidate.state === 'PAUSED' || candidate.state === 'HALFTIME' || candidate.state === 'FINISHED') {
       blockers.push(candidate);
     }
   }
+
   if (blockers.length > 0) {
     throw new EngineError(
       'DOWNSTREAM_STARTED',
@@ -290,14 +349,19 @@ export function resetScores(
   record(match, 'reset', prev, { a: 0, b: 0 }, ctx, match.fieldId, null, 0, null);
   // Only keep the field link when the field still points back at this match.
   const stillOnField = isOnField(state, match);
+
   if (!stillOnField) match.fieldId = null;
   match.state = stillOnField ? 'ASSIGNED' : 'READY';
   match.winnerId = null;
   match.loserId = null;
   match.finishedAt = null;
   match.startedAt = null;
-  // A reset match is a fresh match: it has no half behind it yet.
+  // A reset match is a fresh match: it has no half behind it yet, and no
+  // decided shootout either -- `recordShootoutAttempt` refuses a decided one,
+  // and a level `finishMatch` would silently re-apply the stale winner.
   match.halftimeScore = null;
+
+  if (match.radball?.shootout) match.radball.shootout = null;
   resetTimer(match.timer, ctx.now);
   restoreConfiguredDuration(state, match);
   touchMatch(mut, match.id);
@@ -305,12 +369,14 @@ export function resetScores(
     matchId: match.id,
     fieldId: match.fieldId,
   });
+
   if (state.tournament && state.tournament.championId && state.tournament.status === 'COMPLETED') {
     state.tournament.status = 'RUNNING';
     state.tournament.championId = null;
     state.tournament.completedAt = null;
     mut.tournament = true;
   }
+
   recalculateRadball(state, ctx, mut);
 }
 
@@ -329,6 +395,7 @@ export function resetScores(
  */
 function restoreConfiguredDuration(state: TournamentState, match: Match): void {
   const competition = state.radball;
+
   if (!competition || !match.radball) return;
   const expected = match.radball.kind === 'decision' ? radballDecisionSec(competition.config) : radballMatchSec(competition.config);
   match.timer.durationSec = expected;

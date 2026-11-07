@@ -6,6 +6,7 @@
  * least 44px, and the page cannot be scrolled accidentally during a match.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { CommandPayload } from '../../shared/commands';
 import type { FieldId, Match } from '../../shared/types';
 import { fieldDisplayName, homeFieldOf, nameOf, periodElapsedSec, periodLeftSec, waitingReason } from '../../shared/matchUtils';
 import { live } from '../lib/live';
@@ -38,25 +39,33 @@ export function OperatorPage({ fieldId }: { fieldId: FieldId }) {
   useWakeLock(Boolean(match && match.state === 'RUNNING'));
 
   /* ---------------- claim the field so two phones cannot fight ---------------- */
+  // `t` changes whenever the locale does, and the claim effect re-runs whenever
+  // `claim` does -- a hall-wide language switch would release and re-claim the
+  // field in front of the audience. The mirror keeps `claim` locale-stable.
+  const tRef = useRef(t);
+  tRef.current = t;
+
   const claim = useCallback(
     async (force: boolean) => {
       const result = await live.command('field.claim', { fieldId, force }, { silent: true });
-      setLockError(result.ok ? null : result.error ?? t('op.controlledByOther'));
+      setLockError(result.ok ? null : result.error ?? tRef.current('op.controlledByOther'));
+
       return result.ok;
     },
-    [fieldId, t],
+    [fieldId],
   );
 
   useEffect(() => {
     if (!canControl) return;
     void claim(false);
+
     return () => {
       void live.command('field.release', { fieldId, force: false }, { silent: true });
     };
   }, [canControl, claim, fieldId]);
 
   const run = useCallback(
-    async (action: string, payload: Record<string, unknown> = {}) => {
+    async (action: string, payload: CommandPayload = {}) => {
       if (busy) return;
       setBusy(true);
       // A caller may name a specific match (loading the next queued match onto
@@ -65,9 +74,11 @@ export function OperatorPage({ fieldId }: { fieldId: FieldId }) {
       // match, so "load this match here" silently did nothing.
       const result = await live.command(action, { matchId: match?.id, ...payload, fieldId });
       setBusy(false);
+
       if (!result.ok && result.code === 'FIELD_LOCKED') {
         setLockError(result.error ?? t('op.lockedByOther'));
       }
+
       return result;
     },
     [busy, fieldId, match?.id, t],
@@ -91,10 +102,13 @@ export function OperatorPage({ fieldId }: { fieldId: FieldId }) {
   const startNext = async () => {
     if (!nextAvailable) return;
     const result = await run('match.start', { matchId: nextAvailable.id });
+
     if (result && !result.ok) {
       live.pushToast('warn', result.error ?? t('err.generic'));
+
       return;
     }
+
     setOverlay(null);
   };
 
@@ -103,6 +117,7 @@ export function OperatorPage({ fieldId }: { fieldId: FieldId }) {
     {
       ' ': () => {
         if (!match) return;
+
         if (match.state === 'HALFTIME') startSecondHalf();
         else if (match.state === 'RUNNING' || match.state === 'PAUSED') pause();
         else start();
@@ -132,6 +147,7 @@ export function OperatorPage({ fieldId }: { fieldId: FieldId }) {
         </div>
       );
     }
+
     return (
       <div className="op">
         <div className="op__bar">
@@ -417,7 +433,10 @@ export function OperatorPage({ fieldId }: { fieldId: FieldId }) {
                 <button
                   type="button"
                   className="op-btn op-btn--ghost"
-                  onClick={() => live.command('match.setTimer', { matchId: match.id, fieldId, mode: match.timer.mode === 'down' ? 'up' : 'down' })}
+                  // Through `run` like every sibling: it carries the busy guard
+                  // and at least tells a locked-out operator why nothing moved,
+                  // which a bare fire-and-forget command never does.
+                  onClick={() => void run('match.setTimer', { mode: match.timer.mode === 'down' ? 'up' : 'down' })}
                   disabled={!canControl || busy}
                   title={t('op.switchClock')}
                 >
@@ -547,6 +566,7 @@ function MatchClock({
       match.state === 'HALFTIME'
         ? Math.floor(timer.periodDurationSec)
         : Math.floor(periodLeftSec(timer, Date.now()));
+
     openedRef.current = left;
     setDraft(formatDurationInput(left));
     setUnreadable(false);
@@ -557,18 +577,23 @@ function MatchClock({
   const close = (commit: boolean) => {
     if (!editing) return;
     const typed = parseDurationInput(draft);
+
     // A box holding something unreadable stays open and says so instead of
     // closing on a length nobody meant: losing a typed number silently is how a
     // half starts on the wrong time. Escape, or a number that reads, closes it.
     if (commit && typed === null) {
       setUnreadable(true);
+
       return;
     }
+
     setEditing(false);
+
     // A box that was opened and abandoned saves nothing -- blur is also how the
     // editor closes, and "no number typed" must not snap the clock to a length
     // nobody chose.
     if (!commit || typed === null) return;
+
     if (typed === openedRef.current) return;
     // At halftime the number is the length of the half that is about to start:
     // the elapsed time belongs to the half that is over, and adding it back would
@@ -578,6 +603,7 @@ function MatchClock({
   };
 
   const shown = formatClock(ms);
+
   const tone = cx(
     'op__time',
     over && 'op__time--over',
@@ -609,6 +635,7 @@ function MatchClock({
             onChange={(event) => {
               const next = padSeconds(event.target.value);
               setDraft(next);
+
               if (parseDurationInput(next) !== null) setUnreadable(false);
             }}
             onBlur={() => close(true)}
@@ -673,6 +700,7 @@ function ShortcutLegend({
   match: Match | null;
 }) {
   const { t } = useI18n();
+
   return (
     <ul className="op-keys">
       <li>{t('op.scSpace')}</li>
@@ -699,8 +727,10 @@ function WinnerOverlay({
   onClose: () => void;
 }) {
   const { t } = useI18n();
+
   if (!match) return null;
   const winner = match.winnerId ? nameOf(state, match.winnerId) : null;
+
   return (
     <div className="op-win" role="dialog" aria-modal="true">
       <div className="op-win__panel">
@@ -758,12 +788,14 @@ function PinPrompt({ message, onSubmit }: { message: string; onSubmit: (pin: str
   const [pin, setPin] = useState('');
   const { t } = useI18n();
   const valid = /^[0-9]{4,8}$/.test(pin);
+
   return (
     <div className="op-win" role="dialog" aria-modal="true">
       <form
         className="op-win__panel"
         onSubmit={(event) => {
           event.preventDefault();
+
           if (valid) onSubmit(pin);
         }}
       >
@@ -799,11 +831,15 @@ function nextReady(
   fieldId: FieldId,
 ): Match | null {
   const rank = new Map(state.matchOrder.map((id, index) => [id, index]));
+
   const ready = Object.values(state.matches).filter(
     (match) => match.state === 'READY' && !match.fieldId && match.participantAId && match.participantBId,
   );
+
   ready.sort((a, b) => (rank.get(a.id) ?? 9999) - (rank.get(b.id) ?? 9999) || a.round - b.round || a.position - b.position);
   const own = ready.find((match) => homeFieldOf(state, match) === fieldId);
+
   if (own) return own;
+
   return ready.find((match) => homeFieldOf(state, match) === null) ?? null;
 }

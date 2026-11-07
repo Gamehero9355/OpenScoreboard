@@ -31,6 +31,7 @@
  *    complaint.
  */
 import { EVENT_TEXTS } from '../../shared/eventMessages';
+import type { JsonValue } from '../../shared/types';
 
 /** A language the app can run in. */
 export type Locale = 'en' | 'de';
@@ -57,9 +58,6 @@ export const DEFAULT_LOCALE: Locale = 'en';
 const en = {
   /* --- application shell --- */
   'app.name': 'Tournament Scoreboard',
-  'app.tagline': 'Local tournament control',
-  'app.offline': 'Everything runs on this network. No internet needed.',
-  'app.firewallTitle': 'Firewall & connection check',
 
   /* --- navigation --- */
   'nav.home': 'Home',
@@ -72,9 +70,7 @@ const en = {
   'nav.setup': 'New tournament',
   'nav.teams': 'Teams',
   'nav.settings': 'Settings',
-  'nav.print': 'Print',
   'nav.standings': 'Standings',
-  'nav.return': 'Back to the host dashboard',
   'nav.settingsNetwork': 'Settings → Network',
 
   /* --- landing page --- */
@@ -129,21 +125,11 @@ const en = {
   'conn.live': 'Live',
   'conn.reconnecting': 'Reconnecting',
   'conn.offline': 'Offline',
-  'conn.lost': 'The connection to the host was lost.',
-  'conn.back': 'Network is back. Reconnecting to the host.',
-  'conn.lostWifi': 'This device lost the network. Scores are safe on the host.',
-  'conn.tooMany': 'Too many actions in a row. Slow down for a second.',
-  'conn.timeout': 'The host did not answer in time.',
-  'conn.disconnected': 'The host connection closed.',
-  'conn.shuttingDown': 'Shutting down.',
 
   /* --- roles --- */
   'role.admin': 'Host',
   'role.operator': 'Field operator',
   'role.spectator': 'Spectator',
-  'role.adminHint': 'Full control of the tournament.',
-  'role.operatorHint': 'Score one field only.',
-  'role.spectatorHint': 'Read-only. Commands are refused by the host.',
 
   /* --- match lifecycle --- */
   'match.ready': 'Ready',
@@ -158,8 +144,6 @@ const en = {
   'match.pending': 'Pending',
   'match.bye': 'Bye',
   'match.awaiting': 'Awaiting participants',
-  'match.needWinner': 'Needs a winner',
-  'match.tied': 'Level score',
   /* --- why a match is still waiting (see `waitingReason`) --- */
   'match.waitingFor': 'Waiting for {what}',
   'match.waitingWinnerOf': 'the winner of {round} #{n}',
@@ -174,6 +158,8 @@ const en = {
   'action.pause': 'Pause',
   'action.resume': 'Resume',
   'action.finish': 'End match',
+  'action.chooseWinnerFinish': 'Choose winner & finish',
+  'action.finishFromScore': 'Finish using score',
   'action.endHalf': 'End 1st half',
   'action.end': 'End',
   'action.reset': 'Reset',
@@ -195,9 +181,7 @@ const en = {
   'action.replace': 'Replace',
   'action.continue': 'Continue',
   'action.back': 'Back',
-  'action.finishSetup': 'Finish',
   'action.import': 'Import',
-  'action.download': 'Download',
   'action.delete': 'Delete',
   'action.print': 'Print',
   'action.apply': 'Apply',
@@ -213,7 +197,6 @@ const en = {
   'score.winner': 'Winner',
   'score.loser': 'Loser',
   'score.draw': 'Draw',
-  'score.noWinner': 'Pick a winner to finish the match.',
   'score.recordDraw': 'Record a draw',
   'score.side': 'Side {side}',
   'score.of': '{a} : {b}',
@@ -223,8 +206,6 @@ const en = {
   'score.eliminated': '{name} eliminated',
 
   /* --- clock --- */
-  'clock.timeUp': 'Time is up',
-  'clock.halftimeReached': '{round} reached halftime.',
   'clock.up': 'Counting up',
   'clock.down': 'Counting down',
 
@@ -236,14 +217,9 @@ const en = {
   'field.completed': 'Completed',
   'field.activity': 'Activity',
   'field.free': 'Free',
-  'field.busy': 'Playing',
   'field.shared': 'Shared · either field',
-  'field.own': '{field} only',
   'field.controlled': '{field} is currently controlled by {who}.',
-  'field.released': '{field} control released ({who} disconnected).',
-  'field.freeCount': '{n} of {total} free',
   'field.assignTo': 'Assign to {field}',
-  'field.swapWith': 'Swap with {field}',
 
   /* --- setup wizard --- */
   'setup.title': 'New tournament',
@@ -255,14 +231,11 @@ const en = {
   'setup.step.review': 'Review',
   'setup.name': 'Tournament name',
   'setup.format': 'Format',
-  'setup.singleElim': 'Single elimination',
   'setup.doubleElim': 'Double elimination',
   'setup.thirdPlace': 'Third-place match',
   'setup.draw': 'Draw',
   'setup.drawAuto': 'Automatic',
-  'setup.drawRandom': 'Random',
   'setup.drawManual': 'Assign yourself',
-  'setup.redraw': 'Re-draw',
   'setup.seed': 'Seed value',
   'setup.duration': 'Match duration',
   'setup.increments': 'Scoring buttons',
@@ -270,18 +243,13 @@ const en = {
   'setup.autoAssignNext': 'Auto-assign the next match',
   'setup.create': 'Generate bracket & open dashboard',
   'setup.demo': 'Demo',
-  'setup.duplicates': 'Duplicate names',
   'setup.enterName': 'Enter a tournament name.',
-  'setup.needParticipants': 'Enter at least {n} participants.',
-  'setup.needTwo': 'This format needs at least {n} participants.',
   'setup.importCsv': 'Import CSV',
-  'setup.csvTemplate': 'CSV template',
   'setup.load': 'Load',
   'setup.saved': 'Saved setups',
   'setup.savedHint': 'Saved setup “{name}”. Load it any time to run this event again.',
   'setup.savedUpdated': 'Saved setup “{name}” updated.',
   'setup.savedUpdatedHint': 'Saved setup “{name}” updated. Load it any time to run this event again.',
-  'setup.builtIn': 'Try it out',
   'setup.hostOnlyLede': 'Creating a tournament requires the host interface.',
   'setup.backToStart': 'Back to start',
   'setup.wholeNumber': 'Enter a whole number from 0 to 240.',
@@ -562,6 +530,9 @@ const en = {
   'setup.scheduleIntro':
     'No draw, no byes, no rounds you did not ask for. Pick the two teams for each match and it goes on the board exactly like that.',
   'setup.scheduleAdd': 'Add match',
+  'setup.scheduleShuffle': 'Random order',
+  'setup.scheduleShuffleHint':
+    'Puts the matches below into a random order -- only when you press it, never on its own. A match keeps its round label and its field.',
   'setup.scheduleRemove': 'Remove this match',
   'setup.scheduleEmpty': 'No matches yet. Pick two teams above to add the first one.',
   'setup.scheduleMoveUp': 'Move earlier',
@@ -577,7 +548,6 @@ const en = {
     'Matches sharing a round name sit together on the board — “Group stage”, “Semifinals”, “Final”.',
   'setup.scheduleField': 'Field',
   'setup.scheduleFieldAny': 'Any field',
-  'setup.scheduleCount': '{n} matches',
   'setup.scheduleRoundFallback': 'Match {n}',
   'setup.scheduleReview': 'Schedule',
   'setup.scheduleReviewValue': '{n} matches · {rounds} rounds',
@@ -706,6 +676,30 @@ const en = {
   'saved.saveCurrentSetup': 'Save current setup',
   'saved.onlyExampleAfter': 'to keep your own event for next time.',
   'saved.exampleBadge': 'Example',
+  'saved.exportHint':
+    'Downloads every saved setup as one file. Import it on any other scoreboard to file the same setups there -- the rosters travel inside each setup.',
+  'saved.exportAction': 'Export saved setups (.json)',
+  'saved.importAction': 'Import saved setups',
+  'saved.importHint':
+    'Adds the setups from an exported file to this shelf. Nothing on the shelf is replaced, and no tournament or setting is touched.',
+  'saved.importFolderAction': 'From data folder',
+  'saved.importFolderHint':
+    'Every setup on the shelf is also written to the data folder ("setups") as its own file. Copy those files to another scoreboard and press the button there -- no file picker needed.',
+  'saved.importFolderDoneOne': 'Imported one saved setup from the data folder.',
+  'saved.importFolderDoneMany': 'Imported {n} saved setups from the data folder.',
+  'saved.importFolderSkipped': '{n} skipped.',
+  'saved.importFolderUnreadable': 'Unreadable files: {n}.',
+  'saved.importFolderShelfOnly': 'Everything in the data folder is already on the shelf.',
+  'saved.importFolderUnusable': 'No usable setup files in {path} ({n} unreadable).',
+  'saved.importFolderEmpty': 'No setup files in the data folder yet -- looked in {path}.',
+  'saved.importFolderStale':
+    'The server answered without a result. Restart the scoreboard so the app and its server are the same version.',
+  'saved.importedToast': 'Saved setups imported.',
+  'saved.importInvalid': 'That file is not a saved-setup export.',
+  'saved.importConfirmTitle': 'Import saved setups',
+  'saved.importConfirmBody':
+    'Files {n} saved setups onto the shelf of this scoreboard (it holds at most 64). Setups already on the shelf are kept; identical ones are skipped.',
+  'saved.exportOneTitle': 'Save this setup to a file',
   'saved.shipsWithApp': 'ships with the app',
   'saved.changeExampleTitle':
     'Change this example, then save your own copy to the shelf',
@@ -846,9 +840,7 @@ const en = {
   'roundName.losersRound': 'Losers Round {n}',
   'radball10.tbd': 'TBD',
   'radball10.positionsHint':
-    'A1–A{n} and B1–B{n} are positions, not seeds. They are re-read from the group tables after every result, so a corrected group fixture moves the final-phase pairings with it. See',
-  'radball10.architectureNotes': 'the architecture notes',
-  'radball10.dependencyChain': 'for the dependency chain.',
+    'A1–A{n} and B1–B{n} are positions, not seeds. They are re-read from the group tables after every result, so a corrected group fixture moves the final-phase pairings with it.',
   'radball10.preliminaryRound': 'Preliminary round',
   'radball10.fromPositions': 'From the final group positions',
   'radball10.afterGroups': 'After both groups finish',
@@ -893,6 +885,8 @@ const en = {
   'radball10.docTotalText':
     '{pre} preliminary + {phase} final-phase = {sum} matches. Every place 1-{places} is decided by a match.',
   'print.summary': '{participants} participants · {matches} matches',
+  'print.footer':
+    'Scores recorded on {fields} · every change is kept in the local event log ({count} recent entries shown in the app, full history exportable as CSV).',
   'print.runnerUp': 'Runner-up',
   'app.starting': 'Starting…',
   'a11y.mainNav': 'Main',
@@ -914,7 +908,6 @@ const en = {
   'format.single-elimination': 'Single elimination',
   'format.double-elimination': 'Double elimination',
   'format.radball': 'Radball 2er',
-  'format.radball-10-team': 'Radball World Cup',
   'format.manual-schedule': 'Manual schedule',
 
   /* --- rounds --- */
@@ -923,11 +916,7 @@ const en = {
   'round.semi': 'Semifinal',
   'round.semiFinal': 'Semifinal',
   'round.final': 'Final',
-  'round.finals': 'Finals',
   'round.thirdPlace': 'Third place',
-  'round.fourthPlace': 'Fourth place',
-  'round.quarterFinal': 'Quarterfinal',
-  'round.roundOfN': 'Round of {n}',
   'round.groupStage': 'Group stage',
   'round.qualification': 'Qualification',
   'round.placement': 'Placement',
@@ -935,12 +924,10 @@ const en = {
 
   /* --- results and standings --- */
   'results.title': 'Results',
-  'results.places': 'Places',
   'results.standings': 'Standings',
   'results.rank': 'Rank',
   'results.team': 'Team',
   'results.club': 'Club',
-  'results.player': 'Player',
   'results.played': 'Played',
   'results.won': 'Won',
   'results.drawn': 'Drawn',
@@ -949,11 +936,12 @@ const en = {
   'results.against': 'Against',
   'results.diff': 'Diff',
   'results.pts': 'Pts',
+  'standings.noGroups':
+    '{name} has no groups, so it has no standings. A knockout is ranked by the bracket instead.',
   'results.champion': 'Champion',
   'results.noMatches': 'No matches have been played yet.',
   'results.leader': 'leads the final table',
   'results.advances': 'advances',
-  'results.undecided': 'not decided',
   'results.tied': 'Tied',
 
   /* --- Radball domain --- */
@@ -964,30 +952,22 @@ const en = {
   'radball.drawAllowed': 'A level group fixture stays a legal draw worth a point to each team.',
   'radball.groupA': 'Group A',
   'radball.groupB': 'Group B',
-  'radball.pointsRule': '3 for a win, 1 for a draw',
-  'radball.twoerTeam': 'A 2er team is two people.',
-  'radball.bothPlayers': 'Enter both player names (team name, player 1, player 2).',
-  'radball.enterBoth': 'Enter both player names.',
   'radball.ageCategory': 'Age category',
   'radball.reducedTime': 'Reduced time',
-  'radball.minRest': 'Minimum rest',
   'radball.eliteNoLimit': 'Elite · no age limit',
   'radball.underAge': '{age} · under {years}',
   'radball.perAge': '{age} · 2 × {minutes} minutes',
   'radball.fixturePlayed': 'Played',
-  'radball.worldCup': 'World Cup — 2 × N round robin, then the final phase decides places 1–{n}.',
-  'radball.standardTable': 'Standard group table',
-  'radball.qualifiers': '{n} qualifiers from each group.',
   'radball.bdrPreset': 'BDR Elite — Final, 3rd and 5th place',
-  'radball.equalGroups': 'The World Cup format needs the same number of teams in both groups: {a} has {x}, {b} has {y}.',
-  'radball.groupTooSmall': 'Each group needs at least {n} teams for a final phase; {total} teams give {size} per group.',
+  'results.filterEmpty': 'No participant matches that filter.',
+  'radball.noSideChange': 'no side change',
+  'radball10.placesAssigned': ' · all {n} places assigned',
+  'radball10.waitingFor': 'waiting: {names}',
   'radball.tieTitle': 'Championship tie',
   'radball.tieQualification': 'Qualification tie',
   'radball.tieManual': 'Arranged by the host',
   'radball.finalPhase': 'Generate final phase',
-  'radball.finalPhaseReady': 'All preliminary fixtures are decided.',
   'radball.finalPhaseWaiting': 'The final phase opens once every preliminary fixture is decided.',
-  'radball.regenerate': 'Regenerate final phase',
   'radball.finalOrder': 'Final-phase order',
 
   /* --- participants --- */
@@ -998,8 +978,6 @@ const en = {
   'participant.field': 'Home field',
   'participant.add': 'Add participant',
   'participant.remove': 'Remove participant',
-  'participant.nameTooLong': 'That name is too long.',
-  'participant.onePerLine': 'One per line, as "name,team".',
   'participant.imported': 'Imported {n} participants.',
 
   /* --- team library --- */
@@ -1012,11 +990,7 @@ const en = {
   'team.player2': 'Player 2',
   'team.playersHint': 'Optional — the two players can be added later on the Edit form.',
   'team.ageGroup': 'Age group',
-  'team.refile': 'Move to another age group',
   'team.all': 'All teams',
-  'team.count': '{n} squads',
-  'team.savedTo': 'Added {n} squads to {field}.',
-  'team.alreadyOn': 'Already on this field',
   'team.csvTemplate': 'CSV template',
   'team.imported': 'Added {n} squads.',
   'team.filedUnder': '{name} filed under {age}.',
@@ -1035,13 +1009,11 @@ const en = {
   'settings.backup': 'Backup',
   'settings.developer': 'Developer',
   'settings.language': 'Language',
-  'settings.languageHint': 'Applies to every screen on this host.',
   'settings.languageDeviceOnly': 'this device only',
   'settings.languageFollowHost': "Use the host's language ({host})",
   'settings.theme': 'Colour scheme',
   'settings.themeDark': 'Dark',
   'settings.themeLight': 'Light',
-  'settings.themeSystem': 'Follow the system',
   'settings.primaryColor': 'Brand colour',
   'settings.accentColor': 'Accent colour',
   'settings.logo': 'Tournament logo',
@@ -1051,27 +1023,18 @@ const en = {
   'settings.pinSet': 'An operator PIN is set.',
   'settings.pinNotSet': 'No operator PIN is set.',
   'settings.pinNew': 'New operator PIN',
-  'settings.pinConfirm': 'Repeat the PIN',
-  'settings.pinMismatch': 'The two PINs do not match.',
-  'settings.pinShort': 'Use at least four digits.',
-  'settings.pinSet_ok': 'The operator PIN was saved.',
   'settings.pinCleared': 'The operator PIN was removed.',
   'settings.rotateAdmin': 'Rotate the host token',
   'settings.rotateField': 'Rotate the {field} token',
-  'settings.rotateHint': 'The old link stops working at once.',
   'settings.address': 'Network address',
   'settings.addressHint': 'A PC often has several network cards.',
-  'settings.firewall': 'Allow this app on private networks.',
   'settings.autoBackup': 'Automatic backup',
-  'settings.autoBackupEvery': 'Every {n} minutes',
   'settings.writeBackup': 'Write backup to disk',
   'settings.downloadBackup': 'Download backup file',
   'settings.restore': 'Restore from a backup file',
   'settings.restoreConfirm': 'Replace the running tournament with this backup? A safety copy is written first.',
   'settings.restore_ok': 'The tournament was restored.',
   'settings.restore_failed': 'That file could not be read.',
-  'settings.clear': 'Clear the tournament',
-  'settings.clearConfirm': 'Clear the current tournament? This cannot be undone.',
   'settings.rejected': 'That setting was rejected.',
   'settings.hostOnly': 'Settings are only available to the host interface.',
   'settings.hostOnlyHint':
@@ -1236,6 +1199,7 @@ const en = {
   'settings.exportFailed': 'Export failed.',
   'settings.offlineCopies': 'Offline copies without the host:',
   'settings.importPanel': 'Import participants',
+  'settings.fileTooLarge': 'That file is too large (at most {n} MB).',
   'settings.importLabel': 'Paste or edit “name,team” lines',
   'settings.importMode': 'Import mode',
   'settings.importAppend': 'Add to current list',
@@ -1294,16 +1258,14 @@ const en = {
 
   /* --- diagnostics --- */
   'diag.websocket': 'WebSocket',
+  'diag.database': 'database',
   'diag.clients': 'Connected screens',
   'diag.reconnects': 'Reconnects',
-  'diag.rtt': 'Round trip',
   'diag.logs': 'Host log',
-  'diag.storage': 'Storage',
   'diag.driver': 'Driver',
   'diag.lastSave': 'Last save',
   'diag.savedOk': 'All changes saved',
   'diag.savedPending': 'Saving…',
-  'diag.savedFailed': 'Last save failed',
   'diag.savedWaiting': 'Waiting for first save',
   'diag.memory': 'Memory',
   'diag.uptime': 'Uptime',
@@ -1315,23 +1277,14 @@ const en = {
 
   /* --- dialogs and errors --- */
   'dialog.endMatch': 'End match',
-  'dialog.endHint': 'Record the result and advance the winner.',
   'dialog.correct': 'Correct score',
-  'dialog.correctHint': 'Re-open a finished match and set both numbers.',
   'dialog.override': 'Manual override',
-  'dialog.overrideHint': 'Force participants into this match.',
-  'dialog.assign': 'Assign to a field',
   'dialog.unassign': 'Clear the field',
   'dialog.swap': 'Swap the two fields',
   'dialog.swapHint': 'Exchange the matches of two fields.',
   'dialog.qr': 'Join QR codes',
   'dialog.shortcuts': 'Keyboard shortcuts',
-  'dialog.winner': 'Who won?',
   'dialog.pin': 'Operator PIN',
-  'dialog.pinPrompt': 'Enter the operator PIN to control this field.',
-  'dialog.pinWrong': 'That PIN is not correct. This control link stays read-only.',
-  'dialog.tokenInvalid': 'That access link is not valid any more. Continue as a read-only spectator.',
-  'dialog.fieldGone': 'That control link is for a playing field this tournament does not have. Continue as a read-only spectator.',
   'dialog.confirm': 'Are you sure?',
   'dialog.confirmDecision': 'Confirm decision result',
   'dialog.confirmResult': 'Confirm result',
@@ -1353,23 +1306,17 @@ const en = {
     'This match is already finished. Correcting it reopens it and clears the winner, as long as the following round has not started.',
   'dialog.selfMatch': 'A participant cannot play against themselves.',
   'dialog.overrideLine': '{round} · Match {n}. The automatic winner propagation is paused for this match.',
-  'dialog.resetBody':
-    'Scores go back to 0:0, the timer resets and the winner is cleared. The match returns to the queue and can be played again.',
-  'dialog.resetHint':
-    'Refused if the following round has already started — reset that match first so the bracket stays valid.',
+  'qr.open': 'Open {label}',
   'qr.hostOnlyHint': 'Never share this outside the host team',
   'qr.alt': 'QR code for {label}',
   'qr.openOnPhone': 'Open this address on your phone',
   'dialog.unassignBefore': '{match} goes back to the queue as',
   'dialog.unassignAfter': 'No score is lost.',
   'err.generic': 'The host could not complete that action.',
-  'err.offline': 'Not connected to the host.',
   'err.forbidden': 'Only the host interface can do that.',
   'err.readOnly': 'This is a read-only session. Scan the control QR code to change scores.',
   'err.fieldBusy': 'That field still has a match on it.',
   'err.noTournament': 'No tournament is loaded.',
-  'err.fieldNotFound': 'That playing field does not exist.',
-  'err.matchNotFound': 'That match is no longer available.',
 
   /* --- field card on the dashboard --- */
   'fc.controlSince': 'Control link active since {time}',
@@ -1395,7 +1342,6 @@ const en = {
   'fc.showLog': 'Show scoring log ({n})',
   'fc.hideLog': 'Hide scoring log ({n})',
   'fc.noActions': 'No scoring actions yet.',
-  'fc.noScore': 'no score',
 
   /* --- host dashboard --- */
   'host.loadingState': 'Loading tournament state.',
@@ -1411,6 +1357,19 @@ const en = {
   'host.pickTwoFields': 'Pick two different fields.',
   'host.noFinishedMatch': 'No match has finished yet.',
   'host.noEvents': 'Nothing has happened yet.',
+  'host.noTournamentBanner':
+    'No tournament is loaded. Create one, or start the demo to see the fields, the bracket and the QR join links working immediately.',
+  'host.decisionHint': '— play it on any free field, then confirm the result.',
+  'host.controlField': 'Control {field}',
+  'host.assignMatchTo': 'Assign {match} to {field}',
+  'host.controlledBy': 'Controlled by {who}',
+  'host.qrHint':
+    "Print these and stick them to the table. Spectator codes are read-only; each field's operator code lives on its own field tab and is renewed with every tournament.",
+  'host.emptyQueue': 'No match belongs to {field}.',
+  'host.rosterlessHint':
+    'No player is registered on a field, so each field runs its own section of the draw. {field} has the matches that section feeds.',
+  'host.moreInQueue': '+{n} more in this queue.',
+  'host.onField': ' · on {field}',
   'host.swapRunningHint':
     'Running matches cannot be swapped — pause or finish them first.',
 
@@ -1426,7 +1385,6 @@ const en = {
   /* --- the screens a projector can be switched to --- */
   'display.title': 'Display screen',
   'display.short': 'Display',
-  'display.combined': 'Combined display',
   'display.messagePlaceholder': 'Message for the screen',
   'display.messageLabel': 'Message shown on the screen',
   'display.setMessage': 'Show message',
@@ -1493,9 +1451,7 @@ const en = {
   /* --- accessibility --- */
   'a11y.points': '{name}: {points} points',
   'a11y.rank': 'Rank {rank}, {name}{points}, {role} from {group}{note}',
-  'a11y.clock': 'Match clock',
   'a11y.dismiss': 'Dismiss message',
-  'a11y.legend': 'Bracket legend',
   'a11y.fullscreen': 'Fullscreen',
   'a11y.score': 'Score',
   'a11y.progress': '{done} of {total} {label}',
@@ -1503,9 +1459,6 @@ const en = {
 
   /* --- placeholders --- */
   'ph.search': 'Search',
-  'ph.tournamentName': 'School sports day',
-  'ph.ipAddress': '192.168.1.50',
-  'ph.duration': '05:00',
 
   /* --- score actions, named inside a sentence ("Undo: correct by host") --- */
   'eventAction.score': 'score',
@@ -1533,9 +1486,6 @@ export type MessageKey = keyof typeof en;
 const de: Record<MessageKey, string> = {
   /* --- application shell --- */
   'app.name': 'Turnier-Anzeigetafel',
-  'app.tagline': 'Lokale Turniersteuerung',
-  'app.offline': 'Alles läuft in diesem Netzwerk. Internet wird nicht benötigt.',
-  'app.firewallTitle': 'Firewall & Verbindungsprüfung',
 
   /* --- navigation --- */
   'nav.home': 'Start',
@@ -1548,9 +1498,7 @@ const de: Record<MessageKey, string> = {
   'nav.setup': 'Neues Turnier',
   'nav.teams': 'Mannschaften',
   'nav.settings': 'Einstellungen',
-  'nav.print': 'Drucken',
   'nav.standings': 'Tabellen',
-  'nav.return': 'Zurück zur Turnierleitung',
   'nav.settingsNetwork': 'Einstellungen → Netzwerk',
 
   /* --- landing page --- */
@@ -1607,21 +1555,11 @@ const de: Record<MessageKey, string> = {
   'conn.live': 'Live',
   'conn.reconnecting': 'Verbindung wird wiederhergestellt',
   'conn.offline': 'Offline',
-  'conn.lost': 'Die Verbindung zum Host-Rechner ist verloren gegangen.',
-  'conn.back': 'Netzwerk ist wieder da. Verbindung zum Host wird hergestellt.',
-  'conn.lostWifi': 'Dieses Gerät hat das Netzwerk verloren. Die Ergebnisse sind sicher auf dem Host.',
-  'conn.tooMany': 'Zu viele Aktionen in Folge. Bitte kurz warten.',
-  'conn.timeout': 'Der Host hat nicht rechtzeitig geantwortet.',
-  'conn.disconnected': 'Die Verbindung zum Host wurde geschlossen.',
-  'conn.shuttingDown': 'Wird beendet.',
 
   /* --- roles --- */
   'role.admin': 'Turnierleitung',
   'role.operator': 'Platz-Bedienung',
   'role.spectator': 'Zuschauer',
-  'role.adminHint': 'Vollständige Kontrolle über das Turnier.',
-  'role.operatorHint': 'Nur einen Platz bedienen.',
-  'role.spectatorHint': 'Nur lesen. Befehle werden vom Host abgelehnt.',
 
   /* --- match lifecycle --- */
   'match.ready': 'Bereit',
@@ -1636,8 +1574,6 @@ const de: Record<MessageKey, string> = {
   'match.pending': 'Ausstehend',
   'match.bye': ' spielfrei',
   'match.awaiting': 'Wartet auf Teilnehmer',
-  'match.needWinner': 'Sieger fehlt',
-  'match.tied': 'Gleichstand',
   'match.waitingFor': 'Wartet auf {what}',
   'match.waitingWinnerOf': 'den Sieger aus {round} #{n}',
   'match.waitingLoserOf': 'den Verlierer aus {round} #{n}',
@@ -1651,6 +1587,8 @@ const de: Record<MessageKey, string> = {
   'action.pause': 'Pause',
   'action.resume': 'Weiter',
   'action.finish': 'Match beenden',
+  'action.chooseWinnerFinish': 'Sieger wählen & beenden',
+  'action.finishFromScore': 'Mit Ergebnis beenden',
   'action.endHalf': '1. Hälfte beenden',
   'action.end': 'Beenden',
   'action.reset': 'Zurücksetzen',
@@ -1672,9 +1610,7 @@ const de: Record<MessageKey, string> = {
   'action.replace': 'Ersetzen',
   'action.continue': 'Weiter',
   'action.back': 'Zurück',
-  'action.finishSetup': 'Fertig',
   'action.import': 'Importieren',
-  'action.download': 'Herunterladen',
   'action.delete': 'Löschen',
   'action.print': 'Drucken',
   'action.apply': 'Übernehmen',
@@ -1690,7 +1626,6 @@ const de: Record<MessageKey, string> = {
   'score.winner': 'Sieger',
   'score.loser': 'Verlierer',
   'score.draw': 'Unentschieden',
-  'score.noWinner': 'Bitte einen Sieger wählen, um das Match zu beenden.',
   'score.recordDraw': 'Unentschieden eintragen',
   'score.side': 'Seite {side}',
   'score.of': '{a} : {b}',
@@ -1700,8 +1635,6 @@ const de: Record<MessageKey, string> = {
   'score.eliminated': '{name} ausgeschieden',
 
   /* --- clock --- */
-  'clock.timeUp': 'Die Zeit ist um',
-  'clock.halftimeReached': '{round} hat Halbzeit.',
   'clock.up': 'Hochzählen',
   'clock.down': 'Herunterzählen',
 
@@ -1713,14 +1646,9 @@ const de: Record<MessageKey, string> = {
   'field.completed': 'Abgeschlossen',
   'field.activity': 'Aktivität',
   'field.free': 'Frei',
-  'field.busy': 'Läuft',
   'field.shared': 'Gemeinsam · beide Plätze',
-  'field.own': 'nur {field}',
   'field.controlled': '{field} wird gerade von {who} bedient.',
-  'field.released': '{field} freigegeben ({who} hat die Verbindung getrennt).',
-  'field.freeCount': '{n} von {total} frei',
   'field.assignTo': '{field} zuweisen',
-  'field.swapWith': 'Mit {field} tauschen',
 
   /* --- setup wizard --- */
   'setup.title': 'Neues Turnier',
@@ -1732,14 +1660,11 @@ const de: Record<MessageKey, string> = {
   'setup.step.review': 'Übersicht',
   'setup.name': 'Name des Turniers',
   'setup.format': 'Format',
-  'setup.singleElim': 'K.-o.-System (einfach)',
   'setup.doubleElim': 'Doppeltes K.-o.',
   'setup.thirdPlace': 'Spiel um Platz 3',
   'setup.draw': 'Auslosung',
   'setup.drawAuto': 'Automatisch',
-  'setup.drawRandom': 'Zufällig',
   'setup.drawManual': 'Selbst zuweisen',
-  'setup.redraw': 'Neu auslosen',
   'setup.seed': 'Startwert',
   'setup.duration': 'Matchdauer',
   'setup.increments': 'Punkte-Tasten',
@@ -1747,12 +1672,8 @@ const de: Record<MessageKey, string> = {
   'setup.autoAssignNext': 'Nächstes Match automatisch zuweisen',
   'setup.create': 'Turnierbaum erzeugen & Turnierleitung öffnen',
   'setup.demo': 'Demo',
-  'setup.duplicates': 'Doppelte Namen',
   'setup.enterName': 'Bitte einen Turniernamen eingeben.',
-  'setup.needParticipants': 'Bitte mindestens {n} Teilnehmer eintragen.',
-  'setup.needTwo': 'Dieses Format benötigt mindestens {n} Teilnehmer.',
   'setup.importCsv': 'CSV importieren',
-  'setup.csvTemplate': 'CSV-Vorlage',
   'setup.load': 'Laden',
   'setup.saved': 'Gespeicherte Vorlagen',
   'setup.savedHint':
@@ -1760,7 +1681,6 @@ const de: Record<MessageKey, string> = {
   'setup.savedUpdated': 'Gespeicherte Vorlage „{name}“ aktualisiert.',
   'setup.savedUpdatedHint':
     'Gespeicherte Vorlage „{name}“ aktualisiert. Jederzeit laden, um diesen Wettbewerb erneut zu veranstalten.',
-  'setup.builtIn': 'Ausprobieren',
   'setup.hostOnlyLede': 'Ein Turnier anzulegen ist nur in der Turnierleitung möglich.',
   'setup.backToStart': 'Zurück zum Start',
   'setup.wholeNumber': 'Bitte eine ganze Zahl von 0 bis 240 eingeben.',
@@ -2054,6 +1974,9 @@ const de: Record<MessageKey, string> = {
   'setup.scheduleIntro':
     'Keine Auslosung, keine Freilose, keine Runden, die niemand verlangt hat. Für jedes Match die beiden Mannschaften wählen — genau so kommt es auf die Anzeige.',
   'setup.scheduleAdd': 'Match hinzufügen',
+  'setup.scheduleShuffle': 'Zufällige Reihenfolge',
+  'setup.scheduleShuffleHint':
+    'Bringt die Spiele unten in eine zufällige Reihenfolge -- nur wenn du darauf drückst, nie von selbst. Ein Spiel behält seine Runde und seinen Platz.',
   'setup.scheduleRemove': 'Dieses Match entfernen',
   'setup.scheduleEmpty': 'Noch keine Spiele. Oben zwei Mannschaften wählen, um das erste hinzuzufügen.',
   'setup.scheduleMoveUp': 'Früher einordnen',
@@ -2069,7 +1992,6 @@ const de: Record<MessageKey, string> = {
     'Spiele mit demselben Rundennamen stehen auf der Anzeige beieinander — „Gruppenphase“, „Halbfinale“, „Finale“.',
   'setup.scheduleField': 'Platz',
   'setup.scheduleFieldAny': 'Beliebiger Platz',
-  'setup.scheduleCount': '{n} Spiele',
   'setup.scheduleRoundFallback': 'Spiel {n}',
   'setup.scheduleReview': 'Spielplan',
   'setup.scheduleReviewValue': '{n} Spiele · {rounds} Runden',
@@ -2204,6 +2126,30 @@ const de: Record<MessageKey, string> = {
   'saved.onlyExampleAfter':
     'verwenden, um die eigene Veranstaltung für das nächste Mal zu behalten.',
   'saved.exampleBadge': 'Beispiel',
+  'saved.exportHint':
+    'Lädt alle gespeicherten Vorlagen als eine Datei herunter. Auf einer anderen Anzeigetafel importiert, werden die gleichen Vorlagen dort abgelegt -- die Listen reisen in jeder Vorlage mit.',
+  'saved.exportAction': 'Gespeicherte Vorlagen exportieren (.json)',
+  'saved.importAction': 'Gespeicherte Vorlagen importieren',
+  'saved.importHint':
+    'Fügt die Vorlagen aus einer exportierten Datei dieser Ablage hinzu. Ersetzt wird nichts, und Turniere oder Einstellungen bleiben unberührt.',
+  'saved.importFolderAction': 'Aus Datenordner',
+  'saved.importFolderHint':
+    'Jede Vorlage der Ablage wird zusätzlich als eigene Datei im Datenordner („setups“) abgelegt. Diese Dateien auf eine andere Anzeigetafel kopieren und dort den Knopf drücken -- ohne Dateiauswahl.',
+  'saved.importFolderDoneOne': 'Eine gespeicherte Vorlage aus dem Datenordner übernommen.',
+  'saved.importFolderDoneMany': '{n} gespeicherte Vorlagen aus dem Datenordner übernommen.',
+  'saved.importFolderSkipped': '{n} übersprungen.',
+  'saved.importFolderUnreadable': 'Unlesbare Dateien: {n}.',
+  'saved.importFolderShelfOnly': 'Alles im Datenordner ist bereits in der Ablage.',
+  'saved.importFolderUnusable': 'Keine verwendbaren Vorlagen in {path} ({n} unlesbar).',
+  'saved.importFolderEmpty': 'Noch keine Vorlagen-Dateien im Datenordner -- gesucht in {path}.',
+  'saved.importFolderStale':
+    'Der Server hat ohne Ergebnis geantwortet. Die Anzeigetafel neu starten, damit App und Server dieselbe Version haben.',
+  'saved.importedToast': 'Gespeicherte Vorlagen importiert.',
+  'saved.importInvalid': 'Diese Datei ist kein Export gespeicherter Vorlagen.',
+  'saved.importConfirmTitle': 'Gespeicherte Vorlagen importieren',
+  'saved.importConfirmBody':
+    'Legt {n} gespeicherte Vorlagen auf der Ablage dieser Anzeigetafel ab (sie fasst höchstens 64). Bereits vorhandene Vorlagen bleiben; identische werden übersprungen.',
+  'saved.exportOneTitle': 'Diese Vorlage als Datei speichern',
   'saved.shipsWithApp': 'gehört zur App',
   'saved.changeExampleTitle':
     'Dieses Beispiel ändern und dann eine eigene Kopie in der Ablage speichern',
@@ -2346,9 +2292,7 @@ const de: Record<MessageKey, string> = {
   'roundName.losersRound': 'Verlierer-Runde {n}',
   'radball10.tbd': 'Offen',
   'radball10.positionsHint':
-    'A1–A{n} und B1–B{n} sind Positionen, keine Setzungen. Sie werden nach jedem Ergebnis neu aus den Gruppentabellen gelesen, ein korrigiertes Gruppenspiel verschiebt die Paarungen der Endrunde also mit. Siehe',
-  'radball10.architectureNotes': 'die Architektur-Notizen',
-  'radball10.dependencyChain': 'für die Abhängigkeitskette.',
+    'A1–A{n} und B1–B{n} sind Positionen, keine Setzungen. Sie werden nach jedem Ergebnis neu aus den Gruppentabellen gelesen, ein korrigiertes Gruppenspiel verschiebt die Paarungen der Endrunde also mit.',
   'radball10.preliminaryRound': 'Vorrunde',
   'radball10.fromPositions': 'Aus den Endplatzierungen der Gruppen',
   'radball10.afterGroups': 'Nach dem Ende beider Gruppen',
@@ -2393,6 +2337,8 @@ const de: Record<MessageKey, string> = {
   'radball10.docTotalText':
     '{pre} Vorrunde + {phase} Endrunde = {sum} Spiele. Jeder Platz 1-{places} wird durch ein Spiel entschieden.',
   'print.summary': '{participants} Teilnehmer · {matches} Matches',
+  'print.footer':
+    'Ergebnisse erfasst auf {fields} · jede Änderung liegt im lokalen Ereignisprotokoll ({count} Einträge in der App sichtbar, der komplette Verlauf als CSV exportierbar).',
   'print.runnerUp': 'Zweiter',
   'app.starting': 'Startet…',
   'a11y.mainNav': 'Hauptnavigation',
@@ -2414,7 +2360,6 @@ const de: Record<MessageKey, string> = {
   'format.single-elimination': 'K.-o.-System (einfach)',
   'format.double-elimination': 'Doppeltes K.-o.',
   'format.radball': 'Radball 2er',
-  'format.radball-10-team': 'Radball Weltmeisterschaft',
   'format.manual-schedule': 'Eigener Spielplan',
 
   /* --- rounds --- */
@@ -2423,11 +2368,7 @@ const de: Record<MessageKey, string> = {
   'round.semi': 'Halbfinale',
   'round.semiFinal': 'Halbfinale',
   'round.final': 'Finale',
-  'round.finals': 'Finale',
   'round.thirdPlace': 'Spiel um Platz 3',
-  'round.fourthPlace': 'Spiel um Platz 4',
-  'round.quarterFinal': 'Viertelfinale',
-  'round.roundOfN': 'Runde der {n}',
   'round.groupStage': 'Gruppenphase',
   'round.qualification': 'Qualifikation',
   'round.placement': 'Platzierung',
@@ -2435,12 +2376,10 @@ const de: Record<MessageKey, string> = {
 
   /* --- results and standings --- */
   'results.title': 'Ergebnisse',
-  'results.places': 'Platzierungen',
   'results.standings': 'Tabellen',
   'results.rank': 'Platz',
   'results.team': 'Mannschaft',
   'results.club': 'Verein',
-  'results.player': 'Spieler',
   'results.played': 'Spiele',
   'results.won': 'Siege',
   'results.drawn': 'Remis',
@@ -2449,11 +2388,12 @@ const de: Record<MessageKey, string> = {
   'results.against': 'Gegner',
   'results.diff': 'Diff',
   'results.pts': 'Pkt.',
+  'standings.noGroups':
+    '{name} hat keine Gruppen und damit keine Tabelle. Ein K.-o.-Turnier wird über den Turnierbaum gewertet.',
   'results.champion': 'Sieger',
   'results.noMatches': 'Es wurde noch kein Match gespielt.',
   'results.leader': 'führt die Abschlusstabelle an',
   'results.advances': 'qualifiziert sich',
-  'results.undecided': 'noch nicht entschieden',
   'results.tied': 'Gleichstand',
 
   /* --- Radball domain --- */
@@ -2464,32 +2404,22 @@ const de: Record<MessageKey, string> = {
   'radball.drawAllowed': 'Ein gleichauf beendetes Gruppenspiel bleibt ein gültiges Remis mit je einem Punkt.',
   'radball.groupA': 'Gruppe A',
   'radball.groupB': 'Gruppe B',
-  'radball.pointsRule': '3 Punkte für einen Sieg, 1 für ein Remis',
-  'radball.twoerTeam': 'Eine 2er-Mannschaft besteht aus zwei Personen.',
-  'radball.bothPlayers': 'Bitte beide Spielernamen eingeben (Mannschaft, Spieler 1, Spieler 2).',
-  'radball.enterBoth': 'Bitte beide Spielernamen eingeben.',
   'radball.ageCategory': 'Altersklasse',
   'radball.reducedTime': 'Reduzierte Spielzeit',
-  'radball.minRest': 'Mindestpause',
   'radball.eliteNoLimit': 'Elite · ohne Altersgrenze',
   'radball.underAge': '{age} · unter {years}',
   'radball.perAge': '{age} · 2 × {minutes} Minuten',
   'radball.fixturePlayed': 'Gespielt',
-  'radball.worldCup': 'Weltmeisterschaft — 2 × N Rundenspiele, dann entscheidet die Finalphase die Plätze 1–{n}.',
-  'radball.standardTable': 'Standard-Gruppentabelle',
-  'radball.qualifiers': '{n} Qualifizierte aus jeder Gruppe.',
   'radball.bdrPreset': 'BDR Elite — Finale, 3. und 5. Platz',
-  'radball.equalGroups':
-    'Die Weltmeisterschaft braucht gleich große Gruppen: {a} hat {x}, {b} hat {y}.',
-  'radball.groupTooSmall':
-    'Jede Gruppe braucht mindestens {n} Mannschaften für eine Finalphase; {total} Mannschaften ergeben {size} pro Gruppe.',
+  'results.filterEmpty': 'Auf diesen Filter passt kein Teilnehmer.',
+  'radball.noSideChange': 'kein Seitenwechsel',
+  'radball10.placesAssigned': ' · alle {n} Plätze vergeben',
+  'radball10.waitingFor': 'wartet auf: {names}',
   'radball.tieTitle': 'Entscheidung um Platz 1',
   'radball.tieQualification': 'Entscheidung um die Qualifikation',
   'radball.tieManual': 'Von der Turnierleitung festgelegt',
   'radball.finalPhase': 'Finalphase erzeugen',
-  'radball.finalPhaseReady': 'Alle Vorrundenspiele sind entschieden.',
   'radball.finalPhaseWaiting': 'Die Finalphase wird freigeschaltet, sobald alle Vorrundenspiele entschieden sind.',
-  'radball.regenerate': 'Finalphase neu erzeugen',
   'radball.finalOrder': 'Reihenfolge der Finalphase',
 
   /* --- participants --- */
@@ -2500,8 +2430,6 @@ const de: Record<MessageKey, string> = {
   'participant.field': 'Heimatplatz',
   'participant.add': 'Teilnehmer hinzufügen',
   'participant.remove': 'Teilnehmer entfernen',
-  'participant.nameTooLong': 'Dieser Name ist zu lang.',
-  'participant.onePerLine': 'Einer pro Zeile, als "Name,Mannschaft".',
   'participant.imported': '{n} Teilnehmer importiert.',
 
   /* --- team library --- */
@@ -2514,11 +2442,7 @@ const de: Record<MessageKey, string> = {
   'team.player2': 'Spieler 2',
   'team.playersHint': 'Optional – die beiden Spieler lassen sich später über Bearbeiten ergänzen.',
   'team.ageGroup': 'Altersklasse',
-  'team.refile': 'In eine andere Altersklasse einordnen',
   'team.all': 'Alle Mannschaften',
-  'team.count': '{n} Mannschaften',
-  'team.savedTo': '{n} Mannschaften zu {field} hinzugefügt.',
-  'team.alreadyOn': 'Bereits auf diesem Platz',
   'team.csvTemplate': 'CSV-Vorlage',
   'team.imported': '{n} Mannschaften hinzugefügt.',
   'team.filedUnder': '{name} wurde unter {age} eingeordnet.',
@@ -2537,13 +2461,11 @@ const de: Record<MessageKey, string> = {
   'settings.backup': 'Sicherung',
   'settings.developer': 'Entwickler',
   'settings.language': 'Sprache',
-  'settings.languageHint': 'Gilt für alle Anzeigen auf diesem Host.',
   'settings.languageDeviceOnly': 'nur dieses Gerät',
   'settings.languageFollowHost': 'Sprache des Hosts verwenden ({host})',
   'settings.theme': 'Farbschema',
   'settings.themeDark': 'Dunkel',
   'settings.themeLight': 'Hell',
-  'settings.themeSystem': 'Wie das System',
   'settings.primaryColor': 'Markenfarbe',
   'settings.accentColor': 'Akzentfarbe',
   'settings.logo': 'Turnierlogo',
@@ -2553,19 +2475,12 @@ const de: Record<MessageKey, string> = {
   'settings.pinSet': 'Eine Operator-PIN ist gesetzt.',
   'settings.pinNotSet': 'Es ist keine Operator-PIN gesetzt.',
   'settings.pinNew': 'Neue Operator-PIN',
-  'settings.pinConfirm': 'PIN wiederholen',
-  'settings.pinMismatch': 'Die beiden PINs stimmen nicht überein.',
-  'settings.pinShort': 'Bitte mindestens vier Ziffern verwenden.',
-  'settings.pinSet_ok': 'Die Operator-PIN wurde gespeichert.',
   'settings.pinCleared': 'Die Operator-PIN wurde entfernt.',
   'settings.rotateAdmin': 'Host-Token erneuern',
   'settings.rotateField': '{field}-Token erneuern',
-  'settings.rotateHint': 'Der alte Link funktioniert sofort nicht mehr.',
   'settings.address': 'Netzwerkadresse',
   'settings.addressHint': 'Ein PC hat oft mehrere Netzwerkkarten.',
-  'settings.firewall': 'Dieser App Zugriff auf private Netzwerke erlauben.',
   'settings.autoBackup': 'Automatische Sicherung',
-  'settings.autoBackupEvery': 'Alle {n} Minuten',
   'settings.writeBackup': 'Sicherung auf die Festplatte schreiben',
   'settings.downloadBackup': 'Sicherungsdatei herunterladen',
   'settings.restore': 'Aus einer Sicherung wiederherstellen',
@@ -2573,8 +2488,6 @@ const de: Record<MessageKey, string> = {
     'Das laufende Turnier durch diese Sicherung ersetzen? Es wird zuerst eine Sicherheitskopie geschrieben.',
   'settings.restore_ok': 'Das Turnier wurde wiederhergestellt.',
   'settings.restore_failed': 'Diese Datei konnte nicht gelesen werden.',
-  'settings.clear': 'Turnier löschen',
-  'settings.clearConfirm': 'Das aktuelle Turnier löschen? Das kann nicht rückgängig gemacht werden.',
   'settings.rejected': 'Diese Einstellung wurde abgelehnt.',
   'settings.hostOnly': 'Die Einstellungen sind nur in der Turnierleitung verfügbar.',
   'settings.hostOnlyHint':
@@ -2736,6 +2649,7 @@ const de: Record<MessageKey, string> = {
   'settings.exportFailed': 'Export fehlgeschlagen.',
   'settings.offlineCopies': 'Offline-Kopien ohne den Host:',
   'settings.importPanel': 'Teilnehmer importieren',
+  'settings.fileTooLarge': 'Diese Datei ist zu groß (höchstens {n} MB).',
   'settings.importLabel': 'Zeilen im Format „Name,Mannschaft“ einfügen oder bearbeiten',
   'settings.importMode': 'Importmodus',
   'settings.importAppend': 'Zur aktuellen Liste hinzufügen',
@@ -2794,16 +2708,14 @@ const de: Record<MessageKey, string> = {
 
   /* --- diagnostics --- */
   'diag.websocket': 'WebSocket',
+  'diag.database': 'Datenbank',
   'diag.clients': 'Verbundene Anzeigen',
   'diag.reconnects': 'Neuverbindungen',
-  'diag.rtt': 'Antwortzeit',
   'diag.logs': 'Host-Protokoll',
-  'diag.storage': 'Speicher',
   'diag.driver': 'Treiber',
   'diag.lastSave': 'Letzte Speicherung',
   'diag.savedOk': 'Gespeichert',
   'diag.savedPending': 'Wird gespeichert …',
-  'diag.savedFailed': 'Die letzte Speicherung ist fehlgeschlagen',
   'diag.savedWaiting': 'Warte auf die erste Speicherung',
   'diag.memory': 'Speicherbedarf',
   'diag.uptime': 'Laufzeit',
@@ -2816,24 +2728,14 @@ const de: Record<MessageKey, string> = {
 
   /* --- dialogs and errors --- */
   'dialog.endMatch': 'Match beenden',
-  'dialog.endHint': 'Ergebnis eintragen und den Sieger weiterleiten.',
   'dialog.correct': 'Ergebnis korrigieren',
-  'dialog.correctHint': 'Ein beendetes Match wieder öffnen und beide Zahlen setzen.',
   'dialog.override': 'Manuell überschreiben',
-  'dialog.overrideHint': 'Teilnehmer fest in dieses Match eintragen.',
-  'dialog.assign': 'Einem Platz zuweisen',
   'dialog.unassign': 'Platz freigeben',
   'dialog.swap': 'Die beiden Plätze tauschen',
   'dialog.swapHint': 'Die Matches der beiden Plätze austauschen.',
   'dialog.qr': 'Beitritts-QR-Codes',
   'dialog.shortcuts': 'Tastenkürzel',
-  'dialog.winner': 'Wer hat gewonnen?',
   'dialog.pin': 'Operator-PIN',
-  'dialog.pinPrompt': 'Bitte die Operator-PIN eingeben, um diesen Platz zu bedienen.',
-  'dialog.pinWrong': 'Diese PIN ist nicht korrekt. Dieser Link bleibt schreibgeschützt.',
-  'dialog.tokenInvalid': 'Dieser Zugangslink ist nicht mehr gültig. Es geht schreibgeschützt weiter.',
-  'dialog.fieldGone':
-    'Dieser Zugangslink gehört zu einer Spielfläche, die es in diesem Turnier nicht gibt. Es geht schreibgeschützt weiter.',
   'dialog.confirm': 'Sind Sie sicher?',
   'dialog.confirmDecision': 'Entscheidung bestätigen',
   'dialog.confirmResult': 'Ergebnis bestätigen',
@@ -2859,23 +2761,17 @@ const de: Record<MessageKey, string> = {
   'dialog.selfMatch': 'Ein Teilnehmer kann nicht gegen sich selbst spielen.',
   'dialog.overrideLine':
     '{round} · Match {n}. Die automatische Weiterleitung des Siegers ist für dieses Match angehalten.',
-  'dialog.resetBody':
-    'Die Ergebnisse gehen auf 0:0 zurück, die Uhr wird zurückgesetzt und der Sieger gelöscht. Das Match kehrt in die Warteschlange zurück und kann erneut gespielt werden.',
-  'dialog.resetHint':
-    'Wird abgelehnt, wenn die folgende Runde schon begonnen hat — erst dieses Match zurücksetzen, damit der Turnierbaum gültig bleibt.',
+  'qr.open': '{label} öffnen',
   'qr.hostOnlyHint': 'Niemals außerhalb des Host-Teams weitergeben',
   'qr.alt': 'QR-Code für {label}',
   'qr.openOnPhone': 'Diese Adresse auf dem Telefon öffnen',
   'dialog.unassignBefore': '{match} kehrt in die Warteschlange zurück als',
   'dialog.unassignAfter': 'Kein Ergebnis geht verloren.',
   'err.generic': 'Der Host konnte diese Aktion nicht ausführen.',
-  'err.offline': 'Keine Verbindung zum Host.',
   'err.forbidden': 'Das kann nur die Turnierleitung.',
   'err.readOnly': 'Diese Sitzung ist schreibgeschützt. Für Punkte bitte den QR-Code scannen.',
   'err.fieldBusy': 'Auf diesem Platz läuft noch ein Match.',
   'err.noTournament': 'Es ist kein Turnier geladen.',
-  'err.fieldNotFound': 'Diese Spielfläche gibt es nicht.',
-  'err.matchNotFound': 'Dieses Match ist nicht mehr verfügbar.',
 
   /* --- field card on the dashboard --- */
   'fc.controlSince': 'Bedienlink aktiv seit {time}',
@@ -2901,7 +2797,6 @@ const de: Record<MessageKey, string> = {
   'fc.showLog': 'Punkteprotokoll ({n}) anzeigen',
   'fc.hideLog': 'Punkteprotokoll ({n}) ausblenden',
   'fc.noActions': 'Noch keine Punkteingaben.',
-  'fc.noScore': 'kein Ergebnis',
 
   /* --- host dashboard --- */
   'host.loadingState': 'Turnierstand wird geladen.',
@@ -2917,6 +2812,19 @@ const de: Record<MessageKey, string> = {
   'host.pickTwoFields': 'Bitte zwei verschiedene Plätze wählen.',
   'host.noFinishedMatch': 'Noch kein Match beendet.',
   'host.noEvents': 'Bisher ist nichts passiert.',
+  'host.noTournamentBanner':
+    'Kein Turnier geladen. Lege eines an oder starte das Demo, um Felder, Turnierbaum und QR-Zugänge sofort in Aktion zu sehen.',
+  'host.decisionHint': '— auf einem freien Feld spielen und das Ergebnis bestätigen.',
+  'host.controlField': '{field} steuern',
+  'host.assignMatchTo': '{match} auf {field} setzen',
+  'host.controlledBy': 'Belegt von {who}',
+  'host.qrHint':
+    'Zum Ausdrucken und an den Tisch kleben. Zuschauer-Codes sind rein lesend; der Operator-Code eines Felds liegt auf dessen Reiter und wird mit jedem Turnier neu erzeugt.',
+  'host.emptyQueue': 'Auf {field} entfällt kein Spiel.',
+  'host.rosterlessHint':
+    'Kein Spieler ist auf einem Feld gemeldet, damit läuft jedes Feld nur über einen eigenen Abschnitt des Spielplans. Auf {field} stehen die Spiele, die dieser Abschnitt speist.',
+  'host.moreInQueue': '+{n} weitere in dieser Queue.',
+  'host.onField': ' · auf {field}',
   'host.swapRunningHint':
     'Laufende Matches lassen sich nicht tauschen — zuerst pausieren oder beenden.',
 
@@ -2932,7 +2840,6 @@ const de: Record<MessageKey, string> = {
   /* --- die Bildschirme, auf die ein Projektor umgeschaltet werden kann --- */
   'display.title': 'Anzeige-Bildschirm',
   'display.short': 'Anzeige',
-  'display.combined': 'Gemeinsame Anzeige',
   'display.messagePlaceholder': 'Text für den Bildschirm',
   'display.messageLabel': 'Text auf dem Bildschirm',
   'display.setMessage': 'Text anzeigen',
@@ -2998,9 +2905,7 @@ const de: Record<MessageKey, string> = {
   /* --- accessibility --- */
   'a11y.points': '{name}: {points} Punkte',
   'a11y.rank': 'Platz {rank}, {name}{points}, {role} aus {group}{note}',
-  'a11y.clock': 'Matchuhr',
   'a11y.dismiss': 'Meldung ausblenden',
-  'a11y.legend': 'Legende zum Turnierbaum',
   'a11y.fullscreen': 'Vollbild',
   'a11y.score': 'Ergebnis',
   'a11y.progress': '{done} von {total} {label}',
@@ -3008,9 +2913,6 @@ const de: Record<MessageKey, string> = {
 
   /* --- placeholders --- */
   'ph.search': 'Suchen',
-  'ph.tournamentName': 'Schulsportfest',
-  'ph.ipAddress': '192.168.1.50',
-  'ph.duration': '05:00',
 
   /* --- score actions, named inside a sentence ("Rückgängig: Punkt …") --- */
   'eventAction.score': 'Punkt',
@@ -3071,7 +2973,6 @@ const de: Record<MessageKey, string> = {
   'event.matchDecidedShootout': '{round} nach 4-Meter-Schießen entschieden - {winner} gewinnt {a}:{b}.',
   'event.matchDraw': '{round} endete unentschieden - niemand kommt weiter.',
   'event.timerUpdated': 'Uhr in {round} aktualisiert.',
-  'event.timerReset': 'Uhr in {round} zurückgesetzt.',
   'event.queueReordered': 'Spielreihenfolge geändert.',
 
   'event.scoreUndone': 'Rückgängig: {action} durch {actor} (zurück auf {a}:{b})',
@@ -3116,6 +3017,12 @@ const de: Record<MessageKey, string> = {
   'event.setupUpdated': 'Vorlage aktualisiert: {name}',
   'event.setupRenamed': 'Vorlage umbenannt: {name}',
   'event.setupRemoved': 'Vorlage entfernt: {name}',
+  'event.setupsImportedOne': '1 gespeicherte Vorlage aus einer Datei importiert.',
+  'event.setupsImported': '{n} gespeicherte Vorlagen aus einer Datei importiert.',
+  'event.setupsImportedOneSkipped':
+    '1 gespeicherte Vorlage aus einer Datei importiert, {skipped} übersprungen.',
+  'event.setupsImportedSkipped':
+    '{n} gespeicherte Vorlagen aus einer Datei importiert, {skipped} übersprungen.',
 
   'event.teamAdded': 'Mannschaft in die Bibliothek aufgenommen: {name}',
   'event.teamUpdated': 'Mannschaft in der Bibliothek geändert: {name}',
@@ -3146,8 +3053,8 @@ export const MESSAGES: Record<Locale, Record<MessageKey, string>> = { en, de };
 /** Values substituted into a `{placeholder}`. */
 export type MessageParams = Record<string, string | number>;
 
-/** Coerce anything the app might hold into a supported locale. */
-export function normaliseLocale(value: unknown): Locale {
+/** Coerce anything the app might hold (a settings field, a stored override) into a supported locale. */
+export function normaliseLocale(value: JsonValue | undefined): Locale {
   return value === 'de' ? 'de' : DEFAULT_LOCALE;
 }
 
@@ -3168,9 +3075,12 @@ export function translate(
   params?: MessageParams,
 ): string {
   const template = MESSAGES[locale][key] ?? en[key];
+
   if (!params) return template;
+
   return template.replace(/\{(\w+)\}/g, (match, name: string) => {
     const value = params[name];
+
     return value === undefined || value === null ? match : String(value);
   });
 }
@@ -3231,16 +3141,19 @@ export function hasMessage(key: string): key is MessageKey {
 export function intlTag(locale: Locale, kind: 'date' | 'time' | 'number'): string {
   const exact = INTL_TAG[locale];
   const base = locale;
+
   for (const tag of [exact, base]) {
     try {
       if (kind === 'date') new Intl.DateTimeFormat(tag).format(new Date(0));
       else if (kind === 'time') new Intl.DateTimeFormat(tag, { timeStyle: 'short' }).format(new Date(0));
       else new Intl.NumberFormat(tag).format(1);
+
       return tag;
     } catch {
       /* try the next tag */
     }
   }
+
   return locale;
 }
 
@@ -3273,10 +3186,15 @@ export function formatTime(locale: Locale, timestamp: number): string {
  */
 export function missingKeys(locale: Locale): MessageKey[] {
   const target = MESSAGES[locale];
+
+  // SAFETY: `en` is declared `Record<MessageKey, string>`, so its own keys are
+  // exactly the catalogue's MessageKeys by construction.
   return (Object.keys(en) as MessageKey[]).filter((key) => !target[key]);
 }
 
 /** Keys whose two languages differ, for review tooling and tests. */
 export function translatedKeyCount(locale: Locale): number {
+  // SAFETY: `en` is declared `Record<MessageKey, string>`, so its own keys are
+  // exactly the catalogue's MessageKeys by construction.
   return (Object.keys(en) as MessageKey[]).filter((key) => MESSAGES[locale][key] !== en[key]).length;
 }

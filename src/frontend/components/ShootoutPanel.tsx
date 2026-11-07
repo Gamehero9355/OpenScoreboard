@@ -8,6 +8,7 @@
  */
 import type { Match, ShootoutState, TournamentState } from '../../shared/types';
 import { cx } from '../lib/util';
+import { nameOf } from '../../shared/matchUtils';
 import { useI18n } from '../lib/useI18n';
 import { Badge, Button } from './primitives';
 
@@ -19,13 +20,16 @@ interface AttemptDotProps {
 
 function AttemptDot({ hit, suddenDeath, index }: AttemptDotProps) {
   const { t } = useI18n();
+
   const outcome = suddenDeath
     ? ` · ${t('radball.suddenDeathLabel')}`
     : hit
       ? ` · ${t('radball.goal')}`
       : ` · ${t('radball.miss')}`;
+
   const attempt = `${t('radball.shootout')} ${index + 1}`;
   const result = hit ? t('radball.goal') : t('radball.miss');
+
   return (
     <span
       className={cx('rb-dot', hit ? 'rb-dot--hit' : 'rb-dot--miss', suddenDeath && 'rb-dot--sd')}
@@ -56,6 +60,7 @@ function SideRow({
 }) {
   const { t } = useI18n();
   const hits = attempts.filter((attempt) => attempt.hit).length;
+
   return (
     <div className={cx('rb-shootout__side', active && 'rb-shootout__side--active')}>
       <div className="rb-shootout__team">
@@ -119,11 +124,13 @@ export function ShootoutPanel({
   const nextSide: 'A' | 'B' = attempts.length % 2 === 0 ? 'A' : 'B';
   const nextShooter = Math.floor(attempts.length / 2) % 2;
   const suddenDeath = attempts.length >= attemptsPerTeam * 2;
-  const nameOf = (id: string | null) => (id ? (state.participants[id]?.name ?? 'Unknown') : 'Unknown');
-  const teamA = nameOf(match.participantAId);
-  const teamB = nameOf(match.participantBId);
+  // The shared helper's 'TBD' fallback, so a placeholder reads the same on
+  // every screen.
+  const participantName = (id: string | null) => nameOf(state, id);
+  const teamA = participantName(match.participantAId);
+  const teamB = participantName(match.participantBId);
   const decided = shootout?.decided ?? false;
-  const winner = shootout?.winnerId ? nameOf(shootout.winnerId) : null;
+  const winner = shootout?.winnerId ? participantName(shootout.winnerId) : null;
 
   const perSide = (side: 'A' | 'B') =>
     attempts.filter((attempt) => attempt.side === side).map((attempt) => ({ hit: attempt.hit, suddenDeath: attempt.suddenDeath }));

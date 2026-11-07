@@ -12,6 +12,7 @@ import {
   type SelectHTMLAttributes,
 } from 'react';
 import type { MatchState, TournamentStatus } from '../../shared/types';
+import { isString } from '../../shared/types';
 import { MATCH_STATE_TONE } from '../../shared/matchUtils';
 import { useLive } from '../lib/hooks';
 import { formatDateTime, type MessageKey } from '../lib/i18n';
@@ -109,6 +110,7 @@ const MATCH_STATE_KEY: Record<MatchState, MessageKey> = {
 /** The localised name of a match state, for screens that print the raw enum. */
 export function useMatchStateLabel(): (state: MatchState) => string {
   const { t } = useI18n();
+
   return useCallback((state: MatchState) => t(MATCH_STATE_KEY[state]), [t]);
 }
 
@@ -123,16 +125,24 @@ const TOURNAMENT_STATUS_KEY: Record<TournamentStatus, MessageKey | null> = {
 /** The localised name of a tournament status. */
 export function useTournamentStatusLabel(): (status: TournamentStatus) => string {
   const { t } = useI18n();
+
   return useCallback((status: TournamentStatus) => {
     const key = TOURNAMENT_STATUS_KEY[status];
+
     return key ? t(key) : status;
   }, [t]);
 }
 
 export function MatchStateBadge({ state }: { state: MatchState }) {
   const { t } = useI18n();
+
+  // SAFETY: the shared tone map holds exactly the tone names Badge's
+  // `badge--${tone}` classes are written for; the string reaches the class
+  // name unchanged ('muted' for CANCELLED renders as the plain badge).
+  const tone = MATCH_STATE_TONE[state] as 'neutral' | 'live' | 'warn' | 'info' | 'accent' | 'done';
+
   return (
-    <Badge tone={MATCH_STATE_TONE[state] as 'neutral' | 'live' | 'warn' | 'info' | 'accent' | 'done'} dot={state === 'RUNNING'}>
+    <Badge tone={tone} dot={state === 'RUNNING'}>
       {t(MATCH_STATE_KEY[state])}
     </Badge>
   );
@@ -143,6 +153,7 @@ export function ConnectionBadge({ compact = false }: { compact?: boolean }) {
   const snapshot = useLive();
   const { t } = useI18n();
   const { connection } = snapshot;
+
   const label = t(
     connection === 'live'
       ? 'conn.live'
@@ -152,8 +163,10 @@ export function ConnectionBadge({ compact = false }: { compact?: boolean }) {
           ? 'conn.reconnecting'
           : 'conn.offline',
   );
+
   const tone =
     connection === 'live' ? 'live' : connection === 'connecting' ? 'info' : connection === 'offline' ? 'danger' : 'warn';
+
   return (
     <Badge tone={tone} dot title={compact ? label : undefined}>
       {connection === 'live' ? <IconWifi size={12} /> : <IconWifiOff size={12} />}
@@ -167,6 +180,7 @@ export function SaveIndicator({ lastSaveAt, pending }: { lastSaveAt: number | nu
   const { locale, t } = useI18n();
   const label = pending > 0 ? t('diag.savedPending') : lastSaveAt ? t('diag.savedOk') : t('diag.savedWaiting');
   const tone = pending > 0 ? 'warn' : lastSaveAt ? 'live' : 'neutral';
+
   return (
     <span className={cx('statusbar__item', 'tiny')} title={lastSaveAt ? formatDateTime(locale, lastSaveAt) : undefined}>
       <span className={cx('dot', tone === 'live' && 'dot--live', tone === 'warn' && 'dot--warn')} />
@@ -334,9 +348,11 @@ export function TextField({ label, hint, error, className, id, ...rest }: TextFi
   const fieldId = id ?? generated;
   const hintId = `${fieldId}-hint`;
   const errorId = `${fieldId}-error`;
+
   const describedBy = [rest['aria-describedby'], hint ? hintId : null, error ? errorId : null]
     .filter(Boolean)
     .join(' ');
+
   return (
     <div className="field-row">
       <label className="label" htmlFor={fieldId}>
@@ -373,9 +389,11 @@ export function SelectField({ label, hint, error, children, id, ...rest }: Selec
   const fieldId = id ?? generated;
   const hintId = `${fieldId}-hint`;
   const errorId = `${fieldId}-error`;
+
   const describedBy = [rest['aria-describedby'], hint ? hintId : null, error ? errorId : null]
     .filter(Boolean)
     .join(' ');
+
   return (
     <div className="field-row">
       <label className="label" htmlFor={fieldId}>
@@ -485,22 +503,30 @@ export function Modal({
 
   useEffect(() => {
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         onCloseRef.current();
+
         return;
       }
+
       if (event.key !== 'Tab' || !ref.current) return;
+
       const focusable = [...ref.current.querySelectorAll<HTMLElement>(
         'input:not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled]), [href], [tabindex]:not([tabindex="-1"])',
       )].filter((element) => !element.hasAttribute('data-modal-close'));
+
       const first = focusable[0];
       const last = focusable[focusable.length - 1];
+
       if (!first || !last) {
         event.preventDefault();
         ref.current.focus();
+
         return;
       }
+
       if (event.shiftKey && document.activeElement === first) {
         event.preventDefault();
         last.focus();
@@ -509,11 +535,15 @@ export function Modal({
         first.focus();
       }
     };
+
     window.addEventListener('keydown', onKey);
+
     const target = ref.current?.querySelector<HTMLElement>(
       'input, select, textarea, button:not([data-modal-close])',
     );
+
     target?.focus();
+
     return () => {
       window.removeEventListener('keydown', onKey);
       previous?.focus();
@@ -527,7 +557,7 @@ export function Modal({
         role="dialog"
         tabIndex={-1}
         aria-modal="true"
-        aria-label={typeof title === 'string' ? title : undefined}
+        aria-label={isString(title) ? title : undefined}
         ref={ref}
       >
         <header className="modal__head">
@@ -567,6 +597,7 @@ export function ConfirmDialog({
   busy?: boolean;
 }) {
   const { t } = useI18n();
+
   return (
     <Modal
       title={title}
@@ -594,7 +625,9 @@ export function ConfirmDialog({
 export function Toasts() {
   const snapshot = useLive();
   const { t } = useI18n();
+
   if (snapshot.toasts.length === 0) return null;
+
   return (
     <div className="toasts" role="status" aria-live="polite">
       {snapshot.toasts.map((toast) => (
@@ -632,6 +665,7 @@ export function Toasts() {
  */
 function readableUrl(url: string): ReactNode {
   const parts = url.split(/(?<=[/:?#&=_])/);
+
   return parts.map((part, index) => (
     <Fragment key={index}>
       {index > 0 ? <wbr /> : null}
@@ -650,6 +684,7 @@ export function CopyableUrl({
   onCopied?: (ok: boolean) => void;
 }) {
   const { t } = useI18n();
+
   return (
     <button
       type="button"
@@ -669,6 +704,7 @@ export function CopyableUrl({
 
 export function Steps({ steps, active }: { steps: string[]; active: number }) {
   const { t } = useI18n();
+
   return (
     <ol className="steps" aria-label={t('a11y.setupProgress')}>
       {steps.map((step, index) => (

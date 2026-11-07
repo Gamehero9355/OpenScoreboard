@@ -14,6 +14,7 @@ function empty(size: number): (string | null)[] {
 
 function matchOf(slots: (string | null)[], slot: number): string {
   const pair = Math.floor(slot / 2) * 2;
+
   return [slots[pair] ?? '-', slots[pair + 1] ?? '-'].sort().join(' vs ');
 }
 
@@ -93,6 +94,20 @@ describe('shuffleKeys', () => {
     expect(input).toEqual(['A', 'B', 'C', 'D']);
     expect([...out].sort()).toEqual(['A', 'B', 'C', 'D']);
   });
+
+  it('shuffles any row shape, keeping each row whole (manual fixtures)', () => {
+    const fixtures = [
+      { a: 'A', b: 'B', round: 'Round 1', fieldIndex: null },
+      { a: 'C', b: 'D', round: 'Round 1', fieldIndex: 1 },
+      { a: 'E', b: 'F', round: 'Final', fieldIndex: 0 },
+    ];
+
+    const out = shuffleKeys(fixtures);
+    expect(fixtures).toHaveLength(3);
+    expect([...out].sort((x, y) => x.a.localeCompare(y.a))).toEqual(
+      [...fixtures].sort((x, y) => x.a.localeCompare(y.a)),
+    );
+  });
 });
 
 describe('setup roster parsing', () => {
@@ -123,14 +138,13 @@ describe('setup roster parsing', () => {
     const duplicateTeam = rosterIssues([...fieldOne, { ...fieldOne[0], line: 4 }, ...fieldTwo], fieldNames);
     expect(duplicateTeam.some((issue) => issue.message.includes('Team "Team A"'))).toBe(true);
 
+    const annaClara: [string, string] = ['Anna', 'Clara'];
+
     const duplicatePlayer = rosterIssues(
-      [
-        fieldOne[0],
-        { ...fieldOne[0], name: 'Team B', players: ['Anna', 'Clara'] as [string, string], line: 4 },
-        ...fieldTwo,
-      ],
+      [fieldOne[0], { ...fieldOne[0], name: 'Team B', players: annaClara, line: 4 }, ...fieldTwo],
       fieldNames,
     );
+
     expect(duplicatePlayer.some((issue) => issue.message.includes('Player "Anna"'))).toBe(true);
   });
 
@@ -203,6 +217,7 @@ describe('setup draft normalisation', () => {
       radballBulk: ['Alpha,A1,B1', '', 'Beta,A2,B2'],
       savedAt: 123,
     });
+
     expect(draft?.step).toBe(4);
     expect(draft?.format).toBe('radball');
     expect(draft?.radballBulk[0]).toContain('Alpha');

@@ -6,6 +6,56 @@
 import type { EventText } from './eventMessages';
 
 /* ------------------------------------------------------------------ */
+/* Parsed-JSON values and boundary guards                             */
+/* ------------------------------------------------------------------ */
+
+/**
+ * The shape of one parsed JSON value. Everything that crossed the wire or a
+ * file boundary and came out of `JSON.parse` carries this type from then on;
+ * the decoders in `protocol.ts` narrow it into the domain types below. Keeping
+ * the raw side named (instead of an anonymous `unknown`) is what makes the
+ * boundary explicit: past `isRecord`, a value is either a `JsonValue` or a
+ * checked domain type, never a maybe-anything.
+ */
+export type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
+
+/** True for a JSON string. */
+export function isString(value: unknown): value is string {
+  return typeof value === 'string';
+}
+
+/** True for a JSON number (`NaN`/`Infinity` cannot be written in JSON, but field decoders still range-check). */
+export function isNumber(value: unknown): value is number {
+  return typeof value === 'number';
+}
+
+/** True for a JSON boolean, without picking up truthy/falsy stand-ins. */
+export function isBoolean(value: unknown): value is boolean {
+  return value === true || value === false;
+}
+
+/** True for a non-blank string, used where an empty value reads as "unset". */
+export function isNonEmptyString(value: unknown): value is string {
+  return typeof value === 'string' && value.trim() !== '';
+}
+
+/**
+ * True for a plain JSON object (not an array, not a primitive). The narrowed
+ * record carries `JsonValue` values, so the first boundary check already hands
+ * the caller parsed data instead of `unknown`.
+ */
+export function isRecord(value: unknown): value is Record<string, JsonValue> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** True when `value` is one of the given string literals; narrows to that literal. */
+export function isOneOf<T extends string>(values: readonly T[], value: string): value is T {
+  const strings: readonly string[] = values;
+
+  return strings.includes(value);
+}
+
+/* ------------------------------------------------------------------ */
 /* Participants & tournament                                          */
 /* ------------------------------------------------------------------ */
 
@@ -104,6 +154,7 @@ export const DEFAULT_BREAK_DURATION_SEC = 120;
 
 /** The shortest and longest break a host may set, in seconds. */
 export const MIN_BREAK_DURATION_SEC = 10;
+
 export const MAX_BREAK_DURATION_SEC = 60 * 60;
 
 /**
@@ -243,6 +294,7 @@ export const RADBALL_AGE_CATEGORIES: RadballAgeCategory[] = ['U11', 'U13', 'U15'
 /** One half in seconds for the category (tournament reduced time forces 300). */
 export function radballHalfSec(age: RadballAgeCategory, reducedTime: boolean): number {
   if (reducedTime) return 300;
+
   return RADBALL_HALF_SEC[age] ?? 420;
 }
 
@@ -445,6 +497,7 @@ export interface RadballConfig {
 }
 
 export const RADBALL_RULESET_VERSION = 'uci_radball_2025';
+
 export const RADBALL_10TEAM_RULESET_VERSION = 'uci_radball_2025_wc10';
 
 export function defaultRadballConfig(age: RadballAgeCategory = 'ELITE'): RadballConfig {
@@ -595,7 +648,7 @@ export function emptyTeamLibrary(): TeamLibrary {
 }
 
 export function isRadballAgeCategory(value: unknown): value is RadballAgeCategory {
-  return typeof value === 'string' && RADBALL_AGE_CATEGORIES.includes(value as RadballAgeCategory);
+  return isString(value) && isOneOf(RADBALL_AGE_CATEGORIES, value);
 }
 
 /** Library teams in the host's order, dropping ids with no stored entry. */
@@ -603,15 +656,19 @@ export function orderedLibraryTeams(library: TeamLibrary | null | undefined): Te
   if (!library) return [];
   const out: TeamLibraryEntry[] = [];
   const seen = new Set<string>();
+
   for (const id of library.order) {
     const entry = library.teams[id];
+
     if (!entry || seen.has(id)) continue;
     seen.add(id);
     out.push(entry);
   }
+
   for (const entry of Object.values(library.teams)) {
     if (!seen.has(entry.id)) out.push(entry);
   }
+
   return out;
 }
 
@@ -780,15 +837,19 @@ export function orderedSavedTournaments(
   if (!library) return [];
   const out: SavedTournamentEntry[] = [];
   const seen = new Set<string>();
+
   for (const id of library.order) {
     const entry = library.entries[id];
+
     if (!entry || seen.has(id)) continue;
     seen.add(id);
     out.push(entry);
   }
+
   for (const entry of Object.values(library.entries)) {
     if (!seen.has(entry.id)) out.push(entry);
   }
+
   return out.sort((a, b) => b.updatedAt - a.updatedAt || b.createdAt - a.createdAt || a.id.localeCompare(b.id));
 }
 
@@ -824,14 +885,25 @@ export function isRadballFinalMode(value: unknown): value is RadballFinalMode {
 export type FieldId = string;
 
 export const MIN_FIELDS = 1;
+
 export const MAX_FIELDS = 8;
+
 export const DEFAULT_FIELD_COUNT = 2;
+
+/**
+ * Roster ceiling, shared by the command validators and the engine so both
+ * refuse at the same line: a validator that lets 512 through only hands the
+ * host a mid-apply engine error instead of an early, readable one.
+ */
+export const MAX_PARTICIPANTS = 256;
 
 /** True for a well-formed field id ('1'..MAX_FIELDS). */
 export function isFieldId(value: unknown): value is FieldId {
   if (typeof value !== 'string' || value.length === 0 || value.length > 2) return false;
+
   if (!/^[1-9][0-9]*$/.test(value)) return false;
   const num = Number(value);
+
   return num >= MIN_FIELDS && num <= MAX_FIELDS;
 }
 
@@ -843,7 +915,9 @@ export function compareFieldIds(a: string, b: string): number {
 /** Default display names for `count` playing fields. */
 export function defaultFieldNames(count: number): string[] {
   const names: string[] = [];
+
   for (let i = 1; i <= count; i += 1) names.push(`Field ${i}`);
+
   return names;
 }
 
@@ -861,6 +935,7 @@ export interface FieldState {
 /* ------------------------------------------------------------------ */
 
 export type Theme = 'dark' | 'light';
+
 export type WinCondition = 'manual' | 'points' | 'timer' | 'either';
 
 /**
@@ -892,7 +967,7 @@ export const DISPLAY_SCREENS: DisplayScreen[] = [
 
 /** True for a well-formed display screen. */
 export function isDisplayScreen(value: unknown): value is DisplayScreen {
-  return typeof value === 'string' && (DISPLAY_SCREENS as string[]).includes(value);
+  return isString(value) && isOneOf(DISPLAY_SCREENS, value);
 }
 
 /**
@@ -906,7 +981,7 @@ export const CLOCK_STYLES: ClockStyle[] = ['classic', 'digital', 'analog'];
 
 /** True for a well-formed clock style. */
 export function isClockStyle(value: unknown): value is ClockStyle {
-  return typeof value === 'string' && (CLOCK_STYLES as string[]).includes(value);
+  return isString(value) && isOneOf(CLOCK_STYLES, value);
 }
 
 /**
@@ -916,13 +991,15 @@ export function isClockStyle(value: unknown): value is ClockStyle {
  * client and a legacy snapshot agree on the board.
  */
 export function displayScreenFor(
-  settings: { displayScreen?: unknown; displayScreens?: unknown } | null | undefined,
+  settings: { displayScreen?: JsonValue; displayScreens?: JsonValue } | null | undefined,
   target: string | null | undefined,
 ): DisplayScreen {
   const fallback: DisplayScreen = isDisplayScreen(settings?.displayScreen) ? settings.displayScreen : 'scores';
+
   if (!target || target === 'both' || target === 'all' || target === 'combined') return fallback;
-  const maps = (settings?.displayScreens ?? {}) as Record<string, unknown>;
+  const maps: Record<string, JsonValue> = isRecord(settings?.displayScreens) ? settings.displayScreens : {};
   const own = maps[target];
+
   return isDisplayScreen(own) ? own : fallback;
 }
 
@@ -950,6 +1027,7 @@ export function screenAtBreak(
   matchState: MatchState | null | undefined,
 ): DisplayScreen {
   if (matchState === 'HALFTIME' && screen === 'scores') return 'pause';
+
   return screen;
 }
 
@@ -958,19 +1036,20 @@ export function screenAtBreak(
  * otherwise the hall-wide one. Mirrors `displayScreenFor`.
  */
 export function displayMessageFor(
-  settings: { displayMessage?: unknown; displayMessages?: unknown } | null | undefined,
+  settings: { displayMessage?: JsonValue; displayMessages?: JsonValue } | null | undefined,
   target: string | null | undefined,
 ): string | null {
-  const fallback =
-    typeof settings?.displayMessage === 'string' && settings.displayMessage.trim() !== ''
-      ? (settings.displayMessage as string)
-      : null;
+  const fallback = isNonEmptyString(settings?.displayMessage) ? settings.displayMessage : null;
+
   if (!target || target === 'both' || target === 'all' || target === 'combined') return fallback;
-  const maps = (settings?.displayMessages ?? {}) as Record<string, unknown>;
+  const maps: Record<string, JsonValue> = isRecord(settings?.displayMessages) ? settings.displayMessages : {};
   const own = maps[target];
-  if (typeof own === 'string' && own.trim() !== '') return own;
+
+  if (isNonEmptyString(own)) return own;
+
   // An explicit per-field null clears the fallback for that display only.
   if (target in maps) return null;
+
   return fallback;
 }
 
@@ -1079,6 +1158,7 @@ export type AppEventType =
   | 'SETUP_SAVED'
   | 'SETUP_UPDATED'
   | 'SETUP_REMOVED'
+  | 'SETUPS_IMPORTED'
   | 'TOURNAMENT_LOADED'
   | 'STANDINGS_UPDATED'
   | 'TIE_DETECTED'
@@ -1115,7 +1195,14 @@ export interface AppEvent {
    * existed, and on the few lines the engine writes as free text.
    */
   text?: EventText;
-  data?: Record<string, unknown>;
+  /**
+   * Structured values for `text` placeholders and for callers that want the
+   * raw facts (ids, scores) instead of the sentence. Only JSON-native scalars
+   * go in here (a null reads as "no value yet", e.g. a shootout with no winner
+   * decided): events are persisted, replayed and re-rendered, so anything
+   * richer would not survive the round trip.
+   */
+  data?: Record<string, string | number | boolean | null>;
 }
 
 /* ------------------------------------------------------------------ */
@@ -1227,6 +1314,7 @@ export interface Delta {
   participants?: Participant[];
   removedMatchIds?: string[];
   removedParticipantIds?: string[];
+  removedFieldIds?: string[];
   events?: AppEvent[];
   network?: NetworkInfo;
   matchOrder?: string[];
@@ -1251,7 +1339,21 @@ export type ServerMessage =
       /** Machine-readable reason, e.g. PIN_REQUIRED, so the client can react. */
       code?: string;
     }
-  | { t: 'ack'; requestId: string; ok: boolean; error?: string; code?: string }
+  | {
+      t: 'ack';
+      requestId: string;
+      ok: boolean;
+      error?: string;
+      code?: string;
+      /**
+       * Structured per-command outcome for the requesting client, so the UI can
+       * word the feedback in its own language (the human-readable `message`
+       * travels as a notify, which read-only surfaces may swallow). Set so far
+       * by `setup.importFolder`. A client that reads `detail` must treat an ok
+       * ack *without* it as a server older than the field -- never as zeros.
+       */
+      detail?: { imported: number; skipped: number; unreadable: number; folder?: string };
+    }
   | { t: 'pong'; serverTime: number };
 
 export interface ClientHelloMessage {
@@ -1279,7 +1381,12 @@ export interface ClientCommandMessage {
   t: 'cmd';
   requestId: string;
   action: string;
-  payload?: unknown;
+  /**
+   * The raw command arguments as parsed: a `JsonValue` because the frame came
+   * out of `JSON.parse`, and narrowed per command by the catalogue validator
+   * before anything reads a field of it.
+   */
+  payload?: JsonValue;
 }
 
 export interface ClientResyncMessage {

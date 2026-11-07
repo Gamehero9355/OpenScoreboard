@@ -45,6 +45,7 @@ export function DisplayScreenView({
   fieldIds?: FieldId[];
 }) {
   const resolved = message !== undefined ? message : (state.settings.displayMessage ?? null);
+
   switch (screen) {
     case 'pause':
       return <PauseScreen state={state} message={resolved} fieldIds={fieldIds} />;
@@ -125,6 +126,7 @@ function PlayingGamePanel({ state, game }: { state: TournamentState; game: Playi
   const { t } = useI18n();
   const say = asTranslate(t);
   const match = game.match;
+
   return (
     <section className="dsp__game">
       <header className="dsp__game-head">
@@ -154,7 +156,9 @@ function PlayingGamePanel({ state, game }: { state: TournamentState; game: Playi
  */
 function GameSide({ state, side }: { state: TournamentState; side: SideStanding | null }) {
   const { t } = useI18n();
+
   if (!side || !side.teamId) return <span className="dsp__game-side" />;
+
   return (
     <div className="dsp__game-side">
       <TeamCrest logo={logoOf(state, side.teamId)} size="xl" />
@@ -175,6 +179,7 @@ function GameSide({ state, side }: { state: TournamentState; side: SideStanding 
 function LogoScreen({ state, message }: { state: TournamentState; message?: string | null }) {
   const { t } = useI18n();
   const text = (message ?? state.settings.displayMessage ?? '').trim();
+
   return (
     <div className="dsp dsp--logo">
       {/* The host's uploaded crest, or the app's own mark. Never a remote
@@ -189,59 +194,94 @@ function LogoScreen({ state, message }: { state: TournamentState; message?: stri
 /**
  * The clock screen, in the style the host picked.
  *
- * The hall clock (the original) shows the wall time with the match clocks
- * under it. The digital and the wall clock are the same wall time in two
- * other dresses: a bare giant readout, or an analog face -- no games on
- * those two, they are clock screens, not schedule screens.
+ * The hall clock (the original) shows the wall time with the running games
+ * under it. The digital and the wall clock are the same wall time in two other
+ * dresses, and both carry the running games as well: listed under the digital
+ * readout, flanking the analog face on its left and right.
  */
 function ClockScreen({ state }: { state: TournamentState }) {
   const now = useNow(1000);
   const style = state.settings.clockStyle ?? 'classic';
-  if (style === 'digital') return <DigitalClock now={now} />;
-  if (style === 'analog') return <AnalogClock now={now} />;
+
+  if (style === 'digital') return <DigitalClock state={state} now={now} />;
+
+  if (style === 'analog') return <AnalogClock state={state} now={now} />;
+
   return <HallClock state={state} now={now} />;
+}
+
+/**
+ * The matches currently on a field, in field order. This is what makes a clock
+ * screen more than a bigger copy of the time already printed in the footer:
+ * every clock dress shows the hall what each field is playing and for how long.
+ */
+function runningMatches(state: TournamentState): Match[] {
+  return Object.values(state.fields)
+    .map((field) => (field.matchId ? state.matches[field.matchId] ?? null : null))
+    .filter(
+      (match): match is Match =>
+        match !== null && match.state !== 'FINISHED' && match.state !== 'CANCELLED',
+    );
+}
+
+/**
+ * One running game as a scoreboard duel: the two team names flank the live
+ * score, and the game's own clock sits centred under it. The field label
+ * travels above the box, so every clock style reads the same way.
+ */
+function ClockDuel({ state, match }: { state: TournamentState; match: Match }) {
+  return (
+    <div className="dsp__clocks-duel">
+      <span className="dsp__clocks-team">{nameOf(state, match.participantAId)}</span>
+      <span className="dsp__clocks-standing tnum">
+        <span className="dsp__clocks-score">
+          {match.scoreA} : {match.scoreB}
+        </span>
+        <MatchClock match={match} className="dsp__clocks-time" />
+      </span>
+      <span className="dsp__clocks-team">{nameOf(state, match.participantBId)}</span>
+    </div>
+  );
+}
+
+/** The running games as a row list -- the field named over its duel box. */
+function RunningMatchList({ state }: { state: TournamentState }) {
+  const { t } = useI18n();
+  const running = runningMatches(state);
+
+  if (running.length === 0) return null;
+
+  return (
+    <ul className="dsp__clocks">
+      {running.map((match) => (
+        <li className="dsp__clocks-row" key={match.id}>
+          <span className="dsp__clocks-field">
+            {match.fieldId ? fieldDisplayName(state.fields[match.fieldId]?.name, match.fieldId, asTranslate(t)) : ''}
+          </span>
+          <ClockDuel state={state} match={match} />
+        </li>
+      ))}
+    </ul>
+  );
 }
 
 /** The original clock screen: wall time, date, and the match clocks under it. */
 function HallClock({ state, now }: { state: TournamentState; now: number }) {
-  const { locale, t } = useI18n();
-  const running = useMemo(
-    () =>
-      Object.values(state.fields)
-        .map((field) => (field.matchId ? state.matches[field.matchId] ?? null : null))
-        .filter(
-          (match): match is Match =>
-            match !== null && match.state !== 'FINISHED' && match.state !== 'CANCELLED',
-        ),
-    [state],
-  );
+  const { locale } = useI18n();
+
   const date = new Intl.DateTimeFormat(intlTag(locale, 'date'), {
     weekday: 'long',
     day: 'numeric',
     month: 'long',
   }).format(now);
+
   return (
     <div className="dsp dsp--clock">
       <time className="dsp__clock tnum" dateTime={new Date(now).toISOString()}>
         {formatTime(now, locale)}
       </time>
       <span className="dsp__clock-date">{date}</span>
-      {running.length > 0 ? (
-        <ul className="dsp__clocks">
-          {running.map((match) => (
-            <li className="dsp__clocks-row" key={match.id}>
-              <span className="dsp__clocks-field">
-                {match.fieldId ? fieldDisplayName(state.fields[match.fieldId]?.name, match.fieldId, asTranslate(t)) : ''}
-              </span>
-              <span className="dsp__clocks-match">
-                {nameOf(state, match.participantAId)} <span className="faint">vs</span>{' '}
-                {nameOf(state, match.participantBId)}
-              </span>
-              <MatchClock match={match} className="dsp__clocks-time" />
-            </li>
-          ))}
-        </ul>
-      ) : null}
+      <RunningMatchList state={state} />
     </div>
   );
 }
@@ -249,18 +289,22 @@ function HallClock({ state, now }: { state: TournamentState; now: number }) {
 /**
  * The digital clock: the score boards' own seven-segment counter, showing the
  * wall time. Amber digits like the points counter, seconds included, with the
- * date beneath.
+ * date and the running games beneath -- the hall clock's rows in the digital
+ * dress.
  */
-function DigitalClock({ now }: { now: number }) {
+function DigitalClock({ state, now }: { state: TournamentState; now: number }) {
   const { locale, t } = useI18n();
+
   const date = new Intl.DateTimeFormat(intlTag(locale, 'date'), {
     weekday: 'long',
     day: 'numeric',
     month: 'long',
   }).format(now);
+
   const time = new Date(now);
   const pad = (n: number) => String(n).padStart(2, '0');
   const value = `${pad(time.getHours())}:${pad(time.getMinutes())}:${pad(time.getSeconds())}`;
+
   return (
     <div className="dsp dsp--digital">
       <DigitalReadout
@@ -269,72 +313,152 @@ function DigitalClock({ now }: { now: number }) {
         label={`${t('display.screen.clock')}: ${value}`}
       />
       <span className="dsp__clock-date">{date}</span>
+      <RunningMatchList state={state} />
     </div>
   );
 }
 
-/** The analog wall clock: a face with hour marks and three hands. */
-function AnalogClock({ now }: { now: number }) {
+/**
+ * The analog wall clock: numerals, a minute track and three hands, flanked by
+ * the running games -- the first field's game on the left, the second's on the
+ * right, whatever the host has running.
+ *
+ * Drawn rather than photographed so it scales to any projector, but composed
+ * like a real hall clock: the hours read as numbers, a thin tick per minute
+ * sits on the rim, and every hand carries a short tail on the far side of the
+ * pin -- a stick from the centre outwards alone reads as a mockup, not a clock.
+ */
+function AnalogClock({ state, now }: { state: TournamentState; now: number }) {
   const { locale } = useI18n();
+
   const date = new Intl.DateTimeFormat(intlTag(locale, 'date'), {
     weekday: 'long',
     day: 'numeric',
     month: 'long',
   }).format(now);
+
   const time = new Date(now);
   const second = time.getSeconds();
   const minute = time.getMinutes() + second / 60;
   const hour = (time.getHours() % 12) + minute / 60;
-  // A hand's endpoint from the face's centre: angles run clockwise from
-  // twelve, the way a clock is read.
-  const hand = (angleDeg: number, length: number) => {
+
+  // A point on the face from its centre: angles run clockwise from twelve,
+  // the way a clock is read. A negative radius lands on the far side, which is
+  // how a hand's tail is drawn without a second geometry helper.
+  const point = (angleDeg: number, radius: number) => {
     const rad = (angleDeg * Math.PI) / 180;
-    return { x: 100 + Math.sin(rad) * length, y: 100 - Math.cos(rad) * length };
+
+    return { x: 100 + Math.sin(rad) * radius, y: 100 - Math.cos(rad) * radius };
   };
-  const hourEnd = hand(hour * 30, 46);
-  const minuteEnd = hand(minute * 6, 70);
-  const secondEnd = hand(second * 6, 80);
+
+  const hourEnd = point(hour * 30, 41);
+  const hourTail = point(hour * 30, -9);
+  const minuteEnd = point(minute * 6, 67);
+  const minuteTail = point(minute * 6, -10);
+  const secondEnd = point(second * 6, 76);
+  const secondTail = point(second * 6, -18);
+  const running = runningMatches(state);
+
   return (
     <div className="dsp dsp--analog">
-      <svg
-        className="dsp__analog"
-        viewBox="0 0 200 200"
-        role="presentation"
-        aria-hidden="true"
-        focusable="false"
-      >
-        <circle cx="100" cy="100" r="95" className="dsp__analog-face" />
-        {Array.from({ length: 12 }, (_, i) => {
-          const start = hand(i * 30, 81);
-          const end = hand(i * 30, 90);
-          return (
-            <line key={i} x1={start.x} y1={start.y} x2={end.x} y2={end.y} className="dsp__analog-tick" />
-          );
-        })}
-        <line x1="100" y1="100" x2={hourEnd.x} y2={hourEnd.y} className="dsp__analog-hand dsp__analog-hand--hour" />
-        <line
-          x1="100"
-          y1="100"
-          x2={minuteEnd.x}
-          y2={minuteEnd.y}
-          className="dsp__analog-hand dsp__analog-hand--minute"
-        />
-        <line
-          x1="100"
-          y1="100"
-          x2={secondEnd.x}
-          y2={secondEnd.y}
-          className="dsp__analog-hand dsp__analog-hand--second"
-        />
-        <circle cx="100" cy="100" r="4.5" className="dsp__analog-pin" />
-      </svg>
-      <span className="dsp__clock-date">{date}</span>
+      <div className="dsp__analog-row">
+        {running[0] ? <AnalogSideMatch state={state} match={running[0]} side="left" /> : null}
+        <div className="dsp__analog-face-col">
+          <svg
+            className="dsp__analog"
+            viewBox="0 0 200 200"
+            role="presentation"
+            aria-hidden="true"
+            focusable="false"
+          >
+            <circle cx="100" cy="100" r="95" className="dsp__analog-face" />
+            <circle cx="100" cy="100" r="90.5" className="dsp__analog-inner" />
+            {/* The minute track: one thin tick per minute, the hour marks bolder. */}
+            {Array.from({ length: 60 }, (_, i) => {
+              const start = point(i * 6, i % 5 === 0 ? 78.5 : 84);
+              const end = point(i * 6, 89);
+
+              return (
+                <line
+                  key={i}
+                  x1={start.x}
+                  y1={start.y}
+                  x2={end.x}
+                  y2={end.y}
+                  className={i % 5 === 0 ? 'dsp__analog-tick' : 'dsp__analog-tick dsp__analog-tick--minor'}
+                />
+              );
+            })}
+            {/* The hours, as numbers: twelve sits at the top, then one to eleven. */}
+            {Array.from({ length: 12 }, (_, i) => {
+              const pos = point(i * 30, 65);
+
+              return (
+                <text key={i} x={pos.x} y={pos.y} className="dsp__analog-numeral">
+                  {i === 0 ? '12' : i}
+                </text>
+              );
+            })}
+            <line
+              x1={hourTail.x}
+              y1={hourTail.y}
+              x2={hourEnd.x}
+              y2={hourEnd.y}
+              className="dsp__analog-hand dsp__analog-hand--hour"
+            />
+            <line
+              x1={minuteTail.x}
+              y1={minuteTail.y}
+              x2={minuteEnd.x}
+              y2={minuteEnd.y}
+              className="dsp__analog-hand dsp__analog-hand--minute"
+            />
+            <line
+              x1={secondTail.x}
+              y1={secondTail.y}
+              x2={secondEnd.x}
+              y2={secondEnd.y}
+              className="dsp__analog-hand dsp__analog-hand--second"
+            />
+            <circle cx="100" cy="100" r="4.8" className="dsp__analog-pin" />
+            <circle cx="100" cy="100" r="1.8" className="dsp__analog-pin-dot" />
+          </svg>
+          <span className="dsp__clock-date">{date}</span>
+        </div>
+        {running[1] ? <AnalogSideMatch state={state} match={running[1]} side="right" /> : null}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * One running game beside the wall clock: the field named over its duel box --
+ * the same standing the row styles show, sized for the wall.
+ */
+function AnalogSideMatch({
+  state,
+  match,
+  side,
+}: {
+  state: TournamentState;
+  match: Match;
+  side: 'left' | 'right';
+}) {
+  const { t } = useI18n();
+
+  return (
+    <div className={`dsp__analog-side dsp__analog-side--${side}`}>
+      <span className="dsp__analog-side-field">
+        {match.fieldId ? fieldDisplayName(state.fields[match.fieldId]?.name, match.fieldId, asTranslate(t)) : ''}
+      </span>
+      <ClockDuel state={state} match={match} />
     </div>
   );
 }
 
 function StandingsScreen({ state }: { state: TournamentState }) {
   const { t } = useI18n();
+
   // A Radball competition is ranked group by group and the server already
   // publishes those tables, so the display prints them as they are.
   if (state.radball) {
@@ -347,12 +471,14 @@ function StandingsScreen({ state }: { state: TournamentState }) {
       </div>
     );
   }
+
   return <GenericStandings state={state} />;
 }
 
 /** The ranked table for a knockout, derived from the live bracket. */
 function GenericStandings({ state }: { state: TournamentState }) {
   const { t } = useI18n();
+
   const rows = useMemo(
     () =>
       computeResults(state)
@@ -360,6 +486,7 @@ function GenericStandings({ state }: { state: TournamentState }) {
         .sort((a, b) => (a.place ?? 999) - (b.place ?? 999)),
     [state],
   );
+
   return (
     <div className="dsp dsp--standings">
       <h2 className="dsp__title">{t('nav.standings')}</h2>
@@ -375,6 +502,7 @@ function GenericStandings({ state }: { state: TournamentState }) {
 /** The table itself, so the pause screen can print the same one under its notice. */
 function GenericStandingsTable({ state, rows }: { state: TournamentState; rows: TournamentResults['rows'] }) {
   const { t } = useI18n();
+
   return (
     <table className="table dsp-table">
       <thead>
@@ -430,10 +558,12 @@ function ResultsScreen({ state }: { state: TournamentState }) {
   const say = asTranslate(t);
   const progress = useMemo(() => competitionProgress(state), [state]);
   const fixtures = useMemo(() => gamesForResults(state), [state]);
+
   const numbers = useMemo(
     () => new Map(fixtureList(state).map((match, index) => [match.id, index + 1])),
     [state],
   );
+
   return (
     <div className="dsp dsp--results">
       <div className="dsp__results-head">
@@ -466,6 +596,7 @@ function ResultsScreen({ state }: { state: TournamentState }) {
                 match.scoreB > 0 ||
                 match.state === 'FINISHED' ||
                 match.state === 'RUNNING';
+
               return (
                 <tr key={match.id}>
                   <td className="num faint tnum">{numbers.get(match.id) ?? index + 1}</td>
@@ -504,6 +635,7 @@ function ResultsScreen({ state }: { state: TournamentState }) {
 /** Every fixture to list, in playing order, dropping nothing but cancelled ones. */
 function fixtureList(state: TournamentState): Match[] {
   if (state.radball) return competitionFixtures(state);
+
   return state.matchOrder
     .map((id) => state.matches[id])
     .filter((match): match is Match => Boolean(match) && match.state !== 'CANCELLED');
@@ -534,6 +666,7 @@ function RotationScreen({ state }: { state: TournamentState }) {
       () => setPhase((current) => (current === 'standings' ? 'results' : 'standings')),
       ROTATION_PERIOD_MS,
     );
+
     return () => window.clearInterval(id);
   }, []);
 

@@ -24,15 +24,19 @@ const dirs: string[] = [];
 async function folderWith(files: Record<string, string>): Promise<LogoFolder> {
   const dir = await mkdtemp(join(tmpdir(), 'tsb-logos-'));
   dirs.push(dir);
+
   for (const [name, body] of Object.entries(files)) {
     await mkdir(join(dir, name, '..'), { recursive: true });
     await writeFile(join(dir, name), body);
   }
+
   return { dir, exists: true };
 }
 
 afterEach(async () => {
-  while (dirs.length > 0) await rm(dirs.pop() as string, { recursive: true, force: true });
+  for (const dir of dirs.splice(0)) {
+    await rm(dir, { recursive: true, force: true });
+  }
 });
 
 describe('logo folder', () => {
@@ -45,6 +49,7 @@ describe('logo folder', () => {
       // Hidden and dotfiles are never crests, however they are named.
       '.hidden.png': 'x',
     });
+
     const index = await listLogos(folder);
     expect(index.files).toEqual(['nord.svg', 'Zebra.png']);
     expect(index.exists).toBe(true);
@@ -75,6 +80,7 @@ describe('logo folder', () => {
 
   it('refuses any name that is not a bare image file name', async () => {
     const folder = await folderWith({ 'nord.png': 'x' });
+
     // Every one of these would read a file the app has no business serving.
     for (const name of [
       '../access.json',
@@ -91,6 +97,7 @@ describe('logo folder', () => {
     ]) {
       expect(resolveLogoPath(folder, name), `must refuse ${JSON.stringify(name)}`).toBeNull();
     }
+
     expect(resolveLogoPath(folder, 'nord.png')).toBe(join(folder.dir, 'nord.png'));
   });
 

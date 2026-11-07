@@ -7,9 +7,11 @@
  */
 try {
   const stored = localStorage.getItem('tsb.theme');
+
   const preferred =
     stored ||
     (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+
   document.documentElement.setAttribute('data-theme', preferred);
 } catch {
   /* private browsing */

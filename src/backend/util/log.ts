@@ -11,10 +11,12 @@ export interface LogLine {
 }
 
 const MAX_LINES = 400;
+
 const lines: LogLine[] = [];
 
 function push(level: LogLine['level'], scope: string, message: string): void {
   lines.push({ ts: Date.now(), level, scope, message });
+
   if (lines.length > MAX_LINES) lines.splice(0, lines.length - MAX_LINES);
 }
 
@@ -42,7 +44,7 @@ export function recentLogs(limit = 200): LogLine[] {
   return lines.slice(-limit);
 }
 
-export function logSystem(level: LogLine['level'], scope: string, message: string): void {
+function logSystem(level: LogLine['level'], scope: string, message: string): void {
   push(level, scope, message);
 }
 
@@ -74,11 +76,13 @@ export function logSystem(level: LogLine['level'], scope: string, message: strin
 export function installProcessLogCapture(onFatal?: (message: string) => void): () => void {
   const fatal = (message: string): void => {
     logSystem('error', 'process', message);
+
     try {
       onFatal?.(message);
     } catch {
       /* the last thing that can go wrong; fall through to the exit below */
     }
+
     // Give the ring buffer and any stdout write a tick to flush, then leave.
     // `exit` rather than `exitCode`: the process is already untrustworthy, and a
     // pending handle could otherwise keep the event loop alive indefinitely.
@@ -88,12 +92,15 @@ export function installProcessLogCapture(onFatal?: (message: string) => void): (
   const onUncaughtException = (error: Error): void => {
     fatal(`Uncaught exception: ${error.message}${error.stack ? `\n${error.stack}` : ''}`);
   };
-  const onUnhandledRejection = (reason: unknown): void => {
+
+  const onUnhandledRejection: NodeJS.UnhandledRejectionListener = (reason): void => {
     const message = reason instanceof Error ? reason.message : String(reason);
     logSystem('error', 'process', `Unhandled rejection: ${message}`);
   };
+
   process.on('uncaughtException', onUncaughtException);
   process.on('unhandledRejection', onUnhandledRejection);
+
   return () => {
     process.off('uncaughtException', onUncaughtException);
     process.off('unhandledRejection', onUnhandledRejection);

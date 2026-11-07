@@ -38,7 +38,9 @@ function round(roundNumber: number, position: number) {
   const match = Object.values(env.store.state.matches).find(
     (m) => m.round === roundNumber && m.position === position && m.bracket === 'winners',
   );
+
   if (!match) throw new Error(`no match at round ${roundNumber} position ${position}`);
+
   return match;
 }
 
@@ -96,8 +98,8 @@ describe('two fields running in parallel', () => {
   it('lets field 2 finish first and still fills the semifinal correctly', () => {
     const qf2 = round(0, 1);
     const qf1 = round(0, 0);
-    const qf1Winner = qf1.participantAId as string;
-    const qf2Winner = qf2.participantAId as string;
+    const qf1Winner = qf1.participantAId!;
+    const qf2Winner = qf2.participantAId!;
     const ctx = adminCtx(env.store);
     // Both matches start together on the two fields.
     run(env.store, ctx, (state, c, mut) => {
@@ -122,8 +124,8 @@ describe('two fields running in parallel', () => {
   it('handles both fields finishing in the same batch', () => {
     const qf1 = round(0, 0);
     const qf2 = round(0, 1);
-    const qf1Winner = qf1.participantAId as string;
-    const qf2Winner = qf2.participantBId as string;
+    const qf1Winner = qf1.participantAId!;
+    const qf2Winner = qf2.participantBId!;
     const ctx = adminCtx(env.store);
     run(env.store, ctx, (state, c, mut) => {
       assignMatchToField(state, qf1.id, '1', c, mut);
@@ -167,12 +169,12 @@ describe('two fields running in parallel', () => {
     run(env.store, ctx, (state, c, mut) => {
       autoAssign(state, c, mut);
     });
-    const first = env.store.state.fields['1'].matchId as string;
+    const first = env.store.state.fields['1'].matchId!;
     playMatch(env.store, first, '1', 3, 0);
     const after = env.store.state.fields['1'].matchId;
     expect(after).toBeTruthy();
     expect(after).not.toBe(first);
-    expect(env.store.state.matches[after as string].state).toBe('ASSIGNED');
+    expect(env.store.state.matches[after!].state).toBe('ASSIGNED');
   });
 
   it('swaps the two fields without losing a match', () => {
@@ -212,15 +214,19 @@ describe('field ownership', () => {
     run(env.store, operatorCtx(env.store, '1', 'Operator A'), (state, c, mut) =>
       claimField(state, '1', false, c, mut),
     );
+
     try {
       run(env.store, operatorCtx(env.store, '1', 'Operator B'), (state, c, mut) =>
         claimField(state, '1', false, c, mut),
       );
       throw new Error('expected FIELD_LOCKED');
     } catch (error) {
-      expect((error as EngineError).code).toBe('FIELD_LOCKED');
-      expect((error as EngineError).message).toContain('Operator A');
+      // SAFETY: this path throws exactly one error, the engine's FIELD_LOCKED refusal
+      const engineError = error as EngineError;
+      expect(engineError.code).toBe('FIELD_LOCKED');
+      expect(engineError.message).toContain('Operator A');
     }
+
     expect(env.store.state.fields['1'].controlledBy).toBe('Operator A');
   });
 
@@ -250,7 +256,10 @@ describe('field ownership', () => {
 });
 
 describe('operator permissions', () => {
-  it('lets an operator score on its own field only', () => {
+  // Engine-level: the operator context carries its field and the score lands
+  // there. Field-scope enforcement itself lives in dispatch and is tested over
+  // the wire in server.test.ts ("scopes an operator token to its own field").
+  it('scores with an operator context on its own field', () => {
     const ctx = adminCtx(env.store);
     const qf1 = round(0, 0);
     const qf2 = round(0, 1);
@@ -279,12 +288,14 @@ describe('load behaviour', () => {
     });
     const started = Date.now();
     const rounds = 400;
+
     for (let i = 0; i < rounds; i += 1) {
       const side = i % 2 === 0 ? 'A' : 'B';
       run(env.store, ctx, (state, c, mut) => {
         updateScore(state, state.matches[matchId], side, 1, c, mut);
       });
     }
+
     const elapsed = Date.now() - started;
     expect(env.store.state.matches[matchId].history.length).toBeGreaterThan(0);
     // 400 individual score commands (each with a delta build) must stay well

@@ -51,12 +51,15 @@ export interface PlayingGame {
  */
 export function playingGameFor(state: TournamentState, fieldIds: FieldId[]): PlayingGame | null {
   const match = gameOnField(state, fieldIds);
+
   if (!match) return null;
   const groupId = match.radball?.groupId ?? null;
   const competition = state.radball;
   const group = groupId && competition ? competition.groups[groupId] : undefined;
+
   if (competition && group && groupId) {
     const rows = competition.tables[groupId] ?? [];
+
     return {
       match,
       groupName: group.name,
@@ -65,8 +68,10 @@ export function playingGameFor(state: TournamentState, fieldIds: FieldId[]): Pla
       away: sideFromGroup(rows, match.participantBId),
     };
   }
+
   // A knockout has no groups: the tournament table is the standings it has.
   const rows = computeResults(state).rows;
+
   return {
     match,
     groupName: null,
@@ -79,12 +84,16 @@ export function playingGameFor(state: TournamentState, fieldIds: FieldId[]): Pla
 /** The match these fields are playing: the one at its break, else the first running. */
 function gameOnField(state: TournamentState, fieldIds: FieldId[]): Match | null {
   const atBreak = matchAtBreak(state, fieldIds);
+
   if (atBreak) return atBreak;
+
   for (const fieldId of fieldIds) {
     const matchId = state.fields[fieldId]?.matchId;
     const match = matchId ? state.matches[matchId] : null;
+
     if (match && match.state !== 'FINISHED' && match.state !== 'CANCELLED') return match;
   }
+
   return null;
 }
 
@@ -92,7 +101,9 @@ function gameOnField(state: TournamentState, fieldIds: FieldId[]): Match | null 
 function sideFromGroup(rows: StandingRow[], teamId: string | null): SideStanding | null {
   if (!teamId) return null;
   const row = rows.find((entry) => entry.teamId === teamId);
+
   if (!row) return null;
+
   return {
     teamId: row.teamId,
     rank: row.rank,
@@ -111,7 +122,9 @@ function sideFromTournament(
 ): SideStanding | null {
   if (!teamId) return null;
   const row = rows.find((entry) => entry.participantId === teamId);
+
   if (!row) return null;
+
   return {
     teamId: row.participantId,
     rank: row.place ?? null,

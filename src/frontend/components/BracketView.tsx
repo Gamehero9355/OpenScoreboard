@@ -35,6 +35,7 @@ import { IconCollapse, IconExpand } from './icons';
 import { Radball10Tree } from './Radball10Tree';
 import { useElementSize, useFullscreen, type FullscreenControls } from '../lib/hooks';
 import { decisionReasonLabel, shootoutScore, type Translate } from '../lib/radball';
+import { cx } from '../lib/util';
 import { asTranslate, useI18n } from '../lib/useI18n';
 import type { MessageKey } from '../lib/i18n';
 import { groupSizeOfState, isTenTeamFormat } from '../lib/radball10';
@@ -52,11 +53,17 @@ import {
 /* ------------------------------------------------------------------ */
 
 const COL_W = 244;
+
 const CARD_H = 84;
+
 const STEP_Y = 106;
+
 const MIN_GAP = CARD_H + 12;
+
 const COL_GAP = 76;
+
 const TITLE_H = 44;
+
 const PAD = 20;
 
 interface Placed {
@@ -90,10 +97,12 @@ export interface TreeLayout {
 
 function feederIds(match: Match): (string | null)[] {
   const out: (string | null)[] = [];
+
   for (const slot of [match.slotA, match.slotB]) {
     if (slot.kind === 'winner-of' || slot.kind === 'loser-of') out.push(slot.matchId);
     else out.push(null);
   }
+
   return out;
 }
 
@@ -105,18 +114,22 @@ export function computeLayout(
 ): TreeLayout {
   const winners = buckets.filter((b) => b.matches[0]?.bracket === 'winners');
   const losers = buckets.filter((b) => b.matches[0]?.bracket === 'losers');
+
   const finalsMatches = buckets
     .filter((b) => {
       const side = b.matches[0]?.bracket;
+
       return side === 'final' || side === 'reset' || side === 'third-place';
     })
     .flatMap((b) => b.matches)
     .sort((a, b) => {
       const rank = (m: Match) => (m.bracket === 'final' ? 0 : m.bracket === 'reset' ? 1 : 2);
+
       return rank(a) - rank(b) || a.position - b.position;
     });
 
   const columns: LayoutColumn[] = [];
+
   for (const bucket of [...winners, ...losers]) {
     const first = bucket.matches[0];
     columns.push({
@@ -126,9 +139,11 @@ export function computeLayout(
       nodes: [],
     });
   }
+
   const bucketLists: Match[][] = [
     ...[...winners, ...losers].map((b) => [...b.matches].sort((a, b2) => a.position - b2.position)),
   ];
+
   if (finalsMatches.length > 0) {
     const hasGrandFinal = finalsMatches.some((m) => m.bracket === 'final' || m.bracket === 'reset');
     columns.push({
@@ -142,6 +157,7 @@ export function computeLayout(
 
   const byId = new Map<string, { x: number; y: number }>();
   const idToMatch = new Map<string, Match>();
+
   for (const list of bucketLists) for (const m of list) idToMatch.set(m.id, m);
 
   let maxY = 0;
@@ -149,9 +165,11 @@ export function computeLayout(
     const x = PAD + colIndex * (COL_W + COL_GAP);
     column.x = x;
     const list = bucketLists[colIndex] ?? [];
+
     const placed: Placed[] = list.map((match, idx) => {
       const feeders = feederIds(match).filter((id): id is string => id !== null && byId.has(id));
       let y: number;
+
       if (feeders.length > 0) {
         y = feeders.reduce((sum, id) => sum + (byId.get(id)?.y ?? 0), 0) / feeders.length;
       } else if (colIndex === 0) {
@@ -163,16 +181,22 @@ export function computeLayout(
         const total = Math.max(natural, maxY);
         y = (total - natural) / 2 + idx * STEP_Y;
       }
+
       return { match, x, y };
     });
+
     // Keep the feeder-centering, but never let cards overlap: push down.
     placed.sort((a, b) => a.y - b.y || a.match.position - b.match.position);
+
     for (let i = 1; i < placed.length; i += 1) {
       const prev = placed[i - 1];
       const node = placed[i];
+
       if (node.y < prev.y + MIN_GAP) node.y = prev.y + MIN_GAP;
     }
+
     column.nodes = placed;
+
     for (const node of placed) {
       byId.set(node.match.id, { x: node.x, y: node.y });
       maxY = Math.max(maxY, node.y);
@@ -184,20 +208,25 @@ export function computeLayout(
   // that leaves it out floats above the cards it is meant to join.
   const connectors: Connector[] = [];
   const dx = Math.max(24, COL_GAP / 2);
+
   for (const column of columns) {
     for (const node of column.nodes) {
       const toX = node.x;
       const toY = PAD + TITLE_H + node.y + CARD_H / 2;
+
       for (const slot of [node.match.slotA, node.match.slotB]) {
         if (slot.kind !== 'winner-of' && slot.kind !== 'loser-of') continue;
         const feeder = byId.get(slot.matchId);
         const feederMatch = idToMatch.get(slot.matchId);
+
         if (!feeder || !feederMatch) continue;
         const fromX = feeder.x + COL_W;
         const fromY = PAD + TITLE_H + feeder.y + CARD_H / 2;
+
         const d =
           `M ${fromX} ${fromY} ` +
           `C ${fromX + dx} ${fromY}, ${toX - dx} ${toY}, ${toX} ${toY}`;
+
         connectors.push({
           key: `${slot.matchId}->${node.match.id}:${slot.kind === 'loser-of' ? 'L' : 'W'}`,
           d,
@@ -211,6 +240,7 @@ export function computeLayout(
 
   const width = PAD * 2 + columns.length * COL_W + Math.max(0, columns.length - 1) * COL_GAP;
   const height = PAD * 2 + TITLE_H + maxY + CARD_H;
+
   return { columns, byId, connectors, width, height };
 }
 
@@ -232,6 +262,7 @@ function knockoutPoster(layout: TreeLayout): Poster {
       league: false,
     })),
   );
+
   return {
     width: layout.width,
     height: layout.height,
@@ -277,12 +308,15 @@ function knockoutPoster(layout: TreeLayout): Poster {
  */
 export function isLeagueTree(state: TournamentState): boolean {
   let count = 0;
+
   for (const match of Object.values(state.matches)) {
     count += 1;
+
     for (const slot of [match.slotA, match.slotB]) {
       if (slot.kind === 'winner-of' || slot.kind === 'loser-of') return false;
     }
   }
+
   return count > 0;
 }
 
@@ -293,6 +327,7 @@ export function isLeagueTree(state: TournamentState): boolean {
 /** "+3" for a win, "+1" for a draw, a flat "0" for a loss. */
 function pointsLabel(points: number | null, t?: (key: MessageKey) => string): string | null {
   if (points === null) return null;
+
   return points > 0 ? `+${points}` : t ? t('score.zero') : '0';
 }
 
@@ -310,10 +345,12 @@ function MatchCard({
   const { t } = useI18n();
   const league = points !== null;
   const meta = match.radball ?? null;
+
   const sides = [
     { id: match.participantAId, score: match.scoreA, slot: match.slotA, won: points?.[0] ?? null },
     { id: match.participantBId, score: match.scoreB, slot: match.slotB, won: points?.[1] ?? null },
   ];
+
   const field = match.fieldId ? state.fields[match.fieldId] : null;
   const shootout = meta?.shootout ? shootoutScore(meta.shootout) : null;
   const shootoutDone = meta?.shootout?.decided === true;
@@ -353,6 +390,7 @@ function MatchCard({
       {sides.map((side, index) => {
         const isWinner = match.winnerId !== null && match.winnerId === side.id;
         const isLoser = match.state === 'FINISHED' && match.loserId === side.id;
+
         return (
           <div
             key={index}
@@ -382,6 +420,7 @@ function MatchCard({
 
 /** Breathing room between the poster and the frame that holds it. */
 const POSTER_GUTTER = 28;
+
 /**
  * Below this the names stop being readable across a hall, so the poster stops
  * shrinking and the frame scrolls instead. A bracket you cannot read is worse
@@ -407,16 +446,19 @@ export function BracketView({
   const tenTeam = useMemo(() => isTenTeamFormat(state), [state]);
   const league = useMemo(() => isLeagueTree(state), [state]);
   const rounds = useMemo(() => bracketRounds(state), [state]);
+
   const layout = useMemo(
     () => (league ? null : computeLayout(rounds, currentMatchId, asTranslate(t))),
     [league, rounds, currentMatchId, t],
   );
+
   // The ten-team shape scales with the group count, so the tree is built from
   // this competition's own groups rather than the ten-team specialisation.
   const tenStructure = useMemo(
     () => (tenTeam && state ? radball10FinalStructure(groupSizeOfState(state)) : null),
     [tenTeam, state],
   );
+
   const poster = useMemo(
     () => (layout ? knockoutPoster(layout) : progressionTree(state, currentMatchId, asTranslate(t))),
     [layout, state, currentMatchId, t],
@@ -428,16 +470,31 @@ export function BracketView({
 
   const scale = useMemo(() => {
     if (poster.width <= 0 || poster.height <= 0) return 1;
+
     if (frame.width <= 0 || frame.height <= 0) return 1;
+
     const fit = Math.min(
       1,
       (frame.width - POSTER_GUTTER) / poster.width,
       (frame.height - POSTER_GUTTER) / poster.height,
     );
+
     return Math.max(POSTER_MIN_SCALE, fit);
   }, [frame, poster]);
 
   const empty = poster.bands.length === 0;
+
+  // SAFETY: the poster's CSS custom properties (--card-w, --card-h, --lane-head)
+  // are not part of React's CSSProperties; the stylesheet reads exactly these
+  // names (see the .bracket__poster rules in display.css).
+  const posterStyle: React.CSSProperties = {
+    width: poster.width,
+    height: poster.height,
+    transform: `scale(${scale})`,
+    '--card-w': `${poster.cardWidth}px`,
+    '--card-h': `${poster.cardHeight}px`,
+    '--lane-head': `${poster.laneHead}px`,
+  } as React.CSSProperties;
 
   return (
     <div className="stack grow" style={{ minHeight: 0 }}>
@@ -456,19 +513,7 @@ export function BracketView({
               className="bracket__fit"
               style={{ width: poster.width * scale, height: poster.height * scale }}
             >
-              <div
-                className="bracket__poster"
-                style={
-                  {
-                    width: poster.width,
-                    height: poster.height,
-                    transform: `scale(${scale})`,
-                    '--card-w': `${poster.cardWidth}px`,
-                    '--card-h': `${poster.cardHeight}px`,
-                    '--lane-head': `${poster.laneHead}px`,
-                  } as React.CSSProperties
-                }
-              >
+              <div className="bracket__poster" style={posterStyle}>
                 <svg
                   className="bracket__wires"
                   width={poster.width}
@@ -601,6 +646,7 @@ function TreeLane({
   state: TournamentState;
 }) {
   const { t } = useI18n();
+
   return (
     <section
       className="lane"
@@ -623,7 +669,9 @@ function TreeLane({
       ))}
       {lane.cardKeys.map((key) => {
         const card = cards.get(key);
+
         if (!card) return null;
+
         return (
           <div
             key={key}
@@ -677,6 +725,7 @@ function outputLabel(lane: PosterLane, output: PosterLane['outputs'][number], t:
   const points = output.points === null ? '' : `, ${t('score.points', { n: output.points })}`;
   const note = output.note ? `, ${output.note}` : '';
   const role = output.role === 'lead' ? t('results.leader') : t('results.advances');
+
   return t('a11y.rank', {
     rank: output.rank ?? '',
     name: output.name,
@@ -695,6 +744,7 @@ function TreeLegend({
   fullscreen: FullscreenControls;
 }) {
   const { t } = useI18n();
+
   return (
     <div className="bracket__legend">
       <span className="bracket__legend-item">
@@ -729,8 +779,4 @@ function TreeLegend({
       ) : null}
     </div>
   );
-}
-
-function cx(...values: (string | false | null | undefined)[]): string {
-  return values.filter(Boolean).join(' ');
 }
