@@ -6,6 +6,7 @@ import type { FieldId, Match, TournamentState } from '../../shared/types';
 import { fieldIds, homeFieldOf, isLiveMatchState } from '../../shared/matchUtils';
 import { EngineError } from '../util/errors';
 import { recalculateRadball, schedulableOn, teamLiveMatches } from './radball';
+import { recalculateCustomTournament } from './customRounds';
 import { assertFinalPhaseDependency, requiresShootout } from './radball10';
 import { completeMatch, finaliseTournament, releaseField, resolveBracket } from './resolve';
 import { assertNoDownstreamProgress, resetScores } from './scoring';
@@ -579,6 +580,7 @@ export function cancelMatch(
   resolveBracket(state, ctx, mut);
   finaliseTournament(state, ctx, mut);
   recalculateRadball(state, ctx, mut);
+  recalculateCustomTournament(state, ctx, mut);
 }
 
 export function resetMatch(state: TournamentState, matchId: string, ctx: Ctx, mut: Mutation): void {
@@ -597,6 +599,7 @@ export function resetMatch(state: TournamentState, matchId: string, ctx: Ctx, mu
     // manual fixtures, the grand-final reset) are pinned so resolveBracket
     // never re-derives their sides.
     recalculateRadball(state, ctx, mut);
+    recalculateCustomTournament(state, ctx, mut);
     pushEvent(mut, 'MATCH_RESET', { key: 'event.matchReactivated', params: { round: match.roundName } }, {
       matchId: match.id,
     });
@@ -609,6 +612,7 @@ export function resetMatch(state: TournamentState, matchId: string, ctx: Ctx, mu
   // A reset result (a rollback of a Radball result) must pull back the
   // dependent standings, qualification and decisions with it (§30).
   recalculateRadball(state, ctx, mut);
+  recalculateCustomTournament(state, ctx, mut);
 }
 
 export function setMatchReady(
@@ -702,6 +706,16 @@ export function finishMatch(
     // §6: a level Radball group match is a legal draw worth one point to each
     // team -- never a "pick a winner" situation.
     winnerId = null;
+  } else if (match.custom && !match.custom.groupId) {
+    // A custom tournament's round and placement games always decide something
+    // -- a slot downstream or a final place -- so a level score is not a
+    // result. The host picks a winner explicitly; group games draw like any
+    // other round-robin fixture (subject to `allowDraws` below).
+    throw new EngineError(
+      'NO_WINNER',
+      `The score is level at ${match.scoreA}:${match.scoreB}. Choose the winner explicitly.`,
+      { matchId: match.id },
+    );
   } else if (state.settings.allowDraws || (input.force && ctx.role === 'admin')) winnerId = null;
   else {
     throw new EngineError(
@@ -780,6 +794,7 @@ export function finishMatch(
   // §8/§9: standings, ties, qualification and the champion flow from every
   // finalized result. A settled decision match also unlocks the next step.
   recalculateRadball(state, ctx, mut);
+  recalculateCustomTournament(state, ctx, mut);
 
   if (state.settings.autoAssignNext && fieldId && !state.fields[fieldId]?.matchId) {
     // Only the finished field's own matches (or a match either field may host)

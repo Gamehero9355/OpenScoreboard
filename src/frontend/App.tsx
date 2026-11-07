@@ -273,10 +273,12 @@ export function App() {
             <NavItem to="/bracket" label={t('nav.bracket')} icon={<IconBracket size={14} />} current={route.path} />
           )}
           <NavItem to="/results" label={t('nav.results')} icon={<IconTrophy size={14} />} current={route.path} />
-          {/* Only Radball has standings: a knockout is ranked by its bracket, and
-              offering a tab that can only ever say "nothing here" trains people to
-              stop reading the bar. */}
-          {snapshot.state?.tournament?.format === 'radball' ? (
+          {/* Only Radball and the custom tournament have standings: a knockout is
+              ranked by its bracket, and offering a tab that can only ever say
+              "nothing here" trains people to stop reading the bar. The custom
+              tournament's groups and final places are exactly what that tab is
+              for. */}
+          {snapshot.state?.tournament?.format === 'radball' || snapshot.state?.tournament?.format === 'custom-tournament' ? (
             <NavItem to="/standings" label={t('nav.standings')} icon={<IconStandings size={14} />} current={route.path} />
           ) : null}
           <NavItem to="/setup" label={t('nav.setup')} icon={<IconUsers size={14} />} current={route.path} />

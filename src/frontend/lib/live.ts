@@ -57,6 +57,8 @@ export function applyDeltaToState(previous: TournamentState, delta: Delta): Tour
 
   if (delta.radball !== undefined) state.radball = delta.radball;
 
+  if (delta.custom !== undefined) state.custom = delta.custom;
+
   if (delta.teamLibrary !== undefined) state.teamLibrary = delta.teamLibrary;
 
   if (delta.savedTournaments !== undefined) state.savedTournaments = delta.savedTournaments;

@@ -93,12 +93,18 @@ export interface Participant {
  * of its own. The host picks the teams, then writes down the fixtures they want
  * -- any pairing, any number of times, named whatever they like. Everything else
  * in this union derives its matches from the roster; this one stores them.
+ *
+ * `custom-tournament` is stored too, but it stores *references*: the host builds
+ * groups and rounds in the wizard, and a round game's sides name a group place
+ * ("1st from Group A") or an earlier game's outcome instead of a team, so the
+ * engine can fill them in as results arrive.
  */
 export type TournamentFormat =
   | 'single-elimination'
   | 'double-elimination'
   | 'radball'
-  | 'manual-schedule';
+  | 'manual-schedule'
+  | 'custom-tournament';
 
 export type TournamentStatus = 'DRAFT' | 'RUNNING' | 'COMPLETED' | 'ARCHIVED';
 
@@ -270,6 +276,15 @@ export interface Match {
    * placement, final or decision match) instead of an elimination bracket.
    */
   radball: RadballMatchMeta | null;
+  /**
+   * Custom-tournament metadata. Null outside `custom-tournament`. A group game
+   * carries its `groupId` so the table can find it; a placement game carries
+   * the two final places its winner and loser are awarded. A pure round game
+   * needs no metadata beyond its slot references, but the meta is still written
+   * so `finishMatch` can tell a draw-legal group game from a must-decide round
+   * game without re-deriving the format.
+   */
+  custom: CustomMatchMeta | null;
 }
 
 /* ------------------------------------------------------------------ */
@@ -606,6 +621,71 @@ export interface RadballCompetition {
 }
 
 /* ------------------------------------------------------------------ */
+/* Custom tournament (groups + self-authored rounds)                   */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Per-match metadata of the custom tournament. Only set for
+ * `format === 'custom-tournament'`.
+ *
+ * A group game sets `groupId` so the table computation can find its results; a
+ * placement game sets `places` (winner place, loser place). A round game that
+ * neither belongs to a group nor awards places carries the meta with both null
+ * -- it exists so the engine can tell the three kinds apart with one null
+ * check, and so a persisted match keeps its role across a reload.
+ */
+export interface CustomMatchMeta {
+  groupId: string | null;
+  /** [winnerPlace, loserPlace]. Null unless this game decides final places. */
+  places: [number, number] | null;
+}
+
+/**
+ * One group of the custom tournament. The host picks the members in the
+ * wizard; `fieldId` optionally pins the group's games to one playing field's
+ * queue (same mechanism as `RadballGroup.fieldId`).
+ */
+export interface CustomGroup {
+  id: string;
+  name: string;
+  teamIds: string[];
+  fieldId: FieldId | null;
+}
+
+/**
+ * One line of the final ranking. Like `RadballFinalPlacement`, a place stores
+ * the match that decided it, so the table reads as an assignment list the
+ * engine recomputes from results rather than a frozen copy.
+ */
+export interface CustomPlace {
+  place: number;
+  teamId: string | null;
+  source: string;
+  matchId: string | null;
+}
+
+/**
+ * State of the custom tournament: the groups the host built, the tables and
+ * published rankings derived from them, and the final places the placement
+ * games have decided so far.
+ *
+ * Tables and rankings are server-computed after every result, exactly like the
+ * Radball competition model; nothing here is copied forward by hand.
+ */
+export interface CustomTournamentState {
+  groups: Record<string, CustomGroup>;
+  groupOrder: string[];
+  /** groupId -> ranked table rows. Recomputed server-side after every result. */
+  tables: Record<string, StandingRow[]>;
+  /** groupId -> ordered team ids, published once the group is complete. */
+  rankings: Record<string, string[]>;
+  /** Final ranking decided by placement games, sorted by place. */
+  places: CustomPlace[];
+  /** Places still without an occupant, with the reason. Empty when valid. */
+  issues: string[];
+}
+
+/* ------------------------------------------------------------------ */
 /* Team library                                                       */
 /* ------------------------------------------------------------------ */
 
@@ -760,7 +840,58 @@ export interface SavedTournamentSetup {
   doubleLeg: boolean;
   finalMode: RadballFinalMode;
   bdrPreset: boolean;
+  /**
+   * The custom tournament's authored structure, in the wizard's own vocabulary:
+   * groups with their roster text as typed, the group games as participant-key
+   * pairs, and the rounds with their slot drafts. Optional so a setup saved
+   * before the format existed loads unchanged.
+   */
+  customGroups?: SavedCustomGroup[];
+  customGroupGames?: SavedCustomGroupGame[];
+  customRounds?: SavedCustomRound[];
 }
+
+/**
+ * One group of a saved custom-tournament setup: label, roster text, field pin.
+ * A type alias rather than an interface: a saved setup travels as a
+ * `JsonValue`, and only aliases carry the implicit index signature that allows
+ * that.
+ */
+export type SavedCustomGroup = {
+  name: string;
+  /** Roster text exactly as typed: `name, team` lines. */
+  csv: string;
+  /** Pinned field id ('1'..'8'), or null. */
+  fieldId: string | null;
+};
+
+/** One group game: two participant keys (`name|team`, lower-cased). */
+export type SavedCustomGroupGame = {
+  a: string | null;
+  b: string | null;
+};
+
+/**
+ * One side of a saved round game, as a slot draft string:
+ * `p:<participant key>`, `g:<group index>:<rank>`, or `w:` / `l:` plus the
+ * `<round index>:<game index>` of the earlier game it feeds from. Empty means
+ * the side has not been chosen yet.
+ */
+export type SavedCustomSlot = string;
+
+/** One game of a saved round. Both places set together make it a placement game. */
+export type SavedCustomGame = {
+  a: SavedCustomSlot;
+  b: SavedCustomSlot;
+  winnerPlace: number | null;
+  loserPlace: number | null;
+};
+
+/** One authored round of a saved custom-tournament setup. */
+export type SavedCustomRound = {
+  name: string;
+  games: SavedCustomGame[];
+};
 
 export interface SavedTournamentEntry {
   id: string;
@@ -816,6 +947,9 @@ export function emptySavedTournamentSetup(): SavedTournamentSetup {
     doubleLeg: false,
     finalMode: 'none',
     bdrPreset: false,
+    customGroups: [],
+    customGroupGames: [],
+    customRounds: [],
   };
 }
 
@@ -858,7 +992,8 @@ export function isTournamentFormat(value: unknown): value is TournamentFormat {
     value === 'single-elimination' ||
     value === 'double-elimination' ||
     value === 'radball' ||
-    value === 'manual-schedule'
+    value === 'manual-schedule' ||
+    value === 'custom-tournament'
   );
 }
 
@@ -1220,6 +1355,11 @@ export interface TournamentState {
   /** Radball competition model. Null unless format is 'radball'. */
   radball: RadballCompetition | null;
   /**
+   * Custom tournament model (groups, tables, published rankings, final
+   * places). Null unless format is 'custom-tournament'.
+   */
+  custom: CustomTournamentState | null;
+  /**
    * The host's reusable 2er teams, sorted into age groups. Unlike every other
    * slice this one is *not* cleared when a tournament is created or replaced.
    */
@@ -1320,6 +1460,7 @@ export interface Delta {
   matchOrder?: string[];
   participantOrder?: string[];
   radball?: RadballCompetition | null;
+  custom?: CustomTournamentState | null;
   teamLibrary?: TeamLibrary;
   savedTournaments?: SavedTournamentLibrary;
 }

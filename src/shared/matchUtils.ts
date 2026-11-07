@@ -50,7 +50,14 @@ export function decidingMatchIds(state: TournamentState): string[] {
   // and crowning the winner of whichever happens to sit last would be a
   // champion named by an accident of ordering. The host ends the event
   // deliberately, with `tournament.complete`.
-  if (state.tournament.format === 'manual-schedule') return [];
+  //
+  // A custom tournament is the same shape: its structure was authored in the
+  // wizard, and the champion it recognises is whoever a placement game awarded
+  // place 1 -- not whichever match happens to carry the highest round number.
+  if (state.tournament.format === 'manual-schedule' || state.tournament.format === 'custom-tournament') {
+    return [];
+  }
+
   const reset = Object.values(state.matches).find((m) => m.bracket === 'reset' && m.state !== 'CANCELLED');
 
   if (reset) return [reset.id];
@@ -415,7 +422,9 @@ function registeredFields(
       // Follow the published ranking so the slot constrains the field exactly as
       // the team it will eventually hold does. Before the group is ranked the
       // slot adds no constraint, which correctly leaves the match "either field".
-      const teamId = state.radball?.ten?.rankings[source.groupId]?.[source.rank - 1];
+      const teamId =
+        state.radball?.ten?.rankings[source.groupId]?.[source.rank - 1] ??
+        state.custom?.rankings[source.groupId]?.[source.rank - 1];
 
       if (teamId) add(state.participants[teamId]?.fieldId);
       continue;
@@ -598,10 +607,10 @@ export function waitingReason(state: TournamentState, match: Match, t?: Translat
           : say('match.waitingFeeder'),
       );
     } else if (source.kind === 'group-rank') {
-      const group = state.radball?.groups[source.groupId];
+      const group = state.radball?.groups[source.groupId] ?? state.custom?.groups[source.groupId];
       missing.push(
         say('match.waitingGroupPlace', {
-          group: group?.name ?? say('radball.groupA'),
+          group: group?.name ?? say('match.waitingGroupUnknown'),
           rank: source.rank,
           ordinal: ordinal(source.rank),
         }),
@@ -633,11 +642,13 @@ function englishWaiting(key: string, params?: Record<string, string | number>): 
 
   switch (key) {
     case 'match.waitingWinnerOf':
-      return `winner of ${round} #${n}`;
+      return `winner of ${round} Game ${n}`;
     case 'match.waitingLoserOf':
-      return `loser of ${round} #${n}`;
+      return `loser of ${round} Game ${n}`;
     case 'match.waitingGroupPlace':
       return `${group} ${ordinalText} place`;
+    case 'match.waitingGroupUnknown':
+      return 'the group';
     case 'match.waitingFeeder':
       return 'a feeder match';
     case 'match.waitingParticipant':
@@ -661,20 +672,24 @@ export function ordinal(value: number): string {
 
 /**
  * The group a match belongs to, when it has one. The 10-team format reads this
- * to pin a group's whole fixture list to one playing field.
+ * to pin a group's whole fixture list to one playing field; the custom
+ * tournament stores its group games in its own slice, so both are consulted.
  */
 export function groupIdOfMatch(match: Match): string | null {
-  return match.radball?.groupId ?? null;
+  return match.custom?.groupId ?? match.radball?.groupId ?? null;
 }
 
 /**
  * The playing field a group is pinned to, or null when the format does not pin
  * one. Group A is Field 1 and Group B is Field 2 in the 10-team format, which is
- * what lets one A match and one B match run at the same time.
+ * what lets one A match and one B match run at the same time; a custom
+ * tournament pins whatever fields the host chose for its groups.
  */
 export function pinnedFieldOfGroup(state: TournamentState, groupId: string | null): string | null {
   if (!groupId) return null;
-  const fieldId = state.radball?.groups[groupId]?.fieldId;
+
+  const fieldId =
+    state.radball?.groups[groupId]?.fieldId ?? state.custom?.groups[groupId]?.fieldId ?? null;
 
   if (!fieldId || !state.fields[fieldId]) return null;
 

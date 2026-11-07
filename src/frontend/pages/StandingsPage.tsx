@@ -24,6 +24,7 @@ import { competitionProgress } from '../lib/radball';
 import { navigate } from '../lib/router';
 import { Badge, Button, Empty, PageHeader } from '../components/primitives';
 import { RadballStandings } from '../components/RadballStandings';
+import { CustomStandings } from '../components/CustomStandings';
 
 export function StandingsPage() {
   const snapshot = useLive();
@@ -56,8 +57,31 @@ export function StandingsPage() {
   }
 
   // Reached by URL on a format that has no groups. The nav only offers this tab
-  // for Radball, so this is the "typed the address" case rather than a state the
-  // UI can walk a user into -- but it still needs to say why it is empty.
+  // for Radball and the custom tournament, so this is the "typed the address"
+  // case rather than a state the UI can walk a user into -- but it still needs
+  // to say why it is empty.
+  if (state.tournament.format === 'custom-tournament') {
+    const finishedCustom = state.tournament.status === 'COMPLETED';
+
+    return (
+      <div className="scroll stack g4">
+        <PageHeader
+          title={tournamentName ?? state.tournament.name}
+          chips={
+            <Badge tone={finishedCustom ? 'done' : 'live'} dot={!finishedCustom}>
+              {finishedCustom ? t('match.finished') : t('match.running')}
+            </Badge>
+          }
+          progress={{ done: progress.finished, total: progress.total, label: t('results.played') }}
+        />
+
+        <div className="stack g4">
+          <CustomStandings state={state} />
+        </div>
+      </div>
+    );
+  }
+
   if (!state.radball) {
     return (
       <div className="empty stack g3" style={{ margin: 'auto' }}>

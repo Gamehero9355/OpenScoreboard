@@ -2988,6 +2988,54 @@
   }
 }
 
+/* The custom tournament's round editor. A round is one bordered box and every
+   game its own bordered card inside it, so the placement controls sit under
+   their game's pairing line and can never be read as the next game's -- which
+   is exactly what the unboxed floating disclosure used to do. */
+.setup-custom__round {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  padding: var(--space-3);
+  max-width: 60rem;
+}
+
+.setup-custom__game {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  padding: var(--space-3);
+}
+
+/* The pairing line: both pickers share one row with the "vs" between them.
+   `.select` is width:100% globally, so the two pickers need their own flex
+   contract here or each one grabs a full line and the card reads stacked. */
+.setup-custom__pair {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.setup-custom__pair > .select {
+  flex: 1 1 12rem;
+  width: auto;
+  min-width: 0;
+}
+
+.setup-custom__vs {
+  color: var(--text-dim);
+  font-size: var(--step--1);
+  padding: 0 var(--space-1);
+}
+
+/* The placement block is the second row of the game card it belongs to: a rule
+   above it, and the two place selects share one line with the preview. */
+.setup-custom__places {
+  border-top: 1px dashed var(--line);
+  padding-top: var(--space-2);
+}
+
 .setup-review {
   align-items: start;
 }

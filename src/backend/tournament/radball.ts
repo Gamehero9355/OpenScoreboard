@@ -307,6 +307,7 @@ function makeRadballMatch(opts: {
       neutralBall: opts.requiresWinner,
       shootout: null,
     },
+    custom: null,
   };
 }
 

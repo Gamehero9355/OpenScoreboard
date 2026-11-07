@@ -173,7 +173,9 @@ export function slotRefLabel(state: TournamentState, ref: SlotRef, t?: Translate
 export function slotSourceLabel(state: TournamentState, source: SlotSource, t?: Translate): string {
   switch (source.kind) {
     case 'group-rank': {
-      const group = state.radball?.groups[source.groupId];
+      // The custom tournament stores its groups in its own slice; a label is
+      // the same sentence for both, so both stores are consulted.
+      const group = state.radball?.groups[source.groupId] ?? state.custom?.groups[source.groupId];
       const index = (state.radball?.groupOrder ?? []).indexOf(source.groupId);
       const letter: GroupLetter = index === 1 ? 'B' : 'A';
 
@@ -186,9 +188,17 @@ export function slotSourceLabel(state: TournamentState, source: SlotSource, t?: 
       const say = t ?? tr;
       const noun = say(source.kind === 'winner-of' ? 'score.winner' : 'score.loser');
 
-      return feeder
-        ? `${noun} · ${feeder.roundName}`
-        : (t ?? tr)('radball10.undecidedMatch', { noun });
+      if (!feeder) return (t ?? tr)('radball10.undecidedMatch', { noun });
+
+      // Two feeders may share a round name ("Semifinals" of a custom
+      // tournament), so the game number is what tells them apart -- spoken as
+      // "Game 3", not "#3". A round name unique to its match ("Semifinal 1")
+      // stays unnumbered.
+      const siblings = Object.values(state.matches).filter((match) => match.roundName === feeder.roundName).length;
+
+      return siblings > 1
+        ? `${noun} · ${feeder.roundName} ${say('setup.custom.gameN', { n: feeder.position + 1 })}`
+        : `${noun} · ${feeder.roundName}`;
     }
 
     case 'participant':

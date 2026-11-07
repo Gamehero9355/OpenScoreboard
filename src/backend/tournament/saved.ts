@@ -30,8 +30,13 @@ import {
 } from '../../shared/types';
 import { EngineError } from '../util/errors';
 import { isRecordKeySafe } from '../../shared/protocol';
-import { isBoolean, isNumber, isRecord, isString } from '../../shared/types';
-import type { JsonValue } from '../../shared/types';
+import { isBoolean, isFieldId, isNumber, isRecord, isString } from '../../shared/types';
+import type {
+  JsonValue,
+  SavedCustomGroup,
+  SavedCustomGroupGame,
+  SavedCustomRound,
+} from '../../shared/types';
 import type { Ctx, Mutation } from './state';
 import { pushEvent } from './state';
 
@@ -203,7 +208,7 @@ export function sanitiseSavedTournamentSetup(
 
   const seedValue = isString(input.seedValue) ? input.seedValue.trim().slice(0, 20) : base.seedValue;
 
-  return {
+  const sanitised: SavedTournamentSetup = {
     version: 1,
     name: isString(input.name) ? input.name.trim().slice(0, MAX_LABEL) : '',
     format: isTournamentFormat(input.format) ? input.format : base.format,
@@ -229,6 +234,86 @@ export function sanitiseSavedTournamentSetup(
     finalMode,
     bdrPreset: bool(input.bdrPreset, base.bdrPreset),
   };
+
+  // The custom-tournament parts are optional by design: a setup filed before
+  // the format existed carries none of them, and normalisation must stay
+  // identity for it -- the shelf test pins that.
+  if (input.customGroups !== undefined) sanitised.customGroups = customGroups(input.customGroups);
+
+  if (input.customGroupGames !== undefined) sanitised.customGroupGames = customGroupGames(input.customGroupGames);
+
+  if (input.customRounds !== undefined) sanitised.customRounds = customRounds(input.customRounds);
+
+  return sanitised;
+}
+
+/* ------------------------------------------------------------------ */
+/* Custom-tournament setup parts                                       */
+/* ------------------------------------------------------------------ */
+
+const MAX_CUSTOM_SAVED_GROUPS = 8;
+
+const MAX_CUSTOM_SAVED_ROUNDS = 64;
+
+/** Group roster text is bounded like a field's roster: same limits, same reason. */
+function customGroups(input: JsonValue | undefined): SavedCustomGroup[] {
+  if (!Array.isArray(input)) return [];
+
+  return input.slice(0, MAX_CUSTOM_SAVED_GROUPS).flatMap((raw) => {
+    if (!isRecord(raw) || !isString(raw.name)) return [];
+
+    return [
+      {
+        name: raw.name.trim().slice(0, 24),
+        // Stored as typed, like every roster on the shelf.
+        csv: isString(raw.csv) ? raw.csv.slice(0, MAX_ROSTER_CHARS) : '',
+        fieldId: isString(raw.fieldId) && isFieldId(raw.fieldId) ? raw.fieldId : null,
+      },
+    ];
+  });
+}
+
+function customGroupGames(input: JsonValue | undefined): SavedCustomGroupGame[] {
+  if (!Array.isArray(input)) return [];
+
+  return input.slice(0, MAX_MANUAL_MATCHES).flatMap((raw) => {
+    if (!isRecord(raw)) return [];
+
+    return [
+      {
+        a: isString(raw.a) ? raw.a : null,
+        b: isString(raw.b) ? raw.b : null,
+      },
+    ];
+  });
+}
+
+function customRounds(input: JsonValue | undefined): SavedCustomRound[] {
+  if (!Array.isArray(input)) return [];
+
+  return input.slice(0, MAX_CUSTOM_SAVED_ROUNDS).flatMap((raw) => {
+    if (!isRecord(raw) || !isString(raw.name) || !Array.isArray(raw.games)) return [];
+
+    return [
+      {
+        name: raw.name.trim().slice(0, 24),
+        games: raw.games.slice(0, MAX_MANUAL_MATCHES).flatMap((game) => {
+          if (!isRecord(game)) return [];
+
+          return [
+            {
+              a: isString(game.a) ? game.a : '',
+              b: isString(game.b) ? game.b : '',
+              // `isNumber` is the sanctioned boundary parser; a corrupted
+              // place reads as "not a placement game" rather than as a crash.
+              winnerPlace: isNumber(game.winnerPlace) ? game.winnerPlace : null,
+              loserPlace: isNumber(game.loserPlace) ? game.loserPlace : null,
+            },
+          ];
+        }),
+      },
+    ];
+  });
 }
 
 /**

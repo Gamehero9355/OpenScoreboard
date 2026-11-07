@@ -25,6 +25,8 @@ import { EngineError } from '../util/errors';
 import { fieldIds, isLiveMatchState } from '../../shared/matchUtils';
 import { RADBALL_MIN_GROUP_SIZE } from '../../shared/radball10Structure';
 import { mulberry32, shuffle } from '../util/ids';
+import type { CustomCreateInput } from '../../shared/commands';
+import { createCustomTournament, recalculateCustomTournament } from './customRounds';
 import {
   generateBracket,
   generateManualSchedule,
@@ -290,6 +292,7 @@ export function removeParticipant(
   // A Radball group keeps its members in `groups[].teamIds` -- removing one
   // silently would strand a phantom "Unknown" row in the table and, in the
   // ten-team format, freeze final-phase slots on an id nobody can resolve.
+  // A custom tournament's groups are the same kind of membership.
   const inGroup = state.radball
     ? Object.values(state.radball.groups).some((group) => group.teamIds.includes(id))
     : false;
@@ -298,6 +301,17 @@ export function removeParticipant(
     throw new EngineError(
       'CONFLICT',
       `${participant.name} plays in the Radball groups. Reset the tournament to remove them.`,
+    );
+  }
+
+  const inCustomGroup = state.custom
+    ? Object.values(state.custom.groups).some((group) => group.teamIds.includes(id))
+    : false;
+
+  if (inCustomGroup) {
+    throw new EngineError(
+      'CONFLICT',
+      `${participant.name} plays in the groups of this custom tournament. Reset the tournament to remove them.`,
     );
   }
 
@@ -418,6 +432,7 @@ function toMatches(tournamentId: string, generated: GeneratedMatch[], settings: 
     locked: false,
     note: null,
     radball: null,
+    custom: null,
   }));
 }
 
@@ -469,6 +484,12 @@ export interface CreateTournamentInput {
     /** 10-team format: the host's recommended final-phase order. */
     finalOrder?: string[] | null;
   } | null;
+  /**
+   * Groups, group games and authored rounds. Required for the
+   * 'custom-tournament' format; the shared `CustomCreateInput` is the single
+   * copy of the shape (the validator produces exactly this).
+   */
+  custom?: CustomCreateInput | null;
 }
 
 /**
@@ -799,8 +820,10 @@ function buildTournament(
     status: 'DRAFT',
     // The manual format has no bracket, so there is no power of two to round up
     // to: the size is the roster the host typed, and `rounds` counts the labels
-    // they gave their fixtures. Both are filled in by the schedule builder.
-    bracketSize: input.format === 'manual-schedule'
+    // they gave their fixtures. Both are filled in by the schedule builder. A
+    // custom tournament is stored the same way -- its groups and rounds are the
+    // size, not a draw.
+    bracketSize: input.format === 'manual-schedule' || input.format === 'custom-tournament'
       ? Math.max(2, input.participants.length)
       : nextPowerOfTwo(Math.max(2, input.participants.length)),
     rounds: 0,
@@ -851,6 +874,24 @@ function buildTournament(
   // pipeline; only the "where do the matches come from" step differs.
   if (input.format === 'manual-schedule') {
     createManualSchedule(state, manualScheduleEntries(state, input.manualMatches ?? []), ctx, mut);
+    mut.urgency = 'immediate';
+
+    return tournament;
+  }
+
+  // The custom tournament stores its structure too, but stores *references*:
+  // group games are fixed pairings, the authored rounds' games name group
+  // places and earlier outcomes, and the engine fills them in as results
+  // arrive. The free fields are pre-loaded the manual way -- skipping a game
+  // whose team is already booked -- because a round-robin schedule always has
+  // a team in more than one ready fixture.
+  if (input.format === 'custom-tournament') {
+    if (!input.custom) {
+      throw new EngineError('BAD_REQUEST', 'A custom tournament needs its groups and rounds.');
+    }
+
+    createCustomTournament(state, input.custom, ctx, mut);
+    preloadManualSchedule(state, ctx, mut);
     mut.urgency = 'immediate';
 
     return tournament;
@@ -1002,13 +1043,17 @@ export function generateBracketForTournament(
   // nobody asked for, so the command is refused rather than merely hidden from
   // the dashboard. Same for a Radball competition: its fixtures belong to the
   // groups and phases, and a knockout overlay would leave the standings and
-  // final phase pointing at matches that no longer exist.
-  if (tournament.format === 'manual-schedule' || tournament.format === 'radball') {
+  // final phase pointing at matches that no longer exist. A custom tournament
+  // is authored the same way -- groups and rounds live in the wizard, not in a
+  // draw.
+  if (tournament.format === 'manual-schedule' || tournament.format === 'radball' || tournament.format === 'custom-tournament') {
     throw new EngineError(
       'BAD_REQUEST',
       tournament.format === 'radball'
         ? 'A Radball competition builds its own fixtures. Reset the tournament instead.'
-        : 'A manual schedule has no draw to regenerate. Edit its fixtures instead.',
+        : tournament.format === 'custom-tournament'
+          ? 'A custom tournament builds its own groups and rounds. Reset the tournament instead.'
+          : 'A manual schedule has no draw to regenerate. Edit its fixtures instead.',
     );
   }
 
@@ -1659,6 +1704,17 @@ export function resetTournament(state: TournamentState, ctx: Ctx, mut: Mutation)
     pushEvent(mut, 'TOURNAMENT_UPDATED', { key: 'event.resultsResetFinalPhase' });
   }
 
+  // The custom tournament keeps its authored structure across a reset (the
+  // groups and rounds are the format, not part of the results) but withdraws
+  // everything derived from results: the published rankings and the final
+  // places fall back to "undecided" until the group games are played again.
+  if (state.custom) {
+    state.custom.rankings = {};
+    state.custom.places = [];
+    state.custom.issues = [];
+    mut.custom = true;
+  }
+
   if (state.events.length > MAX_EVENTS) state.events = state.events.slice(-MAX_EVENTS);
   pushEvent(mut, 'TOURNAMENT_UPDATED', { key: 'event.resultsReset' });
   rebuild(state, ctx, mut);
@@ -1666,6 +1722,7 @@ export function resetTournament(state: TournamentState, ctx: Ctx, mut: Mutation)
   // downstream -- standings, rankings, places -- so it has to be re-derived here
   // or a reset would leave the old tables standing next to zeroed scores.
   recalculateRadball(state, ctx, mut);
+  recalculateCustomTournament(state, ctx, mut);
   mut.urgency = 'immediate';
 }
 
@@ -1691,6 +1748,17 @@ export function setMatchParticipants(
     throw new EngineError(
       'INVALID_STATE',
       'Radball fixtures are managed by the competition and cannot be re-paired by hand.',
+    );
+  }
+
+  // A custom tournament's games speak the same language: group games feed the
+  // table, round games hold references the engine re-derives. Overriding a
+  // pairing by hand would freeze a reference into a name. Before the event the
+  // wizard is the place to fix them; once it runs, reset and re-create.
+  if (match.custom) {
+    throw new EngineError(
+      'INVALID_STATE',
+      'Custom-tournament games are managed by their authored structure and cannot be re-paired by hand.',
     );
   }
 
@@ -1738,6 +1806,17 @@ export function setBracketSlot(
   const match = state.matches[matchId];
 
   if (!match) throw new EngineError('MATCH_NOT_FOUND', 'That match no longer exists.');
+
+  // A custom tournament's games hold references, not free slots: overriding one
+  // would freeze a group place or an outcome into a name and silently detach
+  // the game from its structure. The authored structure is edited in the
+  // wizard, not on the running bracket.
+  if (match.custom) {
+    throw new EngineError(
+      'INVALID_STATE',
+      'Custom-tournament games are managed by their authored structure and cannot be overridden.',
+    );
+  }
 
   if (match.state === 'RUNNING' || match.state === 'PAUSED' || match.state === 'HALFTIME' || match.state === 'FINISHED') {
     throw new EngineError('INVALID_STATE', 'Reset the match before editing the bracket slot.');

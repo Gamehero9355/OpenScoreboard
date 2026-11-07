@@ -9,6 +9,7 @@ import type { FieldId, Match, ScoreAction, ScoreActionKind, SlotSource, Tourname
 import { radballDecisionSec, radballMatchSec } from '../../shared/types';
 import { EngineError } from '../util/errors';
 import { MAX_MATCH_HISTORY } from './defaults';
+import { recalculateCustomTournament } from './customRounds';
 import { recalculateRadball } from './radball';
 import { finaliseTournament, resolveBracket } from './resolve';
 import {
@@ -275,6 +276,7 @@ export function correctScore(
   // §30: a corrected result rolls back its consequences -- standings,
   // qualification, dependent decision matches -- and recalculates them.
   recalculateRadball(state, ctx, mut);
+  recalculateCustomTournament(state, ctx, mut);
 
   if (allowed) {
     // The un-finished match has left its winner unset, so every downstream slot
@@ -301,7 +303,7 @@ export function correctScore(
  * teams on the next resolve instead of keeping stale assignments.
  */
 export function assertNoDownstreamProgress(state: TournamentState, match: Match): void {
-  const groupId = match.radball?.groupId ?? null;
+  const groupId = match.custom?.groupId ?? match.radball?.groupId ?? null;
   const blockers: Match[] = [];
 
   for (const candidate of Object.values(state.matches)) {
@@ -378,6 +380,7 @@ export function resetScores(
   }
 
   recalculateRadball(state, ctx, mut);
+  recalculateCustomTournament(state, ctx, mut);
 }
 
 /**

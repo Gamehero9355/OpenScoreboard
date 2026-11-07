@@ -42,6 +42,7 @@ import {
 import { reconcileSetupFiles } from './setupFiles';
 import { MAX_EVENTS, createEmptyState } from '../tournament/defaults';
 import { enterHalftime } from '../tournament/matchops';
+import { sanitiseCustomTournament } from '../tournament/customRounds';
 import { sanitiseSavedTournamentLibrary } from '../tournament/saved';
 import { sanitiseTeamLibrary } from '../tournament/teams';
 import {
@@ -339,6 +340,8 @@ export class TournamentStore {
 
     if (mut.radball) delta.radball = this.state.radball;
 
+    if (mut.custom) delta.custom = this.state.custom;
+
     if (mut.teamLibrary) delta.teamLibrary = this.state.teamLibrary;
 
     if (mut.savedTournaments) delta.savedTournaments = this.state.savedTournaments;
@@ -624,6 +627,7 @@ export class TournamentStore {
       matchOrder: this.state.matchOrder,
       participantOrder: this.state.participantOrder,
       radball: this.state.radball,
+      custom: this.state.custom,
       teamLibrary: this.state.teamLibrary,
       savedTournaments: this.state.savedTournaments,
       events: this.state.events.slice(-20),
@@ -914,6 +918,11 @@ function sanitiseState(input: Partial<TournamentState>): TournamentState {
 
   // The competition slice travels with backups and snapshots verbatim.
   state.radball = isRecord(input.radball) ? input.radball : null;
+
+  // The custom-tournament slice is rebuilt shape-first: a snapshot written
+  // before the format existed has no such slice at all, and a truncated one
+  // must never reach the UI as a half-shaped record.
+  state.custom = sanitiseCustomTournament(input.custom);
 
   if (state.radball && !isNumber(state.radball.decisionSeq)) {
     state.radball.decisionSeq = 0;

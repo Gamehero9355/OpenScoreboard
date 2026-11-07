@@ -38,7 +38,7 @@ import { decisionReasonLabel, shootoutScore, type Translate } from '../lib/radba
 import { cx } from '../lib/util';
 import { asTranslate, useI18n } from '../lib/useI18n';
 import type { MessageKey } from '../lib/i18n';
-import { groupSizeOfState, isTenTeamFormat } from '../lib/radball10';
+import { groupSizeOfState, isTenTeamFormat, slotSourceLabel } from '../lib/radball10';
 import { radball10FinalStructure } from '../../shared/radball10Structure';
 import {
   progressionTree,
@@ -307,6 +307,11 @@ function knockoutPoster(layout: TreeLayout): Poster {
  * front is what keeps the two shapes apart.
  */
 export function isLeagueTree(state: TournamentState): boolean {
+  // The custom tournament renders as columns even when none of its games feed
+  // from an outcome: its rounds are authored columns, and the progression
+  // poster below is a Radball-competition shape that reads `state.radball`.
+  if (state.tournament?.format === 'custom-tournament') return false;
+
   let count = 0;
 
   for (const match of Object.values(state.matches)) {
@@ -399,6 +404,12 @@ function MatchCard({
             <span className="bm__name">
               {side.slot.kind === 'bye' && !side.id ? (
                 <span className="faint">{t('match.bye')}</span>
+              ) : side.id ? (
+                <CrestWithName logo={logoOf(state, side.id)} name={nameOf(state, side.id)} size="xs" />
+              ) : side.slot.kind === 'group-rank' || side.slot.kind === 'winner-of' || side.slot.kind === 'loser-of' ? (
+                // A slot that names a reference rather than a team says so:
+                // "Group A #1" is worth more to the hall than a bare "TBD".
+                <span className="faint">{slotSourceLabel(state, side.slot, asTranslate(t))}</span>
               ) : (
                 <CrestWithName logo={logoOf(state, side.id)} name={nameOf(state, side.id)} size="xs" />
               )}

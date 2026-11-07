@@ -43,6 +43,7 @@ import {
   updateParticipant,
   updateTournament,
 } from '../tournament/engine';
+import { removeCustomGame } from '../tournament/customRounds';
 import {
   assignMatchToField,
   autoAssign,
@@ -537,8 +538,17 @@ export async function dispatchCommand(
       }
 
       case 'match.remove': {
+        // A manual schedule shortens its fixture list; a custom tournament can
+        // drop a single authored game that has not started yet. Both funnel
+        // through the same command.
         execute((s, c, m) => {
-          removeManualMatch(s, str(payload, 'matchId'), c, m);
+          const matchId = str(payload, 'matchId');
+
+          if (store.state.tournament?.format === 'custom-tournament') {
+            removeCustomGame(s, matchId, c, m);
+          } else {
+            removeManualMatch(s, matchId, c, m);
+          }
         });
         break;
       }
@@ -877,6 +887,7 @@ export async function dispatchCommand(
               manualOrder: structured<(number | null)[] | undefined>(payload.manualOrder),
               manualMatches: structured<CreateTournamentInput['manualMatches']>(payload.manualMatches) ?? null,
               radball: structured<CreateTournamentInput['radball']>(payload.radball) ?? null,
+              custom: structured<CreateTournamentInput['custom']>(payload.custom) ?? null,
             },
             c,
             m,

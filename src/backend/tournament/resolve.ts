@@ -95,6 +95,7 @@ function createResetMatch(state: TournamentState, grandFinal: Match, ctx: Ctx, m
     locked: true,
     note: 'Required because the winners-bracket side lost the grand final.',
     radball: null,
+    custom: null,
   };
 
   state.matches[id] = match;
@@ -240,7 +241,11 @@ export function finaliseTournament(state: TournamentState, ctx: Ctx, mut: Mutati
   // nothing for this function to crown. `decidingMatchIds` already answers with
   // an empty list for it; the early return keeps the double-elimination reset
   // logic from ever running against fixtures that feed nothing.
-  if (tournament.format === 'manual-schedule') return;
+  //
+  // A custom tournament owns its ending as well: the champion is whoever a
+  // placement game awarded place 1 (assigned in `recalculateCustomTournament`),
+  // and the host completes the event deliberately.
+  if (tournament.format === 'manual-schedule' || tournament.format === 'custom-tournament') return;
 
   const deciding = decidingMatchIds(state);
   const decided = deciding.length > 0 && deciding.every((id) => state.matches[id]?.state === 'FINISHED');

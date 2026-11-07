@@ -104,3 +104,47 @@ export function dealKeysIntoPairs(
 
   return next;
 }
+
+/**
+ * Every pairing of a round robin, in the classic ring order (each round, every
+ * team plays the team opposite them; one bye sits out when the count is odd).
+ *
+ * The shape mirrors the engine's own `roundRobinFixtures` -- same circle
+ * method -- but works on the wizard's participant keys and returns bare pairs,
+ * because the games the wizard sends are a flat list the engine numbers
+ * itself. An odd team count simply yields one idle team per round.
+ */
+export function roundRobinPairs(keys: string[], doubleLeg: boolean): [string, string][] {
+  const teams = [...keys];
+
+  if (teams.length < 2) return [];
+
+  if (teams.length % 2 === 1) teams.push('');
+  const n = teams.length;
+  const rounds = n - 1;
+  const out: [string, string][] = [];
+  const ring = [...teams];
+
+  for (let round = 0; round < rounds; round += 1) {
+    for (let i = 0; i < n / 2; i += 1) {
+      const a = ring[i];
+      const b = ring[n - 1 - i];
+
+      if (!a || !b) continue;
+      out.push([a, b]);
+    }
+
+    // SAFETY: the ring keeps its length (pop plus re-insert) at n >= 2 for
+    // every round, so pop() always returns a team key here.
+    const last = ring.pop() as string;
+    ring.splice(1, 0, last);
+  }
+
+  if (doubleLeg) {
+    const first = [...out];
+
+    for (const [a, b] of first) out.push([b, a]);
+  }
+
+  return out;
+}

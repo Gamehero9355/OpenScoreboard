@@ -73,6 +73,7 @@ export function createEmptyState(settings?: Partial<Settings>): TournamentState 
     fields,
     settings: merged,
     radball: null,
+    custom: null,
     teamLibrary: emptyTeamLibrary(),
     savedTournaments: emptySavedTournamentLibrary(),
     events: [],

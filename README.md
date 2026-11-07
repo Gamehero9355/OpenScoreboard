@@ -197,6 +197,31 @@ badged with). There is no separate group assignment to make — the split is the
 so both fields need the same number of teams. The rules step shows the two groups back before
 anything is created; to move a team between groups, move its line to the other field's roster.
 
+### 5.2 The custom tournament (Eigenes Turnier)
+
+For events that are neither a bracket nor a league. Pick **Custom tournament** as the format and
+the wizard walks the structure in order — all of it authored before the event starts:
+
+1. **Groups** — add as many as you want (up to 8), name them, and type each group's roster
+   (`name,team` lines, CSV import works). Every team plays in exactly one group. A group can be
+   pinned to a playing field so its games queue for that field, like the World Cup groups do.
+2. **Group games** — round 1. Per group: pick two teams, **Add**, or press **Generate
+   round-robin** (single or home-and-away) and edit the result. Games move and delete like the
+   manual schedule's fixtures.
+3. **Rounds** — as many as you want. Each round has a name; each game picks its two sides as
+   references: a **team**, a **group place** ("Group A — 1st place"), or an **earlier game's
+   winner/loser**. A game can also decide **final places** (winner 9th, loser 10th) — the final
+   standings on the Standings tab collect those, champion included. A drawn group game is a
+   normal result; a round game always needs a winner, because it feeds a place or a slot.
+4. Match length and scoring, then review and create.
+
+Once the event runs, everything fills itself in: finish a group and its ranking publishes, the
+round games waiting on "1st from Group A" pick up their teams, and a corrected group result
+re-derives everything that was waiting on it. The host desk shows the structure read-only
+(groups, rounds, final places); a game that has not started can be removed there, and anything
+else about the structure is changed the same way it was written — in the wizard, by replacing
+the tournament.
+
 ---
 
 ## 6. Running the event: two fields at once

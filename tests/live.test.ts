@@ -16,6 +16,7 @@ function baseState(): TournamentState {
     fields: {},
     settings: { fieldNames: ['Field 1', 'Field 2'] } as TournamentState['settings'],
     radball: null,
+    custom: null,
     teamLibrary: { teams: {}, order: [] },
     savedTournaments: { entries: {}, order: [] },
     events: [],

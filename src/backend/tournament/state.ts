@@ -45,6 +45,8 @@ export interface Mutation {
   removedParticipantIds: string[];
   /** Radball competition slice (phases, tables, shootouts) changed. */
   radball: boolean;
+  /** Custom-tournament slice (groups, tables, rankings, places) changed. */
+  custom: boolean;
   /** The host's reusable team library changed. */
   teamLibrary: boolean;
   /** The shelf of saved tournament setups changed. */
@@ -67,6 +69,7 @@ export function createMutation(): Mutation {
     removedMatchIds: [],
     removedParticipantIds: [],
     radball: false,
+    custom: false,
     teamLibrary: false,
     savedTournaments: false,
     notify: null,
@@ -328,12 +331,16 @@ export function resolveSlot(state: TournamentState, match: Match, slot: 'A' | 'B
     case 'group-rank': {
       // Read the *published* ranking, never a cached occupant. This is the whole
       // point of the reference: correct a group result and every dependent slot
-      // re-reads the table on the next resolve.
-      const ranking = state.radball?.ten?.rankings[source.groupId];
+      // re-reads the table on the next resolve. The 10-team format publishes
+      // into the radball slice, the custom tournament into its own; both speak
+      // the same reference.
+      const ranking =
+        state.radball?.ten?.rankings[source.groupId] ?? state.custom?.rankings[source.groupId];
+
       const teamId = ranking?.[source.rank - 1];
 
       if (teamId && state.participants[teamId]) return { status: 'filled', participantId: teamId };
-      const group = state.radball?.groups[source.groupId];
+      const group = state.radball?.groups[source.groupId] ?? state.custom?.groups[source.groupId];
 
       if (!group) return { status: 'empty' };
 

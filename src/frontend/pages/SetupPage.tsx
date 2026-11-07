@@ -3,6 +3,10 @@ import type { Ref } from 'react';
 import {
   NullableSettings,
   parseLogoName,
+  type CustomCreateInput,
+  type CustomGameInput,
+  type CustomRoundInput,
+  type CustomSlotInput,
   type ParticipantInput,
   type RadballCreateInput,
 } from '../../shared/commands';
@@ -11,6 +15,9 @@ import type {
   JsonValue,
   RadballAgeCategory,
   RadballSetupMode,
+  SavedCustomGame,
+  SavedCustomGroup,
+  SavedCustomRound,
   SavedManualMatch,
   SavedTournamentEntry,
   SavedTournamentSetup,
@@ -19,6 +26,7 @@ import type {
 } from '../../shared/types';
 import {
   isBoolean,
+  isFieldId,
   isNumber,
   isOneOf,
   isRecord,
@@ -30,7 +38,7 @@ import {
   defaultFieldNames,
   radballHalfSec,
 } from '../../shared/types';
-import { dealKeysIntoPairs, reconcileSlots, shuffleKeys } from '../lib/draw';
+import { dealKeysIntoPairs, reconcileSlots, roundRobinPairs, shuffleKeys } from '../lib/draw';
 import { useLive, useSelectionPill } from '../lib/hooks';
 import { live } from '../lib/live';
 import { Link, navigate } from '../lib/router';
@@ -42,6 +50,7 @@ import {
   splitCsvLine,
   teamsInAgeGroup,
 } from '../lib/teams';
+import { ordinal } from '../../shared/matchUtils';
 import { cx, formatDurationInput, parseDurationInput, parseScoringIncrements } from '../lib/util';
 import { tr } from '../lib/i18n';
 import { useI18n } from '../lib/useI18n';
@@ -264,6 +273,7 @@ type TournamentCreatePayload = {
   manualOrder?: (number | null)[];
   manualMatches?: ManualMatchPayload[];
   radball?: RadballCreateInput | null;
+  custom?: CustomCreateInput | null;
 };
 
 interface EffectiveSetup {
@@ -308,6 +318,9 @@ export function createDraft(settings?: Settings): SetupDraft {
     doubleLeg: false,
     rbFinalMode: 'none',
     bdrPreset: false,
+    customGroups: [],
+    customGroupGames: [],
+    customRounds: [],
     savedAt: 0,
   };
 }
@@ -324,7 +337,10 @@ export function createDraft(settings?: Settings): SetupDraft {
  * so a format gaining a step is one change rather than seven.
  */
 export function lastStepOf(format: TournamentFormat): number {
-  return format === 'manual-schedule' ? 6 : 5;
+  // The custom tournament asks three authoring questions of its own -- who is
+  // in which group, which group games open the event, which rounds follow --
+  // and then the same clock-and-scoring step the manual schedule has.
+  return format === 'custom-tournament' ? 7 : format === 'manual-schedule' ? 6 : 5;
 }
 
 function stringList(value: JsonValue | undefined, fallback: string[], count = MAX_FIELDS): string[] {
@@ -344,7 +360,8 @@ export function normaliseDraft(value: JsonValue | undefined, settings?: Settings
     value.format === 'single-elimination' ||
     value.format === 'double-elimination' ||
     value.format === 'radball' ||
-    value.format === 'manual-schedule'
+    value.format === 'manual-schedule' ||
+    value.format === 'custom-tournament'
       ? value.format
       : base.format;
 
@@ -376,6 +393,9 @@ export function normaliseDraft(value: JsonValue | undefined, settings?: Settings
 
   return {
     ...base,
+    customGroups: normaliseCustomGroups(value.customGroups),
+    customGroupGames: normaliseCustomGroupGames(value.customGroupGames),
+    customRounds: normaliseCustomRounds(value.customRounds),
     step,
     name: isString(value.name) ? value.name.slice(0, 80) : '',
     format,
@@ -589,6 +609,103 @@ export function isCompleteManualMatch(match: DraftManualMatch): boolean {
 /** Fixtures that are ready to become matches, with the half-filled ones dropped. */
 export function completeManualMatches(matches: DraftManualMatch[]): DraftManualMatch[] {
   return matches.filter(isCompleteManualMatch);
+}
+
+/* ------------------------------------------------------------------ */
+/* Custom tournament draft helpers                                     */
+/* ------------------------------------------------------------------ */
+
+/** The largest number of groups a custom tournament can carry. */
+const MAX_CUSTOM_WIZARD_GROUPS = 8;
+
+/** Group cap as the wizard enforces it -- the same ceiling the server validates. */
+export const MAX_CUSTOM_GROUPS = 8;
+
+/** A slot draft as the pickers hold it: '' while nothing is chosen. */
+export type SlotDraft = string;
+
+function normaliseCustomGroups(value: JsonValue | undefined): SavedCustomGroupDraft[] {
+  if (!Array.isArray(value)) return [];
+
+  return value.slice(0, MAX_CUSTOM_WIZARD_GROUPS).map((raw) => ({
+    name: isRecord(raw) && isString(raw.name) ? raw.name.slice(0, 24) : '',
+    csv: isRecord(raw) && isString(raw.csv) ? raw.csv : '',
+    fieldId: isRecord(raw) && isString(raw.fieldId) && isFieldId(raw.fieldId) ? raw.fieldId : null,
+  }));
+}
+
+function normaliseCustomGroupGames(value: JsonValue | undefined): { a: string | null; b: string | null }[] {
+  if (!Array.isArray(value)) return [];
+
+  return value.slice(0, MAX_MANUAL_MATCHES).map((raw) => ({
+    a: isRecord(raw) && isString(raw.a) ? raw.a : null,
+    b: isRecord(raw) && isString(raw.b) ? raw.b : null,
+  }));
+}
+
+function normaliseCustomRounds(value: JsonValue | undefined): SavedCustomRoundDraft[] {
+  if (!Array.isArray(value)) return [];
+
+  return value.slice(0, 64).map((raw) => ({
+    name: isRecord(raw) && isString(raw.name) ? raw.name.slice(0, 24) : '',
+    games: isRecord(raw) && Array.isArray(raw.games)
+      ? raw.games.slice(0, MAX_MANUAL_MATCHES).map((game) => ({
+          a: isRecord(game) && isString(game.a) ? game.a : '',
+          b: isRecord(game) && isString(game.b) ? game.b : '',
+          winnerPlace: isRecord(game) && isNumber(game.winnerPlace) ? game.winnerPlace : null,
+          loserPlace: isRecord(game) && isNumber(game.loserPlace) ? game.loserPlace : null,
+        }))
+      : [],
+  }));
+}
+
+/**
+ * The wizard's drafts are the saved-setup shapes themselves: a group is its
+ * roster text as typed, a round holds slot-draft strings. Aliases keep the
+ * component props speaking the same names the shelf stores.
+ */
+type SavedCustomGroupDraft = SavedCustomGroup;
+
+type SavedCustomRoundDraft = SavedCustomRound;
+
+/**
+ * Read a slot draft string back into its three shapes, or null when it is
+ * unset or malformed. The prefixes are the same ones `SlotSelect` writes.
+ */
+export function parseSlotDraft(slot: SlotDraft):
+  | { kind: 'p'; key: string }
+  | { kind: 'g'; groupIndex: number; rank: number }
+  | { kind: 'w' | 'l'; roundIndex: number; gameIndex: number }
+  | null {
+  if (slot.startsWith('p:')) return { kind: 'p', key: slot.slice(2) };
+
+  if (slot.startsWith('g:')) {
+    const [groupIndex, rank] = slot.slice(2).split(':').map(Number);
+
+    if (!Number.isInteger(groupIndex) || !Number.isInteger(rank)) return null;
+
+    return { kind: 'g', groupIndex, rank };
+  }
+
+  if (slot.startsWith('w:') || slot.startsWith('l:')) {
+    const [roundIndex, gameIndex] = slot.slice(2).split(':').map(Number);
+
+    if (!Number.isInteger(roundIndex) || !Number.isInteger(gameIndex)) return null;
+
+    return { kind: slot.startsWith('w:') ? 'w' : 'l', roundIndex, gameIndex };
+  }
+
+  return null;
+}
+
+/** True when two slot drafts name the same side -- the self-play check. */
+export function slotDraftEquals(a: SlotDraft, b: SlotDraft): boolean {
+  const left = parseSlotDraft(a);
+  const right = parseSlotDraft(b);
+
+  if (!left || !right) return false;
+
+  return JSON.stringify(left) === JSON.stringify(right);
 }
 
 export function mergeRoster<T extends { fieldId?: string | null }>(bulk: string[], parse: (raw: string) => T[]): T[] {
@@ -969,6 +1086,222 @@ seed: null,
     };
   }
 
+  /* ---------------- the custom tournament ---------------- */
+  // The roster *is* the group split here: every participant arrives through a
+  // group's roster text, so "every team is in exactly one group" holds by
+  // construction. What needs checking is the structure the host authored on
+  // top: the group games stay inside their group, the round games' references
+  // point at games that exist and sit earlier, and no two placement games
+  // decide the same place.
+  if (draft.format === 'custom-tournament') {
+    if (parsedDuration === null || parsedDuration < DURATION_MIN_SEC) {
+      return { error: tr('setup.err.duration'), step: matchStep };
+    }
+
+    const durationSec = parsedDuration;
+
+    const parsedGroups = draft.customGroups.map((group) => ({
+      name: group.name.trim(),
+      fieldId: group.fieldId,
+      teams: parseParticipants(group.csv),
+    }));
+
+    if (parsedGroups.length === 0) {
+      return { error: tr('setup.custom.err.groupCount'), step: 3 };
+    }
+
+    if (parsedGroups.some((group) => !group.name)) {
+      return { error: tr('setup.custom.err.groupName'), step: 3 };
+    }
+
+    if (parsedGroups.some((group) => group.teams.length < 2)) {
+      return { error: tr('setup.custom.err.groupTeams'), step: 3 };
+    }
+
+    const participants = parsedGroups.flatMap((group) => group.teams);
+    /** Roster index -> group index; participants were concatenated in group order. */
+    const groupOfIndex: number[] = [];
+
+    parsedGroups.forEach((group, groupIndex) => {
+      for (let index = 0; index < group.teams.length; index += 1) groupOfIndex.push(groupIndex);
+    });
+
+    const indexByKey = new Map(participants.map((participant, index) => [participantKey(participant), index]));
+
+    const payloadParticipants: ParticipantInput[] = participants.map((participant) => ({
+      name: participant.name,
+      team: participant.team,
+      seed: participant.seed,
+      checkedIn: participant.checkedIn,
+      logo: participant.logo,
+      fieldId: null,
+    }));
+
+    const groupGames: { a: number; b: number }[] = [];
+
+    for (const game of draft.customGroupGames) {
+      if (!game.a || !game.b) continue;
+      const a = indexByKey.get(game.a);
+      const b = indexByKey.get(game.b);
+
+      if (a === undefined || b === undefined) {
+        return { error: tr('setup.custom.err.unknownTeam'), step: 4 };
+      }
+
+      if (a === b) return { error: tr('setup.custom.err.sameTeam'), step: 4 };
+
+      if (groupOfIndex[a] !== groupOfIndex[b]) {
+        return { error: tr('setup.custom.err.crossGroup'), step: 4 };
+      }
+
+      groupGames.push({ a, b });
+    }
+
+    const placesSeen = new Set<number>();
+    let authoredGames = 0;
+    const rounds: CustomRoundInput[] = [];
+
+    for (const [roundIndex, round] of draft.customRounds.entries()) {
+      const roundName = round.name.trim();
+
+      if (!roundName) return { error: tr('setup.custom.err.roundName'), step: 5 };
+
+      const games: CustomGameInput[] = [];
+
+      for (const [gameIndex, game] of round.games.entries()) {
+        const wire = (slot: SlotDraft): CustomSlotInput | null => {
+          const parsed = parseSlotDraft(slot);
+
+          if (!parsed) return null;
+
+          if (parsed.kind === 'p') {
+            const index = indexByKey.get(parsed.key);
+
+            return index === undefined ? null : { kind: 'participant', index };
+          }
+
+          if (parsed.kind === 'g') {
+            const group = parsedGroups[parsed.groupIndex];
+
+            if (!group || parsed.rank < 1 || parsed.rank > group.teams.length) return null;
+
+            return { kind: 'group-rank', groupIndex: parsed.groupIndex, rank: parsed.rank };
+          }
+
+          // An outcome reference must name a game that exists and sits
+          // earlier: deletions shift the draft's indexes, so this is checked
+          // here rather than trusted from the pickers.
+          const targetRound = draft.customRounds[parsed.roundIndex];
+
+          if (!targetRound) return null;
+
+          if (!targetRound.games[parsed.gameIndex]) return null;
+
+          const earlier =
+            parsed.roundIndex < roundIndex || (parsed.roundIndex === roundIndex && parsed.gameIndex < gameIndex);
+
+          if (!earlier) return null;
+
+          const flat =
+            groupGames.length +
+            draft.customRounds.slice(0, parsed.roundIndex).reduce((sum, entry) => sum + entry.games.length, 0) +
+            parsed.gameIndex;
+
+          return parsed.kind === 'w' ? { kind: 'winner-of', game: flat } : { kind: 'loser-of', game: flat };
+        };
+
+        const a = wire(game.a);
+        const b = wire(game.b);
+
+        if (!a || !b) return { error: tr('setup.custom.err.slotInvalid'), step: 5 };
+
+        if (JSON.stringify(a) === JSON.stringify(b)) {
+          return { error: tr('setup.custom.err.sameSlot'), step: 5 };
+        }
+
+        const { winnerPlace, loserPlace } = game;
+
+        if ((winnerPlace === null) !== (loserPlace === null)) {
+          return { error: tr('setup.custom.err.placePair'), step: 5 };
+        }
+
+        if (winnerPlace !== null && loserPlace !== null) {
+          if (winnerPlace < 1 || loserPlace < 1 || winnerPlace > 64 || loserPlace > 64) {
+            return { error: tr('setup.custom.err.placeRange'), step: 5 };
+          }
+
+          if (winnerPlace >= loserPlace) {
+            return { error: tr('setup.custom.err.placeOrder'), step: 5 };
+          }
+
+          if (placesSeen.has(winnerPlace) || placesSeen.has(loserPlace)) {
+            return { error: tr('setup.custom.err.placeUsed'), step: 5 };
+          }
+
+          placesSeen.add(winnerPlace);
+          placesSeen.add(loserPlace);
+        }
+
+        const wireGame: CustomGameInput = { a, b };
+
+        if (winnerPlace !== null && loserPlace !== null) {
+          wireGame.winnerPlace = winnerPlace;
+          wireGame.loserPlace = loserPlace;
+        }
+
+        games.push(wireGame);
+        authoredGames += 1;
+      }
+
+      rounds.push({ name: roundName, games });
+    }
+
+    if (groupGames.length + authoredGames === 0) {
+      return { error: tr('setup.custom.err.noGames'), step: 4 };
+    }
+
+    if (groupGames.length + authoredGames > MAX_MANUAL_MATCHES) {
+      return { error: tr('setup.err.tooManyMatches', { n: MAX_MANUAL_MATCHES }), step: 4 };
+    }
+
+    const custom: CustomCreateInput = {
+      groups: parsedGroups.map((group, groupIndex) => ({
+        name: group.name,
+        teamIndexes: groupOfIndex.flatMap((gi, index) => (gi === groupIndex ? [index] : [])),
+        fieldId: group.fieldId,
+      })),
+      groupGames,
+      rounds,
+    };
+
+    return {
+      payload: {
+        name,
+        format: 'custom-tournament',
+        participants: payloadParticipants,
+        thirdPlaceMatch: false,
+        seeded: true,
+        seedValue: null,
+        settings: null,
+        generateBracket: true,
+        fieldNames: trimmedFields,
+        custom,
+      },
+      settings: {
+        tournamentName: name,
+        fieldNames: trimmedFields,
+        defaultMatchDurationSec: durationSec,
+        scoringIncrements: increments,
+        autoLoadNext: draft.autoLoadNext,
+        autoAssignNext: draft.autoAssignNext,
+      },
+      durationSec,
+      increments,
+      participants: payloadParticipants,
+      trimmedFields,
+    };
+  }
+
   if (parsedDuration === null || parsedDuration < DURATION_MIN_SEC) {
     return { error: tr('setup.err.duration'), step: matchStep };
   }
@@ -1237,17 +1570,29 @@ const [editing, setEditing] = useState<SavedTournamentEntry | null>(null);
       t('setup.step.name'),
       t('setup.step.format'),
       t('setup.step.fields'),
-      draft.format === 'radball' ? t('setup.step.radballTeams') : t('setup.step.participants'),
+      draft.format === 'radball'
+        ? t('setup.step.radballTeams')
+        : draft.format === 'custom-tournament'
+          ? t('setup.step.groups')
+          : t('setup.step.participants'),
       draft.format === 'radball'
         ? t('setup.step.radballRules')
         : draft.format === 'manual-schedule'
           ? t('setup.step.schedule')
-          : t('setup.step.bracket'),
+          : draft.format === 'custom-tournament'
+            ? t('setup.step.groupGames')
+            : t('setup.step.bracket'),
     ];
 
     // The manual schedule's fixtures are their own step, and the clock and the
-    // scoring buttons are the one after it.
+    // scoring buttons are the one after it. The custom tournament asks for its
+    // rounds in between, so its steps read groups -> games -> rounds -> clock.
     if (draft.format === 'manual-schedule') labels.push(t('setup.step.match'));
+
+    if (draft.format === 'custom-tournament') {
+      labels.push(t('setup.step.rounds'), t('setup.step.match'));
+    }
+
     labels.push(t('setup.step.review'));
 
     return labels;
@@ -1265,6 +1610,41 @@ const [editing, setEditing] = useState<SavedTournamentEntry | null>(null);
   const participants = useMemo(
     () => mergeRoster(draft.fieldBulk.slice(0, draft.fieldNames.length), parseParticipants),
     [draft.fieldBulk, draft.fieldNames.length],
+  );
+
+  // The custom tournament's roster is its group split: every participant
+  // arrives through a group's list, concatenated in group order, so the rest
+  // of the wizard can treat the two as one list.
+  const customParsedGroups = useMemo(
+    () =>
+      draft.customGroups.map((group) => ({
+        name: group.name.trim(),
+        fieldId: group.fieldId,
+        teams: parseParticipants(group.csv),
+      })),
+    [draft.customGroups],
+  );
+
+  const customParticipants = useMemo(() => customParsedGroups.flatMap((group) => group.teams), [customParsedGroups]);
+
+  // The review step's counts and the placement list, both read off the draft
+  // so the host sees what will actually be created.
+  const customGroupGameCount = useMemo(
+    () => draft.customGroupGames.filter((game) => game.a && game.b).length,
+    [draft.customGroupGames],
+  );
+
+  const customRoundGameCount = useMemo(
+    () => draft.customRounds.reduce((sum, round) => sum + round.games.length, 0),
+    [draft.customRounds],
+  );
+
+  const customPlacementPairs = useMemo(
+    () =>
+      draft.customRounds.flatMap((round) =>
+        round.games.filter((game) => game.winnerPlace !== null && game.loserPlace !== null),
+      ),
+    [draft.customRounds],
   );
 
   // Parsed rows per field tab, in one memo: the tab badges, the review counts
@@ -1469,6 +1849,33 @@ const [editing, setEditing] = useState<SavedTournamentEntry | null>(null);
         if (radballTeams.length < 3) return goToStep(3, tr('setup.err.addRadballTeams'));
 
         if (radballIssues.length > 0) return goToStep(3, rosterIssueSummary(radballIssues));
+      } else if (draft.format === 'custom-tournament') {
+        // The groups *are* the roster: each needs a name and two teams, and a
+        // team may appear in only one group (the same rules the effective
+        // setup checks, said at the step where the host can fix them).
+        if (customParsedGroups.length === 0) {
+          return goToStep(3, tr('setup.custom.err.groupCount'));
+        }
+
+        if (customParsedGroups.some((group) => !group.name)) {
+          return goToStep(3, tr('setup.custom.err.groupName'));
+        }
+
+        if (customParsedGroups.some((group) => group.teams.length < 2)) {
+          return goToStep(3, tr('setup.custom.err.groupTeams'));
+        }
+
+        const seenKeys = new Set<string>();
+
+        for (const group of customParsedGroups) {
+          for (const team of group.teams) {
+            const key = participantKey(team);
+
+            if (seenKeys.has(key)) return goToStep(3, tr('setup.custom.err.teamTwice', { name: team.name }));
+
+            seenKeys.add(key);
+          }
+        }
       } else {
         if (participants.length < 2) return goToStep(3, tr('setup.err.needTwoParticipants'));
 
@@ -2043,7 +2450,7 @@ onLoad={loadSetup}
         <Steps steps={stepLabels} active={draft.step} />
         <div className="setup-wizard__body">
           <div className="setup-wizard__intro">
-            <span className="tiny dim">{t('setup.stepOf', { n: draft.step + 1 })}</span>
+            <span className="tiny dim">{t('setup.stepOf', { n: draft.step + 1, total: lastStep + 1 })}</span>
             <h2 id="setup-step-title">{stepLabels[draft.step]}</h2>
             <p className="hint">{stepDescription(draft.step, draft.format)}</p>
           </div>
@@ -2089,6 +2496,7 @@ onLoad={loadSetup}
                     { value: 'double-elimination', label: t('format.double-elimination') },
                     { value: 'manual-schedule', label: t('format.manual-schedule') },
                     { value: 'radball', label: t('format.radball') },
+                    { value: 'custom-tournament', label: t('format.custom-tournament') },
                   ]}
                 />
                 {draft.format === 'radball' ? (
@@ -2110,6 +2518,11 @@ onLoad={loadSetup}
                   <div className="setup-callout">
                     <strong>{t('format.manual-schedule')}</strong>
                     <span>{t('setup.scheduleIntro')}</span>
+                  </div>
+                ) : draft.format === 'custom-tournament' ? (
+                  <div className="setup-callout">
+                    <strong>{t('format.custom-tournament')}</strong>
+                    <span>{t('setup.customIntro')}</span>
                   </div>
                 ) : (
                   <p className="hint">{t('setup.doubleElimHint')}</p>
@@ -2151,7 +2564,7 @@ onLoad={loadSetup}
             </Panel>
           ) : null}
 
-          {draft.step === 3 ? (
+          {draft.step === 3 && draft.format !== 'custom-tournament' ? (
             <Panel
               title={
                 draft.format === 'radball'
@@ -2611,7 +3024,7 @@ onLoad={loadSetup}
             </Panel>
           ) : null}
 
-          {draft.step === 4 && draft.format !== 'radball' && draft.format !== 'manual-schedule' ? (
+          {draft.step === 4 && draft.format !== 'radball' && draft.format !== 'manual-schedule' && draft.format !== 'custom-tournament' ? (
             <Panel title={t('setup.step.bracket')}>
               <div className="setup-question stack g4">
                 <Segmented
@@ -2855,6 +3268,82 @@ onLoad={loadSetup}
             </Panel>
           ) : null}
 
+          {draft.step === 3 && draft.format === 'custom-tournament' ? (
+            <Panel title={t('setup.step.groups')}>
+              <div className="setup-question stack g4">
+                {/* The groups *are* the roster here: every participant arrives
+                    through a group's list, so this step replaces the per-field
+                    roster tabs the other formats use. */}
+                <CustomGroupsStep
+                  groups={draft.customGroups}
+                  fieldNames={draft.fieldNames}
+                  error={stepError}
+                  onChange={(customGroups) => update({ customGroups })}
+                />
+              </div>
+            </Panel>
+          ) : null}
+
+          {draft.step === 4 && draft.format === 'custom-tournament' ? (
+            <Panel title={t('setup.step.groupGames')}>
+              <div className="setup-question stack g4">
+                <CustomGroupGamesStep
+                  groups={customParsedGroups}
+                  games={draft.customGroupGames}
+                  doubleRound={draft.doubleLeg}
+                  error={stepError}
+                  onChange={(customGroupGames) => update({ customGroupGames })}
+                  onDoubleRound={(doubleLeg) => update({ doubleLeg })}
+                />
+              </div>
+            </Panel>
+          ) : null}
+
+          {draft.step === 5 && draft.format === 'custom-tournament' ? (
+            <Panel title={t('setup.step.rounds')}>
+              <div className="setup-question stack g4">
+                <CustomRoundsStep
+                  rounds={draft.customRounds}
+                  participants={customParticipants}
+                  groups={customParsedGroups.map((group) => ({ name: group.name, teamCount: group.teams.length }))}
+                  error={stepError}
+                  onChange={(customRounds) => update({ customRounds })}
+                />
+              </div>
+            </Panel>
+          ) : null}
+
+          {draft.step === 6 && draft.format === 'custom-tournament' ? (
+            <Panel title={t('setup.step.match')}>
+              <div className="setup-question stack g4">
+                <div className="grid-2">
+                  <DurationField value={draft.durationInput} onChange={(value) => update({ durationInput: value })} />
+                  <TextField
+                    label={t('setup.increments')}
+                    value={draft.incrementsInput}
+                    onChange={(event) => update({ incrementsInput: event.target.value })}
+                    hint={t('setup.incrementsHint')}
+                    error={parseScoringIncrements(draft.incrementsInput) ? undefined : t('setup.incrementsUse')}
+                  />
+                </div>
+                <div className="grid-2">
+                  <Switch
+                    checked={draft.autoAssignNext}
+                    onChange={(value) => update({ autoAssignNext: value })}
+                    label={t('setup.autoAssignNext')}
+                    hint={t('setup.autoAssignHintShort')}
+                  />
+                  <Switch
+                    checked={draft.autoLoadNext}
+                    onChange={(value) => update({ autoLoadNext: value })}
+                    label={t('setup.autoLoadNext')}
+                    hint={t('setup.autoLoadHintShort')}
+                  />
+                </div>
+              </div>
+            </Panel>
+          ) : null}
+
           {draft.step === lastStep ? (
             <Panel title={t('setup.reviewTitle')}>
               <div className="setup-question stack g4">
@@ -2866,19 +3355,26 @@ onLoad={loadSetup}
                       <dt>{t('setup.step.fields')}</dt><dd>{effective.trimmedFields.join(' · ')}</dd>
                       <dt>{t('setup.step.roster')}</dt>
                       <dd>
-                        {draft.fieldNames.map((_, index) => {
-                          const fieldId = String(index + 1);
-                          const count = rosterRowsPerField[index]?.length ?? 0;
+                        {draft.format === 'custom-tournament'
+                          ? customParsedGroups.map((group, index) => (
+                              <div key={`cg-${index}`}>
+                                {group.name || t('setup.custom.groupFallback', { n: index + 1 })}:{' '}
+                                {t('setup.countTeams', { n: group.teams.length })}
+                              </div>
+                            ))
+                          : draft.fieldNames.map((_, index) => {
+                              const fieldId = String(index + 1);
+                              const count = rosterRowsPerField[index]?.length ?? 0;
 
-                          return (
-                            <div key={fieldId}>
-                              {fieldLabel(draft.fieldNames, fieldId)}:{' '}
-                              {draft.format === 'radball'
-                                ? t('setup.countTeams', { n: count })
-                                : t('setup.countParticipants', { n: count })}
-                            </div>
-                          );
-                        })}
+                              return (
+                                <div key={fieldId}>
+                                  {fieldLabel(draft.fieldNames, fieldId)}:{' '}
+                                  {draft.format === 'radball'
+                                    ? t('setup.countTeams', { n: count })
+                                    : t('setup.countParticipants', { n: count })}
+                                </div>
+                              );
+                            })}
                       </dd>
                       {draft.format === 'radball' ? (
                         <>
@@ -2931,6 +3427,34 @@ onLoad={loadSetup}
                           </dd>
                           <dt>{t('setup.reviewRounds')}</dt>
                           <dd>{scheduleRoundNames.join(' · ') || '—'}</dd>
+                        </>
+                      ) : draft.format === 'custom-tournament' ? (
+                        <>
+                          <dt>{t('setup.custom.reviewGames')}</dt>
+                          <dd>{t('setup.custom.reviewGamesValue', { groupGames: customGroupGameCount, rounds: draft.customRounds.length, roundGames: customRoundGameCount })}</dd>
+                          <dt>{t('setup.reviewRounds')}</dt>
+                          <dd>
+                            {draft.customRounds.map((round, index) => (
+                              <div key={`cr-${index}`}>
+                                {round.name.trim() || t('setup.custom.roundFallback', { n: index + 1 })} ({round.games.length})
+                              </div>
+                            )) || '—'}
+                          </dd>
+                          {customPlacementPairs.length > 0 ? (
+                            <>
+                              <dt>{t('custom.finalPlaces')}</dt>
+                              <dd>
+                                {customPlacementPairs.map((pair, index) => (
+                                  <div key={`cp-${index}`}>
+                                    {t('setup.custom.placePreview', {
+                                      winner: ordinal(pair.winnerPlace ?? 0),
+                                      loser: ordinal(pair.loserPlace ?? 0),
+                                    })}
+                                  </div>
+                                ))}
+                              </dd>
+                            </>
+                          ) : null}
                         </>
                       ) : (
                         <>
@@ -3020,7 +3544,7 @@ onLoad={loadSetup}
           <Button size="lg" tone="ghost" onClick={() => goToStep(Math.max(0, draft.step - 1))} disabled={draft.step === 0 || busy}>
             {t('action.back')}
           </Button>
-          <span className="small faint">{t('setup.stepOf', { n: draft.step + 1 })}</span>
+          <span className="small faint">{t('setup.stepOf', { n: draft.step + 1, total: lastStep + 1 })}</span>
           {draft.step < lastStep ? (
             <Button type="submit" size="lg" tone="primary" disabled={busy}>{t('action.next')}</Button>
           ) : editing ? (
@@ -3111,19 +3635,33 @@ function stepDescription(step: number, format: TournamentFormat): string {
 
   if (step === 2) return tr('setup.desc.fields');
 
-  if (step === 3) return format === 'radball' ? tr('setup.desc.rosterRadball') : tr('setup.desc.roster');
+  if (step === 3) {
+    if (format === 'radball') return tr('setup.desc.rosterRadball');
+
+    if (format === 'custom-tournament') return tr('setup.desc.groups');
+
+    return tr('setup.desc.roster');
+  }
 
   if (step === 4) {
     if (format === 'radball') return tr('setup.desc.rulesRadball');
 
     if (format === 'manual-schedule') return tr('setup.desc.rulesSchedule');
 
+    if (format === 'custom-tournament') return tr('setup.desc.groupGames');
+
     return tr('setup.desc.rules');
   }
+
+  // The custom tournament's rounds step, the same shape as the manual
+  // schedule's extra rules step: tested before the generic review fallback.
+  if (step === 5 && format === 'custom-tournament') return tr('setup.desc.rounds');
 
   // The manual schedule's second rules step. Every other format's review is step
   // 5, so this has to be tested before the generic review fallback.
   if (step === 5 && format === 'manual-schedule') return tr('setup.desc.match');
+
+  if (step === 6 && format === 'custom-tournament') return tr('setup.desc.match');
 
   return tr('setup.desc.review');
 }
@@ -3134,6 +3672,8 @@ function formatName(format: TournamentFormat): string {
   if (format === 'double-elimination') return tr('format.double-elimination');
 
   if (format === 'manual-schedule') return tr('format.manual-schedule');
+
+  if (format === 'custom-tournament') return tr('format.custom-tournament');
 
   return tr('format.single-elimination');
 }
@@ -3502,6 +4042,676 @@ function ScheduleBuilder({
           })}
         </p>
       ) : null}
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Custom tournament authoring                                         */
+/* ------------------------------------------------------------------ */
+
+/** An unset round game: both sides open, no places decided. */
+function emptyCustomGame(): SavedCustomGame {
+  return { a: '', b: '', winnerPlace: null, loserPlace: null };
+}
+
+/** The two places a new placement game defaults to: the lowest free pair. */
+function nextFreePlaces(
+  rounds: { games: { winnerPlace: number | null; loserPlace: number | null }[] }[],
+  skipRound: number,
+  skipGame: number,
+): [number, number] {
+  const used = new Set<number>();
+
+  rounds.forEach((round, roundIndex) => {
+    round.games.forEach((game, gameIndex) => {
+      if (roundIndex === skipRound && gameIndex === skipGame) return;
+
+      if (game.winnerPlace !== null) used.add(game.winnerPlace);
+
+      if (game.loserPlace !== null) used.add(game.loserPlace);
+    });
+  });
+
+  let winner = 1;
+
+  while (used.has(winner)) winner += 1;
+  let loser = winner + 1;
+
+  while (used.has(loser)) loser += 1;
+
+  return [winner, Math.min(loser, 64)];
+}
+
+/**
+ * Delete one game and shift every slot draft that pointed past it, so the
+ * references keep naming the game the host meant. A reference *to* the deleted
+ * game is emptied rather than re-pointed: guessing a new feeder would quietly
+ * change who plays whom.
+ */
+function removeGameAt(
+  rounds: SavedCustomRoundDraft[],
+  roundIndex: number,
+  gameIndex: number,
+): SavedCustomRoundDraft[] {
+  const rewrite = (slot: SlotDraft): SlotDraft => {
+    const parsed = parseSlotDraft(slot);
+
+    if (!parsed || parsed.kind === 'p' || parsed.kind === 'g') return slot;
+
+    if (parsed.roundIndex === roundIndex && parsed.gameIndex === gameIndex) return '';
+
+    if (parsed.roundIndex === roundIndex && parsed.gameIndex > gameIndex) {
+      return `${slot.slice(0, 2)}${parsed.roundIndex}:${parsed.gameIndex - 1}`;
+    }
+
+    return slot;
+  };
+
+  return rounds.map((round, ri) =>
+    ri === roundIndex
+      ? { ...round, games: round.games.filter((_, gi) => gi !== gameIndex).map((game) => ({ ...game, a: rewrite(game.a), b: rewrite(game.b) })) }
+      : {
+          ...round,
+          games: round.games.map((game) => ({ ...game, a: rewrite(game.a), b: rewrite(game.b) })),
+        },
+  );
+}
+
+/** Delete one round and shift the round numbers of every reference past it. */
+function removeRoundAt(rounds: SavedCustomRoundDraft[], roundIndex: number): SavedCustomRoundDraft[] {
+  const rewrite = (slot: SlotDraft): SlotDraft => {
+    const parsed = parseSlotDraft(slot);
+
+    if (!parsed || parsed.kind === 'p' || parsed.kind === 'g') return slot;
+
+    if (parsed.roundIndex === roundIndex) return '';
+
+    if (parsed.roundIndex > roundIndex) {
+      return `${slot.slice(0, 2)}${parsed.roundIndex - 1}:${parsed.gameIndex}`;
+    }
+
+    return slot;
+  };
+
+  return rounds.flatMap((round, ri) =>
+    ri === roundIndex
+      ? []
+      : [
+          {
+            ...round,
+            games: round.games.map((game) => ({ ...game, a: rewrite(game.a), b: rewrite(game.b) })),
+          },
+        ],
+  );
+}
+
+/**
+ * The side picker of a round game: three optgroups -- a team, a group place, an
+ * earlier game's outcome -- because those are exactly the three things a slot
+ * can reference. Group places render with the group's own name, so "Group B --
+ * 3rd place" reads without a legend.
+ */
+function SlotSelect({
+  value,
+  optionGroups,
+  ariaLabel,
+  onChange,
+}: {
+  value: SlotDraft;
+  optionGroups: { label: string; entries: { value: string; label: string }[] }[];
+  ariaLabel: string;
+  onChange: (value: SlotDraft) => void;
+}) {
+  const { t } = useI18n();
+
+  return (
+    <select className="select" value={value} aria-label={ariaLabel} onChange={(event) => onChange(event.target.value)}>
+      <option value="">{t('setup.custom.slotChoose')}</option>
+      {optionGroups.map((group) =>
+        group.entries.length > 0 ? (
+          <optgroup key={group.label} label={group.label}>
+            {group.entries.map((entry) => (
+              <option key={entry.value} value={entry.value}>
+                {entry.label}
+              </option>
+            ))}
+          </optgroup>
+        ) : null,
+      )}
+    </select>
+  );
+}
+
+/** Step 3 for the custom tournament: the groups and who plays in them. */
+function CustomGroupsStep({
+  groups,
+  fieldNames,
+  error,
+  onChange,
+}: {
+  groups: { name: string; csv: string; fieldId: string | null }[];
+  fieldNames: string[];
+  error?: string | null;
+  onChange: (groups: { name: string; csv: string; fieldId: string | null }[]) => void;
+}) {
+  const { t } = useI18n();
+
+  const patch = (index: number, next: Partial<{ name: string; csv: string; fieldId: string | null }>) => {
+    onChange(groups.map((group, position) => (position === index ? { ...group, ...next } : group)));
+  };
+
+  return (
+    <div className="stack g3 setup-schedule">
+      {groups.length === 0 ? <p className="hint">{t('setup.custom.groupsEmpty')}</p> : null}
+      {groups.map((group, index) => {
+        const teamCount = parseParticipants(group.csv).length;
+
+        return (
+          <div key={`group-${index}`} className="setup-draw-match setup-custom__group">
+            <div className="between wrap g3">
+              <strong>{group.name.trim() || t('setup.custom.groupFallback', { n: index + 1 })}</strong>
+              <div className="row g2">
+                <span className="badge">{t('setup.countTeams', { n: teamCount })}</span>
+                <Button
+                  size="sm"
+                  tone="ghost"
+                  disabled={groups.length <= 1}
+                  aria-label={t('setup.custom.removeGroup')}
+                  onClick={() => onChange(groups.filter((_, position) => position !== index))}
+                >
+                  ✕
+                </Button>
+              </div>
+            </div>
+            <TextField
+              label={t('setup.custom.groupName')}
+              value={group.name}
+              maxLength={24}
+              onChange={(event) => patch(index, { name: event.target.value })}
+              placeholder={t('setup.custom.groupNamePlaceholder')}
+            />
+            <label className="setup-draw-slot">
+              <span className="label">{t('setup.custom.groupTeams')}</span>
+              <textarea
+                className="textarea setup-roster"
+                value={group.csv}
+                rows={Math.max(4, teamCount + 1)}
+                spellCheck={false}
+                placeholder={t('setup.rosterExample')}
+                onChange={(event) => patch(index, { csv: event.target.value })}
+              />
+              <span className="hint">{t('setup.custom.groupTeamsHint')}</span>
+            </label>
+            <label className="setup-draw-slot">
+              <span className="label">{t('setup.custom.groupField')}</span>
+              <select
+                className="select"
+                value={group.fieldId ?? ''}
+                onChange={(event) => patch(index, { fieldId: event.target.value === '' ? null : event.target.value })}
+              >
+                <option value="">{t('setup.scheduleFieldAny')}</option>
+                {fieldNames.map((name, position) => (
+                  <option key={position} value={String(position + 1)}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+              <span className="hint">{t('setup.custom.groupFieldHint')}</span>
+            </label>
+          </div>
+        );
+      })}
+      {error ? (
+        <p className="setup-schedule__error" role="alert" aria-live="assertive">
+          {error}
+        </p>
+      ) : null}
+      <div className="row g2">
+        <Button
+          tone="primary"
+          disabled={groups.length >= MAX_CUSTOM_GROUPS}
+          onClick={() => onChange([...groups, { name: '', csv: '', fieldId: null }])}
+        >
+          {t('setup.custom.addGroup')}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/** Step 4 for the custom tournament: each group's games, round 1 of the event. */
+function CustomGroupGamesStep({
+  groups,
+  games,
+  doubleRound,
+  error,
+  onChange,
+  onDoubleRound,
+}: {
+  groups: { name: string; teams: ParsedParticipant[] }[];
+  games: { a: string | null; b: string | null }[];
+  doubleRound: boolean;
+  error?: string | null;
+  onChange: (games: { a: string | null; b: string | null }[]) => void;
+  onDoubleRound: (value: boolean) => void;
+}) {
+  const { t } = useI18n();
+  const [pairA, setPairA] = useState<string>('');
+  const [pairB, setPairB] = useState<string>('');
+  const [pairGroup, setPairGroup] = useState(0);
+
+  /** Participant key -> group index, the membership the flat list relies on. */
+  const groupOfKey = useMemo(() => {
+    const map = new Map<string, number>();
+
+    groups.forEach((group, groupIndex) => {
+      group.teams.forEach((team) => map.set(participantKey(team), groupIndex));
+    });
+
+    return map;
+  }, [groups]);
+
+  const gamesOfGroup = (groupIndex: number) =>
+    games
+      .map((game, index) => ({ game, index }))
+      .filter(
+        ({ game }) =>
+          game.a !== null &&
+          game.b !== null &&
+          groupOfKey.get(game.a) === groupIndex &&
+          groupOfKey.get(game.b) === groupIndex,
+      );
+
+  const patchGame = (index: number, next: Partial<{ a: string | null; b: string | null }>) => {
+    onChange(games.map((game, position) => (position === index ? { ...game, ...next } : game)));
+  };
+
+  const drop = (index: number) => onChange(games.filter((_, position) => position !== index));
+
+  const moveInGroup = (groupIndex: number, index: number, by: 1 | -1) => {
+    const rows = gamesOfGroup(groupIndex);
+    const position = rows.findIndex((row) => row.index === index);
+    const target = position + by;
+
+    if (position < 0 || target < 0 || target >= rows.length) return;
+    const from = rows[position]?.index;
+    const to = rows[target]?.index;
+
+    if (from === undefined || to === undefined) return;
+    const next = [...games];
+
+    // `from` and `to` come from the same rows list over `games`, so both are
+    // live indexes into this very array.
+    const row = games[from];
+    const other = games[to];
+
+    if (!row || !other) return;
+    next[from] = other;
+    next[to] = row;
+    onChange(next);
+  };
+
+  /** Fill this group's fixtures with a round robin, replacing what it had. */
+  const generate = (groupIndex: number) => {
+    const keys = groups[groupIndex]?.teams.map(participantKey) ?? [];
+    const pairs = roundRobinPairs(keys, doubleRound);
+    const kept = games.filter((game) => !(game.a && groupOfKey.get(game.a) === groupIndex));
+
+    onChange([...kept, ...pairs.map(([a, b]) => ({ a, b }))]);
+  };
+
+  const addPair = () => {
+    if (!pairA || !pairB || pairA === pairB) return;
+    onChange([...games, { a: pairA, b: pairB }]);
+    setPairA('');
+    setPairB('');
+  };
+
+  return (
+    <div className="stack g3 setup-schedule">
+      <Switch
+        checked={doubleRound}
+        onChange={onDoubleRound}
+        label={t('setup.custom.doubleRound')}
+        hint={t('setup.custom.doubleRoundHint')}
+      />
+      {groups.map((group, groupIndex) => {
+        const rows = gamesOfGroup(groupIndex);
+
+        return (
+          <section key={`gg-${groupIndex}`} className="setup-custom__group stack g2">
+            <div className="between wrap g3">
+              <strong>{group.name || t('setup.custom.groupFallback', { n: groupIndex + 1 })}</strong>
+              <Button
+                size="sm"
+                disabled={group.teams.length < 2}
+                onClick={() => generate(groupIndex)}
+                title={t('setup.custom.generateHint')}
+              >
+                {t('setup.custom.generateRoundRobin')}
+              </Button>
+            </div>
+            <div className="setup-schedule__add">
+              <TeamPairSelects
+                a={pairGroup === groupIndex ? pairA : null}
+                b={pairGroup === groupIndex ? pairB : null}
+                participants={group.teams}
+                onA={(a) => {
+                  setPairGroup(groupIndex);
+                  setPairA(a ?? '');
+                }}
+                onB={(b) => {
+                  setPairGroup(groupIndex);
+                  setPairB(b ?? '');
+                }}
+              />
+              <Button tone="primary" disabled={pairGroup !== groupIndex || !pairA || !pairB || pairA === pairB} onClick={addPair}>
+                {t('setup.scheduleAdd')}
+              </Button>
+            </div>
+            {rows.map(({ game, index }, position) => (
+              <div key={`ggm-${index}`} className="setup-draw-match setup-schedule__row">
+                <span className="tiny dim setup-schedule__num">{t('setup.matchNumber', { n: position + 1 })}</span>
+                <TeamPairSelects
+                  a={game.a}
+                  b={game.b}
+                  participants={group.teams}
+                  onA={(a) => patchGame(index, { a })}
+                  onB={(b) => patchGame(index, { b })}
+                />
+                <div className="row g1">
+                  <Button
+                    size="sm"
+                    tone="ghost"
+                    disabled={position === 0}
+                    aria-label={t('setup.scheduleMoveUp')}
+                    onClick={() => moveInGroup(groupIndex, index, -1)}
+                  >
+                    ↑
+                  </Button>
+                  <Button
+                    size="sm"
+                    tone="ghost"
+                    disabled={position === rows.length - 1}
+                    aria-label={t('setup.scheduleMoveDown')}
+                    onClick={() => moveInGroup(groupIndex, index, 1)}
+                  >
+                    ↓
+                  </Button>
+                  <Button size="sm" tone="ghost" aria-label={t('setup.scheduleRemove')} onClick={() => drop(index)}>
+                    ✕
+                  </Button>
+                </div>
+              </div>
+            ))}
+            {rows.length === 0 ? <p className="hint">{t('setup.custom.groupGamesEmpty')}</p> : null}
+          </section>
+        );
+      })}
+      {error ? (
+        <p className="setup-schedule__error" role="alert" aria-live="assertive">
+          {error}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+/** Step 5 for the custom tournament: the rounds and the games inside them. */
+function CustomRoundsStep({
+  rounds,
+  participants,
+  groups,
+  error,
+  onChange,
+}: {
+  rounds: SavedCustomRoundDraft[];
+  participants: ParsedParticipant[];
+  groups: { name: string; teamCount: number }[];
+  error?: string | null;
+  onChange: (rounds: SavedCustomRoundDraft[]) => void;
+}) {
+  const { t } = useI18n();
+
+  const patchRound = (index: number, next: Partial<SavedCustomRoundDraft>) => {
+    onChange(rounds.map((round, position) => (position === index ? { ...round, ...next } : round)));
+  };
+
+  const patchGame = (
+    roundIndex: number,
+    gameIndex: number,
+    next: Partial<{ a: SlotDraft; b: SlotDraft; winnerPlace: number | null; loserPlace: number | null }>,
+  ) => {
+    onChange(
+      rounds.map((round, ri) =>
+        ri === roundIndex
+          ? {
+              ...round,
+              games: round.games.map((game, gi) => (gi === gameIndex ? { ...game, ...next } : game)),
+            }
+          : round,
+      ),
+    );
+  };
+
+  const roundLabel = (index: number) =>
+    rounds[index]?.name.trim() || t('setup.custom.roundFallback', { n: index + 1 });
+
+  /** The optgroups a slot can pick from, as of this game's position. */
+  const buildOptions = (roundIndex: number, gameIndex: number) => [
+    {
+      label: t('setup.custom.slotTeams'),
+      entries: participants.map((participant) => ({
+        value: `p:${participantKey(participant)}`,
+        label: participant.team ? `${participant.name} · ${participant.team}` : participant.name,
+      })),
+    },
+    {
+      label: t('setup.custom.slotGroupPlaces'),
+      entries: groups.flatMap((group, groupIndex) =>
+        Array.from({ length: group.teamCount }, (_, place) => ({
+          value: `g:${groupIndex}:${place + 1}`,
+          label: t('setup.custom.rankOption', { group: group.name, ordinal: ordinal(place + 1) }),
+        })),
+      ),
+    },
+    // One group per earlier round, in playing order -- the dropdown separates
+    // the rounds the same way the event plays them. A group game has no
+    // outcome to hand on (it may end level), so only round games appear here.
+    ...rounds.flatMap((round, ri) => {
+      const limit = ri < roundIndex ? round.games.length : ri === roundIndex ? gameIndex : 0;
+
+      if (limit === 0) return [];
+
+      const gameLabel = (position: number) => `${roundLabel(ri)} ${t('setup.custom.gameN', { n: position + 1 })}`;
+
+      return [
+        {
+          label: round.name.trim() || t('setup.custom.roundFallback', { n: ri + 1 }),
+          entries: Array.from({ length: limit }, (_, gi) => [
+            { value: `w:${ri}:${gi}`, label: t('setup.custom.winnerOf', { game: gameLabel(gi) }) },
+            { value: `l:${ri}:${gi}`, label: t('setup.custom.loserOf', { game: gameLabel(gi) }) },
+          ]).flat(),
+        },
+      ];
+    }),
+  ];
+
+  const usedPlaces = (skipRound: number, skipGame: number) => {
+    const used = new Set<number>();
+
+    rounds.forEach((round, ri) => {
+      round.games.forEach((game, gi) => {
+        if (ri === skipRound && gi === skipGame) return;
+
+        if (game.winnerPlace !== null) used.add(game.winnerPlace);
+
+        if (game.loserPlace !== null) used.add(game.loserPlace);
+      });
+    });
+
+    return used;
+  };
+
+  const placeOptions = (used: Set<number>, taken: number | null) =>
+    Array.from({ length: 32 }, (_, index) => index + 1).map((place) => ({
+      value: place,
+      label: `${ordinal(place)}`,
+      disabled: place === taken ? false : used.has(place),
+    }));
+
+  return (
+    <div className="stack g3 setup-schedule">
+      {rounds.length === 0 ? <p className="hint">{t('setup.custom.roundsEmpty')}</p> : null}
+      {rounds.map((round, roundIndex) => (
+        <section key={`round-${roundIndex}`} className="setup-custom__round stack g2">
+          <div className="row g2 between wrap">
+            <div className="grow">
+              <TextField
+                label={t('setup.custom.roundName')}
+                value={round.name}
+                maxLength={24}
+                onChange={(event) => patchRound(roundIndex, { name: event.target.value })}
+                placeholder={t('setup.custom.roundNamePlaceholder')}
+              />
+            </div>
+            <span className="badge">{t('custom.gamesCount', { n: round.games.length })}</span>
+            <Button
+              size="sm"
+              tone="ghost"
+              aria-label={t('setup.custom.removeRound')}
+              onClick={() => onChange(removeRoundAt(rounds, roundIndex))}
+            >
+              ✕
+            </Button>
+          </div>
+          {round.games.map((game, gameIndex) => {
+            const options = buildOptions(roundIndex, gameIndex);
+            const isPlacement = game.winnerPlace !== null && game.loserPlace !== null;
+            const used = isPlacement ? usedPlaces(roundIndex, gameIndex) : null;
+
+            return (
+              <div key={`rg-${roundIndex}-${gameIndex}`} className="setup-custom__game stack g2">
+                <div className="setup-custom__pair">
+                  <span className="tiny dim setup-schedule__num">
+                    {t('setup.custom.gameN', { n: gameIndex + 1 })}
+                  </span>
+                  <SlotSelect
+                    value={game.a}
+                    optionGroups={options}
+                    ariaLabel={t('setup.custom.slotA', { n: gameIndex + 1 })}
+                    onChange={(a) => patchGame(roundIndex, gameIndex, { a })}
+                  />
+                  <span className="setup-custom__vs">{t('setup.custom.vs')}</span>
+                  <SlotSelect
+                    value={game.b}
+                    optionGroups={options}
+                    ariaLabel={t('setup.custom.slotB', { n: gameIndex + 1 })}
+                    onChange={(b) => patchGame(roundIndex, gameIndex, { b })}
+                  />
+                  <Button
+                    size="sm"
+                    tone="ghost"
+                    aria-label={t('setup.custom.removeGame')}
+                    onClick={() => onChange(removeGameAt(rounds, roundIndex, gameIndex))}
+                  >
+                    ✕
+                  </Button>
+                </div>
+                {/* Placement lives inside this game's own bordered card, under
+                    its pairing line -- a block that cannot be read as the next
+                    game's, which a floating disclosure used to be. */}
+                <div className="setup-custom__places stack g2">
+                  <Switch
+                    checked={isPlacement}
+                    onChange={(on) =>
+                      patchGame(
+                        roundIndex,
+                        gameIndex,
+                        on
+                          ? (() => {
+                              const [winner, loser] = nextFreePlaces(rounds, roundIndex, gameIndex);
+
+                              return { winnerPlace: winner, loserPlace: loser };
+                            })()
+                          : { winnerPlace: null, loserPlace: null },
+                      )
+                    }
+                    label={t('setup.custom.placement')}
+                    hint={t('setup.custom.placementHint')}
+                  />
+                  {isPlacement && game.winnerPlace !== null && game.loserPlace !== null && used ? (
+                    <div className="row g2 wrap">
+                      <label className="setup-draw-slot">
+                        <span className="label">{t('setup.custom.winnerPlace')}</span>
+                        <select
+                          className="select"
+                          value={game.winnerPlace}
+                          onChange={(event) => patchGame(roundIndex, gameIndex, { winnerPlace: Number(event.target.value) })}
+                        >
+                          {placeOptions(used, game.winnerPlace).map((option) => (
+                            <option key={option.value} value={option.value} disabled={option.disabled}>
+                              {option.label}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="setup-draw-slot">
+                        <span className="label">{t('setup.custom.loserPlace')}</span>
+                        <select
+                          className="select"
+                          value={game.loserPlace}
+                          onChange={(event) => patchGame(roundIndex, gameIndex, { loserPlace: Number(event.target.value) })}
+                        >
+                          {placeOptions(used, game.loserPlace).map((option) => (
+                            <option key={option.value} value={option.value} disabled={option.disabled}>
+                              {option.label}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <span className="hint">
+                        {t('setup.custom.placePreview', {
+                          winner: ordinal(game.winnerPlace),
+                          loser: ordinal(game.loserPlace),
+                        })}
+                      </span>
+                    </div>
+                  ) : null}
+                </div>
+              </div>
+            );
+          })}
+          <div className="row g2">
+            <Button
+              size="sm"
+              onClick={() => patchRound(roundIndex, { games: [...round.games, emptyCustomGame()] })}
+              disabled={round.games.length >= MAX_MANUAL_MATCHES}
+            >
+              {t('setup.custom.addGame')}
+            </Button>
+          </div>
+        </section>
+      ))}
+      {error ? (
+        <p className="setup-schedule__error" role="alert" aria-live="assertive">
+          {error}
+        </p>
+      ) : null}
+      <div className="row g2">
+        {/* A new round arrives named, so "Add round" is never stopped by a
+            missing name -- the host renames it when the label matters. */}
+        <Button
+          tone="primary"
+          disabled={rounds.length >= 64}
+          onClick={() =>
+            onChange([...rounds, { name: t('setup.custom.roundFallback', { n: rounds.length + 1 }), games: [emptyCustomGame()] }])
+          }
+        >
+          {t('setup.custom.addRound')}
+        </Button>
+      </div>
     </div>
   );
 }

@@ -25,6 +25,7 @@ import { Empty, MatchStateBadge } from './primitives';
 import { MatchClock, DigitalReadout } from './scoreboard';
 import { TeamCrest, CrestWithName } from './TeamCrest';
 import { RadballStandings } from './RadballStandings';
+import { CustomStandings } from './CustomStandings';
 import { playingGameFor, type PlayingGame, type SideStanding } from '../lib/displayStandings';
 
 /** The screens this file knows how to draw. `scores` is drawn by `DisplayPage`. */
@@ -458,6 +459,19 @@ function AnalogSideMatch({
 
 function StandingsScreen({ state }: { state: TournamentState }) {
   const { t } = useI18n();
+
+  // A custom tournament's groups and final places are server state too, and
+  // the same component the /standings page uses draws them.
+  if (state.custom) {
+    return (
+      <div className="dsp dsp--standings">
+        <h2 className="dsp__title">{t('nav.standings')}</h2>
+        <div className="dsp__tables">
+          <CustomStandings state={state} />
+        </div>
+      </div>
+    );
+  }
 
   // A Radball competition is ranked group by group and the server already
   // publishes those tables, so the display prints them as they are.

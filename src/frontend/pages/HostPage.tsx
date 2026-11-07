@@ -34,6 +34,7 @@ import { QrGallery } from '../components/QrPanel';
 import { DisplayScreenPicker } from '../components/DisplayScreenPicker';
 import { BracketView } from '../components/BracketView';
 import { FieldCard } from '../components/FieldCard';
+import { CustomStructurePanel } from '../components/CustomStructurePanel';
 import {
   AssignMatchDialog,
   EndMatchDialog,
@@ -245,6 +246,11 @@ export function HostPage() {
               onEdit={(match) => setDialog({ kind: 'schedule', match })}
               onAdd={() => setDialog({ kind: 'schedule', match: null })}
             />
+          ) : isCustomTournament(state) ? (
+            /* The custom tournament's structure was authored in the wizard, so
+               the desk reads it back instead of offering edits: groups, rounds,
+               and the places the placement games have decided. */
+            <CustomStructurePanel state={state} isAdmin={isAdmin} />
           ) : null}
 
           <Panel
@@ -266,7 +272,7 @@ export function HostPage() {
                   >
                     {t('round.qualification')}
                   </Button>
-                ) : isManualSchedule(state) ? (
+                ) : isCustomTournament(state) ? null : isManualSchedule(state) ? (
                   /* No "replace" for a manual schedule: there is no draw to
                      re-roll, and regenerating a bracket here would throw away
                      every fixture the host typed. Adding one is the equivalent
@@ -583,6 +589,10 @@ function TreeFullscreen({
 /** True for the one format whose fixtures the host typed by hand. */
 function isManualSchedule(state: TournamentState): boolean {
   return state.tournament?.format === 'manual-schedule';
+}
+
+function isCustomTournament(state: TournamentState): boolean {
+  return state.tournament?.format === 'custom-tournament';
 }
 
 /**

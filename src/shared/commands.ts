@@ -103,6 +103,11 @@ export type CreateTournamentInput = {
 manualMatches?: ManualMatchInput[] | null;
 /** Radball competition setup. Only used when format is 'radball'. */
 radball?: RadballCreateInput | null;
+/**
+ * Groups, group games and authored rounds. Only read when the format is
+ * `custom-tournament`; required for that format.
+ */
+custom?: CustomCreateInput | null;
 }
 
 
@@ -121,6 +126,53 @@ export type ManualMatchInput = {
   /** Round or stage label, e.g. "Group stage" or "Final". */
   round?: string | null;
   /** Pinned playing field ('1'..'8'), or null to let the host assign later. */
+  fieldId?: string | null;
+};
+
+/**
+ * One authored side of a custom-tournament game, before any participant or
+ * match has an id. Like `ManualMatchInput`, everything is an index into the
+ * same create payload: a participant index, a group index plus the table place
+ * it names, or the flat index of an earlier game whose outcome feeds here.
+ */
+export type CustomSlotInput =
+  | { kind: 'participant'; index: number }
+  | { kind: 'group-rank'; groupIndex: number; rank: number }
+  | { kind: 'winner-of'; game: number }
+  | { kind: 'loser-of'; game: number };
+
+/** One game inside an authored round of a custom tournament. */
+export type CustomGameInput = {
+  a: CustomSlotInput;
+  b: CustomSlotInput;
+  /** Present together: this game decides the final ranking (winner first). */
+  winnerPlace?: number;
+  loserPlace?: number;
+};
+
+/** One authored round: a label and the games played in it. */
+export type CustomRoundInput = {
+  name: string;
+  games: CustomGameInput[];
+};
+
+/**
+ * The whole custom-tournament structure the wizard sends with
+ * `tournament.create`. The group games are listed flat ({a, b} participant
+ * indexes, like a manual schedule) and always form round 1; every later round
+ * arrives as a `CustomRoundInput` with its games' slot references.
+ */
+export type CustomCreateInput = {
+  groups: CustomGroupInput[];
+  groupGames: { a: number; b: number }[];
+  rounds: CustomRoundInput[];
+};
+
+export type CustomGroupInput = {
+  name: string;
+  /** Indexes into the create payload's `participants` array. */
+  teamIndexes: number[];
+  /** Pinned playing field ('1'..'8'), or null to leave the games unassigned. */
   fieldId?: string | null;
 };
 
@@ -607,6 +659,278 @@ function parseManualMatches(
   }
 
   return valid(out);
+}
+
+/** Group count of a custom tournament. Groups are hand-built, not derived. */
+const MAX_CUSTOM_GROUPS = 8;
+
+/** Authored rounds of a custom tournament -- a season's worth of placements. */
+const MAX_CUSTOM_ROUNDS = 64;
+
+/** Highest final place a placement game can award. */
+const MAX_CUSTOM_PLACE = 64;
+
+/**
+ * Parse the whole custom-tournament structure against the roster and the field
+ * setup it will be played with.
+ *
+ * Everything is range-checked here rather than engine-side so the host hears
+ * about a typo while the wizard is still open: group membership, group-game
+ * pairings, and every slot reference -- which is checked against the flat game
+ * order (group games first, then the rounds' games in authored sequence),
+ * because a dangling reference would otherwise surface as a mid-apply error
+ * after the previous tournament has already been replaced.
+ */
+function parseCustomTournament(
+  raw: JsonValue | undefined,
+  participantCount: number,
+  fieldCount: number | null,
+): ValidationResult<CustomCreateInput | null> {
+  if (raw === undefined || raw === null) return valid(null);
+
+  if (!isRecord(raw)) return invalid('custom must be an object');
+
+  // Groups -------------------------------------------------------------
+  if (!Array.isArray(raw.groups)) return invalid('custom.groups must be an array');
+
+  if (raw.groups.length === 0) return invalid('A custom tournament needs at least one group');
+
+  if (raw.groups.length > MAX_CUSTOM_GROUPS) {
+    return invalid(`A custom tournament holds at most ${MAX_CUSTOM_GROUPS} groups`);
+  }
+
+  const groups: CustomGroupInput[] = [];
+  const membership = new Map<number, number>();
+
+  for (const [groupIndex, entry] of raw.groups.entries()) {
+    if (!isRecord(entry)) return invalid('Every group must be an object');
+    const name = asString(entry.name, 24);
+
+    if (!name) return invalid('A group name must be 1-24 characters');
+
+    if (!Array.isArray(entry.teamIndexes)) return invalid(`Group "${name}" needs a team list`);
+
+    if (entry.teamIndexes.length < 2) return invalid(`Group "${name}" needs at least 2 teams`);
+
+    const teamIndexes: number[] = [];
+
+    for (const rawIndex of entry.teamIndexes) {
+      const index = asInt(rawIndex, 0, participantCount - 1);
+
+      if (index === null) return invalid(`Group "${name}" lists a team that is not in the roster`);
+
+      if (membership.has(index)) {
+        return invalid(`Roster #${index + 1} is sorted into two groups -- every team plays in exactly one`);
+      }
+
+      membership.set(index, groupIndex);
+      teamIndexes.push(index);
+    }
+
+    let fieldId: string | null = null;
+
+    if (entry.fieldId !== undefined && entry.fieldId !== null && String(entry.fieldId).trim() !== '') {
+      const parsedField = String(entry.fieldId);
+
+      if (!isFieldId(parsedField)) return invalid('A group can only be pinned to a playing field ("1".."8")');
+
+      if (fieldCount !== null && Number(parsedField) > fieldCount) {
+        return invalid(`Group "${name}" is pinned to field ${parsedField}, but only ${fieldCount} fields are created`);
+      }
+
+      fieldId = parsedField;
+    }
+
+    const group: CustomGroupInput = { name, teamIndexes };
+
+    if (fieldId) group.fieldId = fieldId;
+    groups.push(group);
+  }
+
+  if (membership.size !== participantCount) {
+    return invalid('Every participant must be sorted into exactly one group');
+  }
+
+  // Group games --------------------------------------------------------
+  if (!Array.isArray(raw.groupGames)) return invalid('custom.groupGames must be an array');
+
+  const groupGames: { a: number; b: number }[] = [];
+  let totalGames = 0;
+
+  for (const entry of raw.groupGames) {
+    if (!isRecord(entry)) return invalid('Every group game must be an object');
+    const a = asInt(entry.a, 0, participantCount - 1);
+    const b = asInt(entry.b, 0, participantCount - 1);
+
+    if (a === null || b === null) return invalid('A group game needs both sides filled in from the roster');
+
+    if (a === b) return invalid('A team cannot be scheduled against itself');
+
+    if (membership.get(a) !== membership.get(b)) {
+      return invalid('A group game must be between two teams of the same group');
+    }
+
+    groupGames.push({ a, b });
+    totalGames += 1;
+  }
+
+  // Rounds and their slot references ------------------------------------
+  if (!Array.isArray(raw.rounds)) return invalid('custom.rounds must be an array');
+
+  if (raw.rounds.length > MAX_CUSTOM_ROUNDS) {
+    return invalid(`A custom tournament holds at most ${MAX_CUSTOM_ROUNDS} rounds`);
+  }
+
+  // Outcome references resolve against the flat game order: the group games,
+  // then every authored game in sequence. A group game has no "winner feeds
+  // on" outcome a later round could take -- a level group game is a legal
+  // draw, so its winner may simply not exist; groups hand on teams through
+  // their published places instead.
+  const isGroupGame: boolean[] = groupGames.map(() => true);
+  const winnerClaim = new Map<number, number>();
+  const loserClaim = new Map<number, number>();
+  const placesSeen = new Set<number>();
+  const rounds: CustomRoundInput[] = [];
+
+  const parseSlot = (rawSlot: JsonValue | undefined, flatIndex: number): ValidationResult<CustomSlotInput> => {
+    const label = `#${flatIndex + 1}`;
+
+    if (!isRecord(rawSlot)) return invalid(`Game ${label}: each side must name a team, a group place or an earlier game's outcome`);
+
+    const kind = asString(rawSlot.kind, 16);
+
+    if (kind === 'participant') {
+      const index = asInt(rawSlot.index, 0, participantCount - 1);
+
+      if (index === null) return invalid(`Game ${label}: the side names a team that is not in the roster`);
+
+      return valid({ kind: 'participant', index });
+    }
+
+    if (kind === 'group-rank') {
+      const groupIndex = asInt(rawSlot.groupIndex, 0, groups.length - 1);
+
+      if (groupIndex === null) return invalid(`Game ${label}: the side names a group that does not exist`);
+
+      const group = groups[groupIndex];
+
+      if (!group) return invalid(`Game ${label}: the side names a group that does not exist`);
+
+      const rank = asInt(rawSlot.rank, 1, group.teamIndexes.length);
+
+      if (rank === null) {
+        return invalid(`Game ${label}: group "${group.name}" only has ${group.teamIndexes.length} teams`);
+      }
+
+      return valid({ kind: 'group-rank', groupIndex, rank });
+    }
+
+    if (kind === 'winner-of' || kind === 'loser-of') {
+      const game = asInt(rawSlot.game, 0, flatIndex - 1);
+
+      if (game === null) return invalid(`Game ${label}: an outcome can only be taken from an earlier game`);
+
+      if (isGroupGame[game]) {
+        return invalid(`Game ${label}: a group game has no winner to hand on -- take a group place instead`);
+      }
+
+      const claims = kind === 'winner-of' ? winnerClaim : loserClaim;
+      const existing = claims.get(game);
+
+      if (existing !== undefined) {
+        const what = kind === 'winner-of' ? 'winner' : 'loser';
+
+        return invalid(`Game ${label}: game #${game + 1}'s ${what} already feeds game #${existing + 1}`);
+      }
+
+      claims.set(game, flatIndex);
+
+      return valid(kind === 'winner-of' ? { kind: 'winner-of', game } : { kind: 'loser-of', game });
+    }
+
+    return invalid(`Game ${label}: each side must name a team, a group place or an earlier game's outcome`);
+  };
+
+  for (const roundEntry of raw.rounds) {
+    if (!isRecord(roundEntry)) return invalid('Every round must be an object');
+    const roundName = asString(roundEntry.name, 24);
+
+    if (!roundName) return invalid('A round needs a name of 1-24 characters');
+
+    if (!Array.isArray(roundEntry.games)) return invalid(`Round "${roundName}" needs a game list`);
+
+    const games: CustomGameInput[] = [];
+
+    for (const entry of roundEntry.games) {
+      const flatIndex = groupGames.length + rounds.reduce((sum, round) => sum + round.games.length, 0) + games.length;
+      const label = `#${flatIndex + 1}`;
+
+      if (!isRecord(entry)) return invalid(`Every game in round "${roundName}" must be an object`);
+
+      const a = parseSlot(entry.a, flatIndex);
+
+      if (!a.ok) return a;
+
+      const b = parseSlot(entry.b, flatIndex);
+
+      if (!b.ok) return b;
+
+      if (JSON.stringify(a.value) === JSON.stringify(b.value)) {
+        return invalid(`Game ${label}: the two sides are the same reference`);
+      }
+
+      let winnerPlace: number | null = null;
+      let loserPlace: number | null = null;
+
+      if (entry.winnerPlace !== undefined && entry.winnerPlace !== null) {
+        winnerPlace = asInt(entry.winnerPlace, 1, MAX_CUSTOM_PLACE);
+
+        if (winnerPlace === null) return invalid(`Game ${label}: the winner's place must be 1-${MAX_CUSTOM_PLACE}`);
+      }
+
+      if (entry.loserPlace !== undefined && entry.loserPlace !== null) {
+        loserPlace = asInt(entry.loserPlace, 1, MAX_CUSTOM_PLACE);
+
+        if (loserPlace === null) return invalid(`Game ${label}: the loser's place must be 1-${MAX_CUSTOM_PLACE}`);
+      }
+
+      if ((winnerPlace === null) !== (loserPlace === null)) {
+        return invalid(`Game ${label}: a placement game decides a place for the winner and for the loser`);
+      }
+
+      if (winnerPlace !== null && loserPlace !== null) {
+        if (winnerPlace >= loserPlace) {
+          return invalid(`Game ${label}: the winner takes the better place (winner 9th, loser 10th)`);
+        }
+
+        if (placesSeen.has(winnerPlace) || placesSeen.has(loserPlace)) {
+          return invalid(`Game ${label}: two games cannot decide the same final place`);
+        }
+
+        placesSeen.add(winnerPlace);
+        placesSeen.add(loserPlace);
+      }
+
+      const game: CustomGameInput = { a: a.value, b: b.value };
+
+      if (winnerPlace !== null && loserPlace !== null) {
+        game.winnerPlace = winnerPlace;
+        game.loserPlace = loserPlace;
+      }
+
+      games.push(game);
+      isGroupGame.push(false);
+      totalGames += 1;
+    }
+
+    rounds.push({ name: roundName, games });
+  }
+
+  if (totalGames > MAX_MANUAL_MATCHES) {
+    return invalid(`A custom tournament holds at most ${MAX_MANUAL_MATCHES} games`);
+  }
+
+  return valid({ groups, groupGames, rounds });
 }
 
 /* ------------------------------------------------------------------ */
@@ -1225,9 +1549,10 @@ export const COMMANDS = {
         format !== 'single-elimination' &&
         format !== 'double-elimination' &&
         format !== 'radball' &&
-        format !== 'manual-schedule'
+        format !== 'manual-schedule' &&
+        format !== 'custom-tournament'
       ) {
-        return invalid('format must be single-elimination, double-elimination, radball or manual-schedule');
+        return invalid('format must be single-elimination, double-elimination, radball, manual-schedule or custom-tournament');
       }
 
       const parsed = parseParticipantList(p.participants, MAX_PARTICIPANTS);
@@ -1377,6 +1702,22 @@ export const COMMANDS = {
         return invalid('A manual schedule needs at least one match');
       }
 
+      if (format === 'custom-tournament' && manualOrder) {
+        return invalid('Manual bracket slots do not apply to a custom tournament -- author the rounds instead');
+      }
+
+      const custom = parseCustomTournament(p.custom, parsed.value.length, createdFieldCount);
+
+      if (!custom.ok) return custom;
+
+      if (format !== 'custom-tournament' && custom.value) {
+        return invalid('Groups and authored rounds only apply to the custom tournament format');
+      }
+
+      if (format === 'custom-tournament' && custom.value === null) {
+        return invalid('A custom tournament needs at least one group');
+      }
+
       if (format === 'radball' && radball.value?.preset === 'radball-10-team') {
         // The group a team plays in is the field it was registered on, so the
         // roster *is* the split: Group A is the teams on field 1, Group B those
@@ -1441,6 +1782,8 @@ export const COMMANDS = {
       if (manualMatches.value) created.manualMatches = manualMatches.value;
 
       if (radball.value) created.radball = radball.value;
+
+      if (custom.value) created.custom = custom.value;
 
       return valid(created);
     },

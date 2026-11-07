@@ -429,6 +429,7 @@ function makeRadball10Match(spec: Radball10MatchSpec): Match {
       neutralBall: spec.requiresWinner,
       shootout: null,
     },
+    custom: null,
   };
 }
 

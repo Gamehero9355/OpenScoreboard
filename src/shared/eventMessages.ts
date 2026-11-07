@@ -72,6 +72,15 @@ export const EVENT_TEXTS = {
   'event.matchRemoved': 'Match removed: {a} vs {b} ({round}).',
   'event.matchRoundRenamed': '{round} renamed to {name}.',
 
+  /* A custom tournament is authored in the wizard: the log reports the stored
+     structure and every derived answer -- a published group ranking, a decided
+     final place, the champion a placement game crowned. */
+  'event.customScheduleCreated': 'Custom tournament created: {groups} group(s), {n} games.',
+  'event.customGroupRanked': '{group}: all games decided, ranking published.',
+  'event.customPlaceDecided': '{team} takes place {n}.',
+  'event.customChampion': 'Champion: {team}.',
+  'event.customGameRemoved': 'Game removed from {round}.',
+
   /* --- fields and assignment --- */
   'event.matchAssigned': '{round} assigned to {field}.',
   'event.matchUnassigned': '{round} removed from {field}.',
@@ -170,6 +179,7 @@ export const EVENT_TEXTS = {
   'notify.targetReached': 'Target score {max} reached on {round}. Confirm the winner on the field screen.',
   'notify.champion': '{name} wins the tournament!',
   'notify.tournamentComplete': 'Tournament complete -- {name} wins!',
+  'notify.customChampion': '{team} wins the tournament!',
 } as const satisfies Record<string, string>;
 
 /** Every sentence the engine can write. A typo here is a compile error. */

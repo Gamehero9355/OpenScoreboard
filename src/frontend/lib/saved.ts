@@ -18,6 +18,9 @@ import {
   type RadballAgeCategory,
   type RadballFinalMode,
   type RadballSetupMode,
+  type SavedCustomGroup,
+  type SavedCustomGroupGame,
+  type SavedCustomRound,
   type SavedManualMatch,
   type SavedTournamentEntry,
   type SavedTournamentLibrary,
@@ -76,6 +79,14 @@ export interface SetupDraftFields {
   doubleLeg: boolean;
   rbFinalMode: RadballFinalMode;
   bdrPreset: boolean;
+  /**
+   * The custom tournament's authored structure. The groups hold their roster
+   * as typed (the same `name, team` lines the roster step speaks), the group
+   * games as participant-key pairs, and the rounds with their slot drafts.
+   */
+  customGroups: SavedCustomGroup[];
+  customGroupGames: SavedCustomGroupGame[];
+  customRounds: SavedCustomRound[];
 }
 
 export interface SavedSetupPatch {
@@ -115,6 +126,12 @@ export function draftToSetup(draft: SetupDraftFields): SavedTournamentSetup {
     doubleLeg: draft.doubleLeg,
     finalMode: draft.rbFinalMode,
     bdrPreset: draft.bdrPreset,
+    customGroups: draft.customGroups.map((group) => ({ ...group })),
+    customGroupGames: draft.customGroupGames.map((game) => ({ ...game })),
+    customRounds: draft.customRounds.map((round) => ({
+      ...round,
+      games: round.games.map((game) => ({ ...game })),
+    })),
   };
 }
 
@@ -183,6 +200,12 @@ export function setupToDraft(
     doubleLeg: setup.doubleLeg,
     rbFinalMode: setup.finalMode,
     bdrPreset: setup.bdrPreset,
+    customGroups: (setup.customGroups ?? []).map((group) => ({ ...group })),
+    customGroupGames: (setup.customGroupGames ?? []).map((game) => ({ ...game })),
+    customRounds: (setup.customRounds ?? []).map((round) => ({
+      ...round,
+      games: round.games.map((game) => ({ ...game })),
+    })),
   };
 }
 
@@ -222,6 +245,8 @@ export function savedSetupFormatLabel(setup: SavedTournamentSetup, t?: Translate
   if (setup.format === 'double-elimination') return say('format.double-elimination');
 
   if (setup.format === 'manual-schedule') return say('format.manual-schedule');
+
+  if (setup.format === 'custom-tournament') return say('format.custom-tournament');
 
   return say('format.single-elimination');
 }
@@ -303,6 +328,19 @@ function savedSetupRule(setup: SavedTournamentSetup, t?: Translate): string | nu
     }
 
     return `${setup.ageCategory} · ${say('saved.oneGroup')}`;
+  }
+
+  // A custom tournament's one distinguishing fact is its size: the groups and
+  // games are on the card, so the rule line says how the event is built.
+  if (setup.format === 'custom-tournament') {
+    const games = (setup.customGroupGames ?? []).filter((game) => game.a && game.b).length +
+      (setup.customRounds ?? []).reduce((sum, round) => sum + round.games.length, 0);
+
+    return say('saved.customStructure', {
+      groups: (setup.customGroups ?? []).length,
+      games,
+      rounds: (setup.customRounds ?? []).length,
+    });
   }
 
   if (setup.drawMode === 'manual') return say('saved.placedByHand');

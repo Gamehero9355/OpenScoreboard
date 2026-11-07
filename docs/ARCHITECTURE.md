@@ -478,6 +478,44 @@ Radball. A field it leaves empty means every remaining fixture needs a team that
 | Add / edit / remove dialog | `src/frontend/components/dialogs.tsx` — `ManualScheduleDialog` |
 | Acceptance tests | `tests/manual-schedule.test.ts` |
 
+### 12.1 The custom tournament format
+
+The stored-structure and stored-reference formats meet in `custom-tournament`: the host authors
+the whole event in the wizard — any number of groups, the group games of round 1, and any number
+of further rounds — and the whole structure travels in one `tournament.create` payload
+(`CustomCreateInput` in `src/shared/commands.ts`). Group games are stored pairings, exactly like
+a manual schedule (`locked: true`, round 1, "Group stage"); the authored rounds' games are stored
+*references*, the same vocabulary the 10-team format's final phase uses:
+
+- a side is `{ kind: 'participant' }`, `{ kind: 'group-rank', groupId, rank }` or
+  `{ kind: 'winner-of' | 'loser-of', matchId }` — never a copied team;
+- a group's ranking is computed into `state.custom.tables` and published into `state.custom.rankings`
+  only when every group game is decided; `resolveSlot` re-reads it on every resolve, so a
+  corrected result re-derives the whole downstream (radball10's rule, generalized);
+- a placement game carries `match.custom.places: [winnerPlace, loserPlace]`; finished placement
+  games are the only source of `state.custom.places`, and place 1 crowns the champion;
+- a round or placement game never ends level (`NO_WINNER` forces an explicit winner), which is
+  why a `winner-of`/`loser-of` reference may only name an earlier round game, never a group game
+  — a level group game is a legal result and would have no winner to hand on;
+- nothing auto-completes: `decidingMatchIds` answers `[]` (like the manual schedule) and the host
+  ends the event with `tournament.complete`. The engine's own recalculation pass,
+  `recalculateCustomTournament`, runs at every site `recalculateRadball` does.
+
+The state lives in the `custom` slice (the §13 five-file checklist was followed for it). Live
+editing is deliberately one valve only — `match.remove` on a game that has not started, which
+also cuts the feeder wiring; the structure itself is authored in the wizard and replaced with the
+tournament. Groups are independent of fields; a group may pin one (`CustomGroup.fieldId`, honoured
+by `homeFieldOf` through `pinnedFieldOfGroup`).
+
+| Concern | File |
+| --- | --- |
+| Engine (create, tables, recalculation, removal, sanitiser) | `src/backend/tournament/customRounds.ts` |
+| Command validation of the authored structure | `src/shared/commands.ts` — `parseCustomTournament` |
+| Wizard authoring (groups, group games, rounds) | `src/frontend/pages/SetupPage.tsx` — `CustomGroupsStep` / `CustomGroupGamesStep` / `CustomRoundsStep` |
+| Structure read-back (dashboard) | `src/frontend/components/CustomStructurePanel.tsx` |
+| Tables + final places | `src/frontend/components/CustomStandings.tsx` |
+| Acceptance tests | `tests/custom-tournament.test.ts`, wire cases in `tests/server.test.ts` |
+
 ## 13. Adding a feature
 
 1. Add the domain change to the engines (`src/backend/tournament/*`) as a pure function that

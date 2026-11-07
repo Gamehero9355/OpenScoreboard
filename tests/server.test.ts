@@ -485,6 +485,101 @@ describe('websocket api', () => {
     expect(wrongFormat.ok).toBe(false);
     expect(wrongFormat.code).toBe('BAD_REQUEST');
 
+    // The custom tournament's structure gets the same early refusals: a group
+    // game across two groups, an outcome reference to a group game (which may
+    // end level), a place two games both claim.
+    const crossGroup = await host.command('tournament.create', {
+      name: 'Custom, cross-group',
+      format: 'custom-tournament',
+      participants: ['Ana', 'Ben', 'Cleo', 'Dee'],
+      custom: rawJson({
+        groups: [
+          { name: 'A', teamIndexes: [0, 1] },
+          { name: 'B', teamIndexes: [2, 3] },
+        ],
+        groupGames: [{ a: 0, b: 2 }],
+        rounds: [],
+      }),
+    });
+
+    expect(crossGroup.ok).toBe(false);
+    expect(crossGroup.code).toBe('BAD_REQUEST');
+
+    const groupFeeder = await host.command('tournament.create', {
+      name: 'Custom, group feeder',
+      format: 'custom-tournament',
+      participants: ['Ana', 'Ben', 'Cleo', 'Dee'],
+      custom: rawJson({
+        groups: [
+          { name: 'A', teamIndexes: [0, 1] },
+          { name: 'B', teamIndexes: [2, 3] },
+        ],
+        groupGames: [{ a: 0, b: 1 }],
+        rounds: [{ name: 'Final', games: [{ a: { kind: 'winner-of', game: 0 }, b: { kind: 'group-rank', groupIndex: 1, rank: 1 } }] }],
+      }),
+    });
+
+    expect(groupFeeder.ok).toBe(false);
+    expect(groupFeeder.code).toBe('BAD_REQUEST');
+
+    const doublePlace = await host.command('tournament.create', {
+      name: 'Custom, double place',
+      format: 'custom-tournament',
+      participants: ['Ana', 'Ben', 'Cleo', 'Dee'],
+      custom: rawJson({
+        groups: [
+          { name: 'A', teamIndexes: [0, 1] },
+          { name: 'B', teamIndexes: [2, 3] },
+        ],
+        groupGames: [],
+        rounds: [
+          {
+            name: 'Round 2',
+            games: [
+              { a: { kind: 'group-rank', groupIndex: 0, rank: 1 }, b: { kind: 'group-rank', groupIndex: 1, rank: 1 }, winnerPlace: 1, loserPlace: 2 },
+              { a: { kind: 'group-rank', groupIndex: 0, rank: 2 }, b: { kind: 'group-rank', groupIndex: 1, rank: 2 }, winnerPlace: 2, loserPlace: 3 },
+            ],
+          },
+        ],
+      }),
+    });
+
+    expect(doublePlace.ok).toBe(false);
+    expect(doublePlace.code).toBe('BAD_REQUEST');
+
+    // The well-formed structure lands: groups stored, round games waiting on
+    // their group places, group games on the board.
+    const created = await host.command('tournament.create', {
+      name: 'Custom Cup',
+      format: 'custom-tournament',
+      participants: ['Ana', 'Ben', 'Cleo', 'Dee'],
+      confirmReplace: true,
+      expectedTournamentId: server.store.state.tournament?.id ?? null,
+      custom: rawJson({
+        groups: [
+          { name: 'A', teamIndexes: [0, 1] },
+          { name: 'B', teamIndexes: [2, 3] },
+        ],
+        groupGames: [
+          { a: 0, b: 1 },
+          { a: 2, b: 3 },
+        ],
+        rounds: [
+          { name: 'Final', games: [{ a: { kind: 'group-rank', groupIndex: 0, rank: 1 }, b: { kind: 'group-rank', groupIndex: 1, rank: 1 }, winnerPlace: 1, loserPlace: 2 }] },
+        ],
+      }),
+    });
+
+    expect(created.ok).toBe(true);
+    expect(server.store.state.tournament?.format).toBe('custom-tournament');
+    expect(Object.keys(server.store.state.custom?.groups ?? {})).toHaveLength(2);
+    expect(Object.keys(server.store.state.matches)).toHaveLength(3);
+
+    const finalGame = Object.values(server.store.state.matches).find((match) => match.roundName === 'Final');
+
+    expect(finalGame?.participantAId).toBeNull();
+    expect(finalGame?.state).toBe('WAITING');
+
     await host.close();
   });
 
@@ -525,6 +620,8 @@ describe('websocket api', () => {
 
     const setup = await host.command('tournament.create', {
       name: 'Integration Cup',
+      confirmReplace: true,
+      expectedTournamentId: server.store.state.tournament?.id ?? null,
       participants: ['Ana', 'Ben', 'Cleo', 'Dara', 'Eli', 'Fay', 'Gus', 'Hana'],
       format: 'single-elimination',
       thirdPlaceMatch: true,

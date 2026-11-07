@@ -14,6 +14,24 @@ claimed to do, not as a list of regressions that were shipped and later patched.
 
 ### Added
 
+- **A new tournament format: "Custom tournament" (Eigenes Turnier).** For events
+  that are not a bracket and not a league: the host builds the structure itself
+  in the wizard. Any number of groups (each with its own roster, optionally
+  pinned to a playing field), the group games that open the event -- one press
+  generates a full round-robin per group, single or home-and-away, and every
+  game can be edited, moved or removed like a manual-schedule fixture -- and
+  then any number of further rounds whose games pick their sides as
+  *references* instead of teams: "1st from Group A", "3rd from Group B",
+  "winner of Semifinals #1". A game can be marked as deciding final places
+  (winner 9th, loser 10th), and the standings page collects the resulting
+  ranking with the champion on top. Everything is authored before the event
+  starts -- group places make that possible, because a reference fills itself
+  in as soon as the group has played -- and a corrected result re-derives every
+  round game that was waiting on it. The host desk reads the structure back
+  (groups, rounds, final places), and a game that has not started can still be
+  removed from there; everything else about the structure lives in the wizard,
+  where the whole event is one replaceable draft.
+
 - **A "Random order" button for the manual schedule.** Writing the fixtures by
   hand and then wanting them in a different order meant shuffling rows with the
   arrow buttons one place at a time. The schedule step now has a Random order

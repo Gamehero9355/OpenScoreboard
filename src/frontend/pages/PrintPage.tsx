@@ -44,6 +44,7 @@ const FORMAT_NAMES: Record<TournamentFormat, MessageKey> = {
   'double-elimination': 'format.double-elimination',
   radball: 'format.radball',
   'manual-schedule': 'format.manual-schedule',
+  'custom-tournament': 'format.custom-tournament',
 };
 
 export function PrintPage({ kind }: { kind: PrintKind }) {
