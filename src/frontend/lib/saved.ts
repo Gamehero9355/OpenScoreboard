@@ -227,7 +227,13 @@ export function savedSetupLabel(entry: SavedTournamentEntry): string {
 
 /** Count the non-blank roster lines a setup carries. */
 export function savedSetupRosterCount(setup: SavedTournamentSetup): number {
-  const bulk = setup.format === 'radball' ? setup.radballBulk : setup.fieldBulk;
+  // A custom tournament keeps its roster in the group CSVs; fieldBulk stays empty.
+  const bulk =
+    setup.format === 'custom-tournament'
+      ? (setup.customGroups ?? []).map((group) => group.csv)
+      : setup.format === 'radball'
+        ? setup.radballBulk
+        : setup.fieldBulk;
 
   return bulk.reduce((sum, text) => sum + (text.trim() ? text.split(/\r?\n/).length : 0), 0);
 }

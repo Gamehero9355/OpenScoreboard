@@ -18,6 +18,13 @@ import type { Delta, JsonValue, NetworkInfo, PublicState, ServerMessage } from '
 import { isRecord, isString } from '../../shared/types';
 import { isLoopback, type AccessControl, type SessionScope } from '../auth/access';
 import { allowedHostsFor } from '../net/interfaces';
+import {
+  type PublicAccessConfig,
+  type PublicOrigin,
+  headerValue,
+  isPublicHostHeader,
+  isPublicRequest,
+} from '../net/publicAccess';
 import { normaliseRemoteAddress } from '../util/remote';
 import type { TournamentStore } from '../store/store';
 import { type Mutation } from '../tournament/state';
@@ -118,6 +125,8 @@ interface ClientSession {
   seenOrder: string[];
   /** Remote address, used to throttle PIN attempts across sockets. */
   remote: string;
+  /** Came through the configured public origin; never inherits loopback admin. */
+  publicRequest: boolean;
   /** Request id of the command in flight, so a crash still produces an ack. */
   pendingRequestId: string | null;
 }
@@ -128,6 +137,8 @@ export interface HubOptions {
   deps: DispatchDeps;
   publicState: (scope: SessionScope) => PublicState;
   network: () => NetworkInfo;
+  /** Validated PUBLIC_ORIGIN / PUBLIC_HOST_ACCESS, read once at start-up. */
+  publicAccess: PublicAccessConfig;
   log?: (message: string) => void;
 }
 
@@ -182,7 +193,7 @@ export class WsHub {
       // greeted as admin the moment it reached the loopback interface. The
       // HTTP layer applies the same rule to every /api method; non-browser
       // clients (scripts, tests) send no Origin at all and keep working.
-      if (crossSiteUpgrade(request, this.options.network)) {
+      if (crossSiteUpgrade(request, this.options.network, this.options.publicAccess.origin)) {
         socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
         socket.destroy();
 
@@ -261,10 +272,16 @@ export class WsHub {
   private onConnection(ws: WebSocket, request: IncomingMessage): void {
     const id = `c${this.nextId++}`;
     const remote = request.socket.remoteAddress ?? null;
+    // cloudflared reaches us from loopback, so the socket cannot decide who the
+    // user is. A connection announcing the configured public origin is public
+    // and starts as a spectator even though its TCP peer is this machine.
+    const publicRequest = isPublicRequest(request.headers, this.options.publicAccess.origin);
 
-    const scope: SessionScope = isLoopback(remote)
-      ? this.options.access.adminFromLoopback()
-      : this.options.access.spectator();
+    const scope: SessionScope = publicRequest
+      ? this.options.access.spectator()
+      : isLoopback(remote)
+        ? this.options.access.adminFromLoopback()
+        : this.options.access.spectator();
 
     const session: ClientSession = {
       id,
@@ -282,6 +299,7 @@ export class WsHub {
       seen: new Map(),
       seenOrder: [],
       remote: normaliseRemoteAddress(remote),
+      publicRequest,
       pendingRequestId: null,
     };
 
@@ -479,6 +497,23 @@ export class WsHub {
           });
           session.scope = this.options.access.spectator();
         }
+      }
+
+      // PUBLIC_HOST_ACCESS=false also covers live commands. A valid admin token
+      // through the public origin stays read-only; field operators keep their
+      // scope, so scoring from a remote tablet still works.
+      if (
+        session.publicRequest &&
+        session.scope.role === 'admin' &&
+        !this.options.publicAccess.hostAccessAllowed
+      ) {
+        this.send(session, {
+          t: 'notify',
+          level: 'warn',
+          code: 'FORBIDDEN',
+          message: 'The host interface is not available through the public URL.',
+        });
+        session.scope = this.options.access.spectator();
       }
 
       // A control link is a bearer secret, so the optional PIN is a genuine
@@ -915,14 +950,36 @@ export class WsHub {
  * names a host this server does not answer for is refused before a session
  * exists. Requests without an Origin are not from a browser (scripts, tests)
  * and are allowed through, exactly like the HTTP routes.
+ *
+ * With a public origin configured, the exact `https://<public-host>` origin is
+ * accepted alongside the local ones. Cloudflare terminates TLS and upgrades the
+ * socket over the tunnel, so the browser speaks WSS while this server still
+ * sees a plain HTTP upgrade on its local port.
  */
-function crossSiteUpgrade(request: IncomingMessage, network: () => NetworkInfo): boolean {
-  const origin = request.headers.origin;
+function crossSiteUpgrade(
+  request: IncomingMessage,
+  network: () => NetworkInfo,
+  publicOrigin: PublicOrigin | null,
+): boolean {
+  const origin = headerValue(request.headers.origin) ?? '';
+  const hostHeader = headerValue(request.headers.host) ?? '';
 
-  if (origin === undefined || origin === '') return false;
-  const hostHeader = request.headers.host;
+  if (hostHeader === '') return true;
 
-  if (hostHeader === undefined || hostHeader === '') return true;
+  if (publicOrigin) {
+    if (isPublicHostHeader(hostHeader, publicOrigin)) {
+      // The public hostname paired with its exact https origin is the only
+      // combination accepted here. No Origin means a script, which will still
+      // be treated as a spectator by `isPublicRequest` below.
+      return origin !== '' && origin !== publicOrigin.origin;
+    }
+
+    // An https public origin claiming a local Host is an inconsistent pair.
+    if (origin === publicOrigin.origin) return true;
+  }
+
+  if (origin === '') return false;
+
   const info = network();
   let url: URL;
 

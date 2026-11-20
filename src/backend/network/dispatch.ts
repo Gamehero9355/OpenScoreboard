@@ -43,7 +43,8 @@ import {
   updateParticipant,
   updateTournament,
 } from '../tournament/engine';
-import { removeCustomGame } from '../tournament/customRounds';
+import { recordCustomPlacementOvertime, removeCustomGame, resolveCustomTieBreak } from '../tournament/customRounds';
+import { pendingCustomTies } from '../../shared/customTies';
 import {
   assignMatchToField,
   autoAssign,
@@ -560,6 +561,41 @@ export async function dispatchCommand(
         break;
       }
 
+      case 'custom.tieBreak': {
+        execute((s, c, m) => {
+          resolveCustomTieBreak(
+            s,
+            {
+              groupId: str(payload, 'groupId'),
+              winnerId: str(payload, 'winnerId'),
+              loserId: str(payload, 'loserId'),
+            },
+            c,
+            m,
+          );
+        });
+        break;
+      }
+
+      case 'custom.placementOvertime': {
+        const match = requireMatch(state, resolveMatchId(state, payload));
+
+        assertOperatorField(scope, match.fieldId);
+        execute((s, c, m) => {
+          recordCustomPlacementOvertime(
+            s,
+            {
+              matchId: match.id,
+              extraA: num(payload, 'extraA'),
+              extraB: num(payload, 'extraB'),
+            },
+            c,
+            m,
+          );
+        });
+        break;
+      }
+
       /* ---------------- fields ---------------- */
       case 'field.claim':
       case 'field.release': {
@@ -935,6 +971,13 @@ export async function dispatchCommand(
                 'There are unresolved tie decisions. Decide them before completing the tournament.',
               );
             }
+          }
+
+          if (pendingCustomTies(s).length > 0) {
+            throw new EngineError(
+              'INVALID_STATE',
+              'There are unresolved 4-metre shootouts. Decide them before completing the tournament.',
+            );
           }
 
           s.tournament.status = 'COMPLETED';

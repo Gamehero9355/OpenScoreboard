@@ -4,6 +4,7 @@
  */
 import type { FieldId, Match, TournamentState } from '../../shared/types';
 import { fieldIds, homeFieldOf, isLiveMatchState } from '../../shared/matchUtils';
+import { customOvertimeLevel, customOvertimeSeconds, isCustomPlacementGame } from '../../shared/customTies';
 import { EngineError } from '../util/errors';
 import { recalculateRadball, schedulableOn, teamLiveMatches } from './radball';
 import { recalculateCustomTournament } from './customRounds';
@@ -681,6 +682,19 @@ export function finishMatch(
 
   const meta = match.radball;
   const isDecision = meta?.kind === 'decision';
+  const customPlacement = isCustomPlacementGame(match);
+  const level = match.scoreA === match.scoreB;
+
+  // A level final-place game cannot be awarded by picking a side at full time:
+  // the first step is one half of Verlängerung. This runs before the explicit
+  // winner is read, so an admin clicking through the dialog cannot skip it.
+  if (customPlacement && level && !match.custom?.overtime) {
+    throw new EngineError(
+      'OVERTIME_REQUIRED',
+      `${match.roundName} is level at ${match.scoreA}:${match.scoreB}. Play the Verlängerung (${customOvertimeSeconds(match)} s) and record its result.`,
+      { matchId: match.id },
+    );
+  }
 
   let winnerId: string | null = null;
 
@@ -702,6 +716,14 @@ export function finishMatch(
     }
 
     winnerId = meta.shootout.winnerId;
+  } else if (customPlacement && customOvertimeLevel(match)) {
+    // The Verlängerung was level too. A place cannot stay unassigned, so the
+    // host has to record the shootout winner explicitly.
+    throw new EngineError(
+      'SHOOTOUT_REQUIRED',
+      `${match.roundName} is still level after the Verlängerung. Record the shootout winner to decide the place.`,
+      { matchId: match.id },
+    );
   } else if (meta) {
     // §6: a level Radball group match is a legal draw worth one point to each
     // team -- never a "pick a winner" situation.

@@ -870,6 +870,25 @@ function sanitiseState(input: Partial<TournamentState>): TournamentState {
       match.halftimeScore = null;
     }
 
+    // A Verlängerung is host input carried on the match, so a truncated or
+    // hand-edited snapshot must not hand the UI a half-shaped one.
+    if (isRecord(match.custom)) {
+      if (match.custom.overtime === undefined) match.custom.overtime = null;
+
+      if (isRecord(match.custom.overtime)) {
+        const overtime = match.custom.overtime;
+
+        if (
+          !isNumber(overtime.regulationA) ||
+          !isNumber(overtime.regulationB) ||
+          !isNumber(overtime.durationSec) ||
+          overtime.durationSec <= 0
+        ) {
+          match.custom.overtime = null;
+        }
+      }
+    }
+
     match.timer = normaliseTimerState(match.timer, state.settings.timerMode, state.settings.defaultMatchDurationSec);
 
     if (match.timer.running && match.state !== 'RUNNING') {

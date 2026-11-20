@@ -116,7 +116,7 @@ export function BracketPage() {
       />
 
       {summary && summary.onFields.length > 0 ? (
-        <p className="banner banner--info" style={{ borderBottom: 0 }}>
+        <p className="banner banner--info">
           <span className="tiny">{t('bracket.onFields')}</span>
           <span className="grow small">{summary.onFields.join('   ·   ')}</span>
         </p>

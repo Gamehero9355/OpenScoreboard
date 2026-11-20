@@ -1712,6 +1712,7 @@ export function resetTournament(state: TournamentState, ctx: Ctx, mut: Mutation)
     state.custom.rankings = {};
     state.custom.places = [];
     state.custom.issues = [];
+    state.custom.tieBreaks = [];
     mut.custom = true;
   }
 

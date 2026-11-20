@@ -1269,6 +1269,91 @@
   font-weight: 800;
 }
 
+/* The running order is read from ten metres, so the game in progress cannot be
+   just another row with a small state pill. It gets a band of its own above the
+   table: a full border, the live mark plus label, and the teams at a size the
+   hall can read. The table below keeps every fixture for the full record. */
+.dsp-now {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: 2px solid color-mix(in srgb, var(--live) 55%, var(--line-strong));
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--live) 8%, var(--surface));
+  box-shadow: var(--shadow-1);
+}
+
+.dsp-now__title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  font-size: clamp(0.8rem, 1.4vw, 1.1rem);
+  font-weight: 750;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--live);
+}
+
+.dsp-now__dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  background: var(--live);
+}
+
+.dsp-now__games {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.dsp-now__game {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex: 1 1 20rem;
+  min-width: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+
+.dsp-now__field {
+  flex: 0 0 auto;
+  font-size: clamp(0.7rem, 1.1vw, 0.9rem);
+  font-weight: 750;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+}
+
+.dsp-now__teams {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: clamp(1.1rem, 2.4vw, 2.2rem);
+  font-weight: 750;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dsp-now__score {
+  flex: 0 0 auto;
+  font-size: clamp(1.4rem, 3vw, 2.8rem);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+/* A live row stays findable when the wall is showing only the table (or the
+   band has scrolled off): tint the full row, not a single edge. */
+.dsp-table--fixtures tr.dsp-row--live > td {
+  background: color-mix(in srgb, var(--live) 10%, var(--surface));
+  font-weight: 700;
+}
+
 @media (max-width: 760px) {
   /* A phone is not a projector: the headline sizes come down, and the running
      order drops its field column rather than wrapping every row. */

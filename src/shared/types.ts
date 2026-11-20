@@ -634,10 +634,24 @@ export interface RadballCompetition {
  * -- it exists so the engine can tell the three kinds apart with one null
  * check, and so a persisted match keeps its role across a reload.
  */
+/**
+ * The Verlängerung of a level final-place game. The score at the end of
+ * regulation is kept so the extra-time result is the difference to the match's
+ * current score, and a score correction cannot quietly erase what was played.
+ */
+export interface CustomPlacementOvertime {
+  regulationA: number;
+  regulationB: number;
+  /** Required extra time: one half of the game, in seconds. */
+  durationSec: number;
+}
+
 export interface CustomMatchMeta {
   groupId: string | null;
   /** [winnerPlace, loserPlace]. Null unless this game decides final places. */
   places: [number, number] | null;
+  /** Set once a level final-place game has had its Verlängerung. */
+  overtime: CustomPlacementOvertime | null;
 }
 
 /**
@@ -665,6 +679,18 @@ export interface CustomPlace {
 }
 
 /**
+ * The host's answer to a level group table: who won the 4-metre shootout.
+ * Kept per pair, not baked into the ranking, so a corrected result can simply
+ * ignore an answer whose pair is no longer level -- the same way a decision
+ * match's shootout is kept beside the official score in Radball.
+ */
+export interface CustomTieBreak {
+  groupId: string;
+  winnerId: string;
+  loserId: string;
+}
+
+/**
  * State of the custom tournament: the groups the host built, the tables and
  * published rankings derived from them, and the final places the placement
  * games have decided so far.
@@ -683,6 +709,8 @@ export interface CustomTournamentState {
   places: CustomPlace[];
   /** Places still without an occupant, with the reason. Empty when valid. */
   issues: string[];
+  /** 4-metre shootout answers for level groups, one per settled pair. */
+  tieBreaks: CustomTieBreak[];
 }
 
 /* ------------------------------------------------------------------ */

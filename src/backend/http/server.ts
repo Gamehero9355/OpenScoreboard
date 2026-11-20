@@ -15,6 +15,14 @@ import { backupFilename, eventsCsv, matchesCsv, participantsCsv, resultsCsv, tou
 import { isLoopback, type AccessControl, type SessionScope } from '../auth/access';
 import type { TournamentStore } from '../store/store';
 import { allowedHostsFor } from '../net/interfaces';
+import {
+  type PublicOrigin,
+  type PublicAccessConfig,
+  hostParts,
+  isHostOnlyPath,
+  isPublicOriginHeader,
+  isPublicRequest,
+} from '../net/publicAccess';
 import { recentLogs } from '../util/log';
 import { createHttpLimiters, rateLimitMiddleware } from './ratelimit';
 import { qrPngDataUrl, qrSvg } from '../net/qr';
@@ -37,6 +45,8 @@ export interface HttpOptions {
   createBackupFile: (kind: 'manual' | 'auto' | 'pre-restore') => Promise<string>;
   restoreFromDocument: (document: JsonValue | undefined) => Promise<void>;
   port: () => number;
+  /** Validated PUBLIC_ORIGIN / PUBLIC_HOST_ACCESS, read once at start-up. */
+  publicAccess: PublicAccessConfig;
   log: (message: string) => void;
 }
 
@@ -103,7 +113,7 @@ export function createHttpServer(options: HttpOptions): HttpHandle {
       return;
     }
 
-    if (crossSite(request, allowedHosts(), options.port())) {
+    if (crossSite(request, allowedHosts(), options.port(), options.publicAccess.origin)) {
       response
         .status(403)
         .json({ ok: false, code: 'FORBIDDEN', error: 'Cross-site requests are not accepted here.' });
@@ -122,7 +132,32 @@ export function createHttpServer(options: HttpOptions): HttpHandle {
     next();
   });
 
+  /**
+   * PUBLIC_HOST_ACCESS=false applies to the whole surface, not just navigation:
+   * the management pages, their alternative routes and every admin-only API
+   * endpoint are refused for a request that came through the public origin,
+   * even when it carries a valid admin token. The check is on the validated
+   * origin/Host pair, never on the socket address -- a tunnel's socket *is*
+   * loopback, and treating it as the host PC would hand every visitor admin.
+   */
+  app.use((request: Request, response: Response, next: NextFunction) => {
+    if (
+      !options.publicAccess.hostAccessAllowed &&
+      isPublicRequest(request.headers, options.publicAccess.origin) &&
+      isHostOnlyPath(request.path)
+    ) {
+      response
+        .status(403)
+        .json({ ok: false, code: 'FORBIDDEN', error: 'The host interface is not available through the public URL.' });
+
+      return;
+    }
+
+    next();
+  });
+
   const scopeFor = (request: Request): SessionScope => {
+    const publicRequest = isPublicRequest(request.headers, options.publicAccess.origin);
     const headerToken = stringHeader(request.headers['x-token']);
     const queryToken = isString(request.query.token) ? request.query.token : null;
     const token = headerToken ?? queryToken;
@@ -133,7 +168,22 @@ export function createHttpServer(options: HttpOptions): HttpHandle {
 
     if (readOnly) return access.spectator();
 
-    if (resolved) return resolved;
+    if (resolved) {
+      // A token is still a token, but "public Host access disabled" wins over
+      // an admin token. Operator tokens are untouched: field control through
+      // the tunnel must keep working.
+      if (publicRequest && resolved.role === 'admin' && !options.publicAccess.hostAccessAllowed) {
+        return access.spectator();
+      }
+
+      return resolved;
+    }
+
+    // No token through the public origin is a spectator, full stop. The socket
+    // may be loopback because cloudflared is a local process; that fact belongs
+    // to the host PC, not to the browser on the other side of the tunnel.
+    if (publicRequest) return access.spectator();
+
     const remote = request.socket.remoteAddress;
 
     if (isLoopback(remote)) return access.adminFromLoopback();
@@ -464,36 +514,6 @@ function asyncRoute(
   };
 }
 
-/** The split of a `Host` header; `port` is '' when the header carries none. */
-type HostParts = {
-  host: string;
-  port: string;
-};
-
-/**
- * Split a `Host` header into its host and port, lowercased.
- *
- * IPv6 arrives bracketed (`[fe80::1]:3000`), so the colon search has to skip
- * past the closing bracket rather than splitting on the last colon blindly.
- */
-function hostParts(value: string): HostParts {
-  const raw = value.trim().toLowerCase();
-
-  if (raw.startsWith('[')) {
-    const end = raw.indexOf(']');
-
-    if (end >= 0) {
-      return { host: raw.slice(0, end + 1), port: raw.slice(end + 2) };
-    }
-
-    return { host: raw, port: '' };
-  }
-
-  const colon = raw.lastIndexOf(':');
-
-  return colon < 0 ? { host: raw, port: '' } : { host: raw.slice(0, colon), port: raw.slice(colon + 1) };
-}
-
 /**
  * True when the request looks like it was initiated by another site.
  *
@@ -518,7 +538,12 @@ function hostParts(value: string): HostParts {
  * through one. Deliberately permissive when neither Origin nor Referer is
  * present, because such a request cannot have come from a browser page.
  */
-function crossSite(request: Request, allowedHosts: Set<string>, port: number): boolean {
+function crossSite(
+  request: Request,
+  allowedHosts: Set<string>,
+  port: number,
+  publicOrigin: PublicOrigin | null,
+): boolean {
   const site = stringHeader(request.headers['sec-fetch-site']);
 
   if (site && site !== 'same-origin' && site !== 'none') return true;
@@ -528,6 +553,31 @@ function crossSite(request: Request, allowedHosts: Set<string>, port: number): b
 
   if (!hostHeader) return true;
   const { host, port: hostPort } = hostParts(hostHeader);
+
+  // The public hostname is not a LAN address, but it is a name the operator
+  // configured explicitly -- so it is now part of the list of hosts we answer
+  // for. Cloudflare terminates HTTPS and forwards plain HTTP to us, which is
+  // why the local port check below must not be applied to this branch: the
+  // public authority has no port (or the default 443).
+  if (publicOrigin && host === publicOrigin.host && (hostPort === '' || hostPort === '443')) {
+    const publicOriginHeader = stringHeader(request.headers.origin);
+
+    if (publicOriginHeader) return publicOriginHeader !== publicOrigin.origin;
+
+    const publicReferer = stringHeader(request.headers.referer);
+
+    if (publicReferer) {
+      try {
+        return new URL(publicReferer).origin !== publicOrigin.origin;
+      } catch {
+        return true;
+      }
+    }
+
+    // No Origin or Referer: a script, not a browser page. The host gate below
+    // still decides whether it may reach a host-only route.
+    return false;
+  }
 
   // An absent port means the default for the scheme, which is not us unless the
   // server really is listening there.
@@ -543,6 +593,11 @@ function crossSite(request: Request, allowedHosts: Set<string>, port: number): b
   const origin = stringHeader(request.headers.origin);
 
   if (origin) {
+    // A public origin paired with a local Host is an inconsistent pair: it
+    // either means a misconfigured tunnel or an attempt to smuggle the public
+    // identity onto a request that should stay local. Fail closed.
+    if (isPublicOriginHeader(origin, publicOrigin)) return true;
+
     return origin !== `http://${authority}` && origin !== `https://${authority}`;
   }
 

@@ -20,6 +20,7 @@
 import type {
   CustomGroup,
   CustomPlace,
+  CustomTieBreak,
   CustomTournamentState,
   Match,
   StandingRow,
@@ -27,7 +28,17 @@ import type {
 } from '../../shared/types';
 import { isNumber, isRecord, isString, type JsonValue } from '../../shared/types';
 import type { CustomCreateInput, CustomSlotInput } from '../../shared/commands';
+import {
+  compareCustomRows,
+  customGroupComplete,
+  customOvertimeSeconds,
+  hasCustomTieBreak,
+  isCustomPlacementGame,
+  needsCustomShootout,
+  pendingCustomTies,
+} from '../../shared/customTies';
 import { EngineError } from '../util/errors';
+import { updateScore } from './scoring';
 import { resolveBracket } from './resolve';
 import { createTimerState, type Ctx, type Mutation, notify, participantName, pushEvent, touchMatch } from './state';
 
@@ -183,7 +194,7 @@ export function createCustomTournament(
     locked: groupId !== null,
     note: null,
     radball: null,
-    custom: { groupId, places },
+    custom: { groupId, places, overtime: null },
   });
 
   const addMatch = (match: Match): void => {
@@ -288,6 +299,7 @@ export function createCustomTournament(
     rankings: {},
     places: [],
     issues: [],
+    tieBreaks: [],
   };
   mut.custom = true;
 
@@ -415,40 +427,32 @@ export function computeCustomGroupTable(state: TournamentState, groupId: string)
   }
 
   for (const row of rows.values()) row.goalDiff = row.goalsFor - row.goalsAgainst;
-  const sorted = [...rows.values()].sort((a, b) => compareRows(state, a, b));
+
+  // A level pair the host has not settled with a shootout yet is flagged in
+  // the table, so the standings say "tied" instead of quietly showing a roster-
+  // ordered placement that is about to change.
+  const all = [...rows.values()];
+
+  for (const row of all) {
+    if (!row.played) continue;
+
+    const level = all.some(
+      (other) =>
+        other !== row &&
+        other.played > 0 &&
+        needsCustomShootout(row, other) &&
+        !hasCustomTieBreak(state, groupId, row.teamId, other.teamId),
+    );
+
+    if (level) row.status = 'tied';
+  }
+
+  const sorted = all.sort((a, b) => compareCustomRows(state, a, b));
   sorted.forEach((row, index) => {
     row.rank = index + 1;
   });
 
   return sorted;
-}
-
-/**
- * Points, then goal difference, then goals scored, then the roster order. The
- * last tiebreak is deterministic rather than fair -- a genuine tie stays a
- * display-order question, and a host who needs a real decision authors a
- * placement game for it.
- */
-function compareRows(state: TournamentState, a: StandingRow, b: StandingRow): number {
-  return (
-    b.points - a.points ||
-    b.goalDiff - a.goalDiff ||
-    b.goalsFor - a.goalsFor ||
-    rosterIndexOf(state, a.teamId) - rosterIndexOf(state, b.teamId)
-  );
-}
-
-function rosterIndexOf(state: TournamentState, teamId: string): number {
-  const index = state.participantOrder.indexOf(teamId);
-
-  return index === -1 ? Number.MAX_SAFE_INTEGER : index;
-}
-
-/** True when every group game of this group is decided (finished or cancelled). */
-export function customGroupComplete(state: TournamentState, groupId: string): boolean {
-  return !Object.values(state.matches).some(
-    (match) => match.custom?.groupId === groupId && match.state !== 'FINISHED' && match.state !== 'CANCELLED',
-  );
 }
 
 /* ------------------------------------------------------------------ */
@@ -483,15 +487,18 @@ export function recalculateCustomTournament(state: TournamentState, ctx: Ctx, mu
   }
 
   // 2. Rankings. A group's ranking exists exactly while its games are all
-  // decided: correcting a result re-orders it, resetting the group withdraws
-  // it -- and every round game waiting on `group-rank` follows on the resolve
-  // below, the same way the 10-team format re-derives its final phase.
+  // decided *and* every level pair is settled: correcting a result re-orders
+  // it, a pending 4-metre shootout withholds it, and a reset withdraws it.
+  // A withheld ranking keeps every round game that reads `group-rank` waiting
+  // instead of letting the host play the wrong side of an undecided tie.
+  const openTies = pendingCustomTies(state);
+
   for (const groupId of custom.groupOrder) {
     const group = custom.groups[groupId];
 
     if (!group) continue;
 
-    if (customGroupComplete(state, groupId)) {
+    if (customGroupComplete(state, groupId) && !openTies.some((tie) => tie.groupId === groupId)) {
       const order = (custom.tables[groupId] ?? []).map((row) => row.teamId);
       const published = custom.rankings[groupId];
 
@@ -714,6 +721,149 @@ export function removeCustomGame(state: TournamentState, matchId: string, ctx: C
 }
 
 /* ------------------------------------------------------------------ */
+/* Level group tables: the 4-metre shootout                            */
+/* ------------------------------------------------------------------ */
+
+export interface CustomTieBreakInput {
+  groupId: string;
+  winnerId: string;
+  loserId: string;
+}
+
+/**
+ * Record who won a 4-metre shootout in a level group. Only a pair the engine
+ * still lists as open can be answered: a stale click, a corrected result or a
+ * repeat of the same answer must not silently rewrite an already published
+ * ranking. Recalculation republishes the ranking and re-derives every game
+ * that waited on it.
+ */
+export function resolveCustomTieBreak(
+  state: TournamentState,
+  input: CustomTieBreakInput,
+  ctx: Ctx,
+  mut: Mutation,
+): void {
+  const tournament = state.tournament;
+  const custom = state.custom;
+
+  if (!tournament || tournament.format !== 'custom-tournament' || !custom) {
+    throw new EngineError('BAD_REQUEST', 'A 4-metre shootout belongs to a custom tournament.');
+  }
+
+  const group = custom.groups[input.groupId];
+
+  if (!group) throw new EngineError('NOT_FOUND', 'That group does not exist.');
+
+  const open = pendingCustomTies(state).some(
+    (tie) =>
+      tie.groupId === input.groupId &&
+      ((tie.aId === input.winnerId && tie.bId === input.loserId) ||
+        (tie.aId === input.loserId && tie.bId === input.winnerId)),
+  );
+
+  if (!open) throw new EngineError('INVALID_STATE', 'That tie is already settled or is no longer level.');
+
+  custom.tieBreaks.push({ groupId: input.groupId, winnerId: input.winnerId, loserId: input.loserId });
+
+  pushEvent(mut, 'STANDINGS_UPDATED', {
+    key: 'event.customTieDecided',
+    params: { group: group.name, team: participantName(state, input.winnerId) },
+  });
+  mut.custom = true;
+  mut.urgency = 'immediate';
+
+  recalculateCustomTournament(state, ctx, mut);
+}
+
+/* ------------------------------------------------------------------ */
+/* Level final-place games: Verlängerung, then shootout                */
+/* ------------------------------------------------------------------ */
+
+export interface CustomOvertimeInput {
+  matchId: string;
+  extraA: number;
+  extraB: number;
+}
+
+/**
+ * Record the Verlängerung of a level final-place game. The extra goals are
+ * added to the official score (as they would be on a scoreboard), while the
+ * regulation score is kept beside them: when the two extra totals are level
+ * too, `finishMatch` refuses to award a place until a shootout winner is
+ * chosen. Both steps are server-side, so a spectator or a stale link cannot
+ * skip either one.
+ */
+export function recordCustomPlacementOvertime(
+  state: TournamentState,
+  input: CustomOvertimeInput,
+  ctx: Ctx,
+  mut: Mutation,
+): void {
+  const tournament = state.tournament;
+
+  if (!tournament || tournament.format !== 'custom-tournament' || !state.custom) {
+    throw new EngineError('BAD_REQUEST', 'A Verlängerung belongs to a custom tournament.');
+  }
+
+  const match = state.matches[input.matchId];
+
+  if (!match) throw new EngineError('MATCH_NOT_FOUND', 'That match no longer exists.');
+
+  if (!isCustomPlacementGame(match)) {
+    throw new EngineError('BAD_REQUEST', 'Only a game that decides final places can have a Verlängerung.');
+  }
+
+  if (match.state === 'FINISHED' || match.state === 'CANCELLED') {
+    throw new EngineError('INVALID_STATE', 'That match is no longer in play.');
+  }
+
+  if (!match.participantAId || !match.participantBId) {
+    throw new EngineError('INVALID_STATE', 'Both participants must be known before the Verlängerung.');
+  }
+
+  if (match.scoreA !== match.scoreB) {
+    throw new EngineError('INVALID_STATE', 'Only a level game needs a Verlängerung.');
+  }
+
+  if (match.custom?.overtime) {
+    throw new EngineError('INVALID_STATE', 'The Verlängerung of this game has already been recorded.');
+  }
+
+  if (
+    !isNumber(input.extraA) ||
+    !isNumber(input.extraB) ||
+    input.extraA < 0 ||
+    input.extraB < 0 ||
+    !Number.isInteger(input.extraA) ||
+    !Number.isInteger(input.extraB)
+  ) {
+    throw new EngineError('BAD_REQUEST', 'Extra-time goals must be non-negative whole numbers.');
+  }
+
+  const durationSec = customOvertimeSeconds(match);
+  const meta = match.custom;
+
+  if (!meta) throw new EngineError('INVALID_STATE', 'That match carries no custom-tournament metadata.');
+
+  meta.overtime = { regulationA: match.scoreA, regulationB: match.scoreB, durationSec };
+
+  if (input.extraA > 0) updateScore(state, match, 'A', input.extraA, ctx, mut, 'Verlängerung');
+
+  if (input.extraB > 0) updateScore(state, match, 'B', input.extraB, ctx, mut, 'Verlängerung');
+
+  pushEvent(
+    mut,
+    'SCORE_UPDATED',
+    {
+      key: 'event.customOvertimeRecorded',
+      params: { round: match.roundName, a: input.extraA, b: input.extraB, seconds: durationSec },
+    },
+    { matchId: match.id, fieldId: match.fieldId },
+  );
+  mut.urgency = 'immediate';
+}
+
+/* ------------------------------------------------------------------ */
 /* Sanitisation                                                        */
 /* ------------------------------------------------------------------ */
 
@@ -786,6 +936,23 @@ export function sanitiseCustomTournament(
       })
     : [];
 
+  // Shootout answers are host input, unlike the rest of this slice, so their
+  // shapes are checked here and a pair that is no longer level is simply kept
+  // as an inert answer rather than trusted to reorder a table.
+  const tieBreaks: CustomTieBreak[] = Array.isArray(input.tieBreaks)
+    ? input.tieBreaks.flatMap((raw) => {
+        if (!isRecord(raw)) return [];
+
+        const groupId = isString(raw.groupId) ? raw.groupId : '';
+        const winnerId = isString(raw.winnerId) ? raw.winnerId : '';
+        const loserId = isString(raw.loserId) ? raw.loserId : '';
+
+        if (!groups[groupId] || !winnerId || !loserId || winnerId === loserId) return [];
+
+        return [{ groupId, winnerId, loserId }];
+      })
+    : [];
+
   return {
     groups,
     groupOrder: Array.isArray(input.groupOrder) ? input.groupOrder.filter(isString) : [],
@@ -793,6 +960,7 @@ export function sanitiseCustomTournament(
     rankings,
     places,
     issues: Array.isArray(input.issues) ? input.issues.filter(isString) : [],
+    tieBreaks,
   };
 }
 
@@ -815,7 +983,9 @@ function sanitiseStandingRow(raw: JsonValue): StandingRow | null {
     goalDiff: count(raw.goalDiff),
     points: count(raw.points),
     rank: count(raw.rank),
-    status: 'open',
-    note: null,
+    // A tied flag is a derived answer too, but keeping it across a load avoids
+    // a standings page that claims "all decided" until the next result arrives.
+    status: raw.status === 'tied' ? 'tied' : 'open',
+    note: isString(raw.note) ? raw.note.slice(0, 120) : null,
   };
 }

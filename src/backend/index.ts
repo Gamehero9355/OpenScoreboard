@@ -14,6 +14,7 @@ import type { JsonValue } from '../shared/types';
 import { isString } from '../shared/types';
 import { AccessControl, type SessionScope } from './auth/access';
 import { buildNetworkInfo } from './net/interfaces';
+import { loadPublicAccess } from './net/publicAccess';
 import { type LinkContext } from './net/links';
 import { startMdns, type MdnsHandle } from './net/mdns';
 import { TournamentStore, APP_VERSION } from './store/store';
@@ -117,6 +118,9 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
     void fatalFlush?.().catch(() => undefined);
   });
 
+  // Validate both variables before anything is constructed: a typo in the
+  // public origin must stop the server, not quietly leave a half-open tunnel.
+  const publicAccess = loadPublicAccess();
   const log = createLogger('server');
   const dataDir = resolve(options.dataDir ?? defaultDataDir());
   const clientDir = resolve(options.clientDir ?? defaultClientDir());
@@ -203,6 +207,7 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
     access,
     deps,
     network,
+    publicAccess,
     publicState: (scope: SessionScope): PublicState =>
       buildPublicState({
         state: store.state,
@@ -250,6 +255,7 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
       log.info('tournament restored from a backup document');
     },
     port: () => actualPort,
+    publicAccess,
     log: (message) => log.warn(message),
   });
 
@@ -304,7 +310,7 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
     );
   }
 
-  if (!options.quiet) printBanner(ready, store, access.adminToken);
+  if (!options.quiet) printBanner(ready, store, access.adminToken, publicAccess);
 
   if (options.open) openBrowser(adminUrl);
 
@@ -588,7 +594,12 @@ function openBrowser(url: string): void {
   }
 }
 
-function printBanner(ready: ReadyInfo, store: TournamentStore, adminToken: string): void {
+function printBanner(
+  ready: ReadyInfo,
+  store: TournamentStore,
+  adminToken: string,
+  publicAccess: ReturnType<typeof loadPublicAccess>,
+): void {
   const network = ready.network;
   const lines: string[] = [];
   lines.push('');
@@ -607,6 +618,18 @@ function printBanner(ready: ReadyInfo, store: TournamentStore, adminToken: strin
   }
 
   if (ready.mdnsHostname) lines.push(`    http://${ready.mdnsHostname}:${ready.port}  (if mDNS is available)`);
+
+  if (publicAccess.origin) {
+    lines.push('');
+    lines.push('  PUBLIC URL (spectators)');
+    lines.push(`    ${publicAccess.origin.origin}`);
+    lines.push(
+      publicAccess.hostAccessAllowed
+        ? '    Host access is allowed from here with the admin token.'
+        : '    The host interface is local-only through this URL.',
+    );
+  }
+
   lines.push('');
   lines.push('  Host dashboard');
   lines.push(`    ${ready.adminUrl}`);

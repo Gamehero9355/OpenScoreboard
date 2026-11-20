@@ -1307,6 +1307,47 @@ export const COMMANDS = {
       return valid({ matchId });
     },
   },
+  /**
+   * Settle a level group table in a custom tournament with a 4-metre shootout.
+   * The engine refuses a pair that is no longer open, so a stale host screen
+   * cannot rewrite an already published ranking.
+   */
+  'custom.tieBreak': {
+    permission: 'admin',
+    fieldScoped: false,
+    validate: (payload) => {
+      const p = obj(payload);
+      const groupId = reqId(p, 'groupId');
+      const winnerId = reqId(p, 'winnerId');
+      const loserId = reqId(p, 'loserId');
+
+      if (!groupId || !winnerId || !loserId) return invalid('A group and both teams are required');
+
+      if (winnerId === loserId) return invalid('The winner and the loser must be different teams');
+
+      return valid({ groupId, winnerId, loserId });
+    },
+  },
+  /**
+   * Record the Verlängerung of a level final-place game. The engine checks the
+   * game is level, still in play and has not had one already.
+   */
+  'custom.placementOvertime': {
+    permission: 'operator',
+    fieldScoped: true,
+    validate: (payload) => {
+      const p = obj(payload);
+      const matchId = reqId(p, 'matchId');
+
+      if (!matchId) return invalid('matchId is required');
+      const extraA = asInt(p.extraA, 0, 99);
+      const extraB = asInt(p.extraB, 0, 99);
+
+      if (extraA === null || extraB === null) return invalid('Extra-time goals must be whole numbers from 0 to 99');
+
+      return valid({ matchId, extraA, extraB });
+    },
+  },
   /** Rename the round or stage a manual fixture belongs to. */
   'match.setRoundName': {
     permission: 'admin',

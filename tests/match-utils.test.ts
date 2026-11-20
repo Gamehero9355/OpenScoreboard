@@ -10,8 +10,14 @@
  * reading 8:56 turned into a full 9:00 the moment it was touched.
  */
 import { describe, expect, it } from 'vitest';
-import type { TimerState } from '../src/shared/types';
-import { periodElapsedSec, periodLeftSec, timerMs } from '../src/shared/matchUtils';
+import type { Match, MatchState, ScoreAction, TimerState } from '../src/shared/types';
+import {
+  isReopenedByCorrection,
+  periodElapsedSec,
+  periodLeftSec,
+  resultTimestamp,
+  timerMs,
+} from '../src/shared/matchUtils';
 
 const NOW = 1_700_000_000_000;
 
@@ -90,5 +96,33 @@ describe('periodElapsedSec', () => {
   it('counts only this half once the second one starts', () => {
     const second = timer({ period: 2, elapsedMs: 320_000, periodStartElapsedMs: 300_000 });
     expect(periodElapsedSec(second, NOW)).toBe(20);
+  });
+});
+
+describe('a corrected result', () => {
+  function match(state: MatchState, history: Partial<ScoreAction>[] = [], finishedAt: number | null = NOW): Match {
+    // SAFETY: the helpers under test only read these three fields; the rest of
+    // a real Match is irrelevant to them.
+    return { state, history, finishedAt } as Match;
+  }
+
+  const correction: Partial<ScoreAction> = { kind: 'correct', ts: NOW - 5_000 };
+
+  it('stays in the results while the host confirms the new score', () => {
+    const reopened = match('READY', [correction], null);
+
+    expect(isReopenedByCorrection(reopened)).toBe(true);
+    // The correction timestamp keeps it in its place in the history list.
+    expect(resultTimestamp(reopened)).toBe(NOW - 5_000);
+  });
+
+  it('does not claim a game that is still in play', () => {
+    expect(isReopenedByCorrection(match('RUNNING', [correction], null))).toBe(false);
+    expect(isReopenedByCorrection(match('READY', [], null))).toBe(false);
+  });
+
+  it('keeps a finished match on its finish time', () => {
+    expect(isReopenedByCorrection(match('FINISHED', [correction]))).toBe(false);
+    expect(resultTimestamp(match('FINISHED', [correction]))).toBe(NOW);
   });
 });

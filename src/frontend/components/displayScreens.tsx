@@ -19,9 +19,9 @@ import { computeResults, type TournamentResults } from '../../shared/stats';
 import { useBreakRemaining, useNow } from '../lib/hooks';
 import { intlTag } from '../lib/i18n';
 import { asTranslate, useI18n } from '../lib/useI18n';
-import { competitionFixtures, competitionProgress, gamesForResults, groupNameLabel, roundNameLabel } from '../lib/radball';
+import { competitionFixtures, competitionProgress, gamesForResults, groupNameLabel, isOnNow, roundNameLabel } from '../lib/radball';
 import { cx, formatClock, formatTime } from '../lib/util';
-import { Empty, MatchStateBadge } from './primitives';
+import { Empty, MatchStateBadge, useMatchStateLabel } from './primitives';
 import { MatchClock, DigitalReadout } from './scoreboard';
 import { TeamCrest, CrestWithName } from './TeamCrest';
 import { RadballStandings } from './RadballStandings';
@@ -570,8 +570,13 @@ function GenericStandingsTable({ state, rows }: { state: TournamentState; rows: 
 function ResultsScreen({ state }: { state: TournamentState }) {
   const { t } = useI18n();
   const say = asTranslate(t);
+  const stateLabel = useMatchStateLabel();
   const progress = useMemo(() => competitionProgress(state), [state]);
   const fixtures = useMemo(() => gamesForResults(state), [state]);
+  // The same "on now" rule the games tab uses: live states plus games sitting
+  // on a field. On a wall the running order is mostly a record; this is the
+  // one part a viewer needs to find without searching a table of twenty rows.
+  const live = useMemo(() => fixtures.filter((match) => isOnNow(state, match)), [fixtures, state]);
 
   const numbers = useMemo(
     () => new Map(fixtureList(state).map((match, index) => [match.id, index + 1])),
@@ -586,6 +591,32 @@ function ResultsScreen({ state }: { state: TournamentState }) {
           {t('a11y.progress', { done: progress.finished, total: progress.total, label: t('results.played') })}
         </span>
       </div>
+      {live.length > 0 ? (
+        <section className="dsp-now" aria-label={t('games.now')}>
+          <h3 className="dsp-now__title">
+            <span className="dsp-now__dot" aria-hidden="true" /> {t('games.now')}
+          </h3>
+          <div className="dsp-now__games">
+            {live.map((match) => (
+              <div className="dsp-now__game" key={match.id}>
+                <span className="dsp-now__field">
+                  {match.fieldId
+                    ? fieldDisplayName(state.fields[match.fieldId]?.name, match.fieldId, asTranslate(t))
+                    : ''}
+                </span>
+                <span className="dsp-now__teams">
+                  {nameOf(state, match.participantAId)} <span className="faint">vs</span>{' '}
+                  {nameOf(state, match.participantBId)}
+                </span>
+                <span className="dsp-now__score tnum">
+                  {match.scoreA} : {match.scoreB}
+                </span>
+                <span className={cx('disp-state', `disp-state--${match.state}`)}>{stateLabel(match.state)}</span>
+              </div>
+            ))}
+          </div>
+        </section>
+      ) : null}
       {fixtures.length === 0 ? (
         <Empty>{t('results.noMatches')}</Empty>
       ) : (
@@ -612,7 +643,7 @@ function ResultsScreen({ state }: { state: TournamentState }) {
                 match.state === 'RUNNING';
 
               return (
-                <tr key={match.id}>
+                <tr key={match.id} className={isOnNow(state, match) ? 'dsp-row--live' : undefined}>
                   <td className="num faint tnum">{numbers.get(match.id) ?? index + 1}</td>
                   <td className="dim nowrap">{roundNameLabel(match.roundName, say)}</td>
                   <td>

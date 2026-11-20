@@ -402,6 +402,23 @@ describe('websocket api', () => {
     await spectator.close();
   });
 
+  it('guards the custom shootout command like any other host control', async () => {
+    const spectator = await connect({ readOnly: true });
+    const forbidden = await spectator.command('custom.tieBreak', { groupId: 'g', winnerId: 'a', loserId: 'b' });
+
+    expect(forbidden.ok).toBe(false);
+    expect(forbidden.code).toBe('FORBIDDEN');
+    await spectator.close();
+
+    const host = await connect({ label: 'Host PC' });
+    const missing = await host.command('custom.tieBreak', { groupId: 'g', winnerId: 'a' });
+    expect(missing.code).toBe('BAD_REQUEST');
+
+    const same = await host.command('custom.tieBreak', { groupId: 'g', winnerId: 'a', loserId: 'a' });
+    expect(same.code).toBe('BAD_REQUEST');
+    await host.close();
+  });
+
   it('rejects malformed messages without dropping the connection', async () => {
     const client = await connect({ label: 'Fuzzer' });
     client.socket.send('this is not json');

@@ -8,6 +8,7 @@
  * second referee.
  */
 import type { TournamentState } from '../../shared/types';
+import { pendingCustomTies } from '../../shared/customTies';
 import { ordinal } from '../../shared/matchUtils';
 import { fieldDisplayName, logoOf, nameOf } from '../../shared/matchUtils';
 import { asTranslate, useI18n } from '../lib/useI18n';
@@ -18,6 +19,7 @@ import { StandingsTable } from './RadballStandings';
 export function CustomStandings({ state }: { state: TournamentState }) {
   const { t } = useI18n();
   const custom = state.custom;
+  const openTies = pendingCustomTies(state);
 
   if (!custom || custom.groupOrder.length === 0) return null;
 
@@ -28,6 +30,7 @@ export function CustomStandings({ state }: { state: TournamentState }) {
 
         if (!group) return null;
         const ranked = custom.rankings[groupId];
+        const needsShootout = openTies.some((tie) => tie.groupId === groupId);
 
         return (
           <Panel key={groupId} title={group.name} flush>
@@ -39,7 +42,7 @@ export function CustomStandings({ state }: { state: TournamentState }) {
                     {group.fieldId
                       ? `${fieldDisplayName(state.fields[group.fieldId]?.name, group.fieldId, asTranslate(t))} · `
                       : null}
-                    {ranked ? t('custom.rankingPublished') : t('custom.rankingPending')}
+                    {ranked ? t('custom.rankingPublished') : needsShootout ? t('custom.tieTitle') : t('custom.rankingPending')}
                   </span>
                 </header>
                 <StandingsTable state={state} rows={custom.tables[groupId] ?? []} cut={0} />

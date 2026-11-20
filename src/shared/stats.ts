@@ -196,11 +196,25 @@ export function computeResults(state: TournamentState): TournamentResults {
     return a.name.localeCompare(b.name);
   });
 
-  let nextPlace = 4;
+  // Champion, runner-up and third place are assigned above, but a running
+  // tournament (or a format without a third-place match) may not have decided
+  // any of them yet. Starting at a hard-coded 4 then numbered the first
+  // remaining row "4" on a board where nobody had even won. Fill the first
+  // free places instead: the table always reads 1..n, and a decided medal
+  // keeps its proper rank.
+  const usedPlaces = new Set<number>();
+
+  for (const stats of ordered) {
+    if (stats.place !== null) usedPlaces.add(stats.place);
+  }
+
+  let nextPlace = 1;
 
   for (const stats of ordered) {
     if (stats.place === null) {
+      while (usedPlaces.has(nextPlace)) nextPlace += 1;
       stats.place = nextPlace;
+      usedPlaces.add(nextPlace);
       nextPlace += 1;
     }
   }

@@ -30,6 +30,34 @@ export function isPlayable(match: Match): boolean {
 }
 
 /**
+ * A match that was played and then reopened by a score correction.
+ *
+ * Correcting a finished result deliberately clears the winner and puts the
+ * match back in the queue so the host can confirm it again. Until that happens
+ it is still part of the results: hiding it from match history looks like the
+ game was deleted. READY/ASSIGNED plus a recorded correction identifies exactly
+ that pause -- a match actually in play is RUNNING, PAUSED or HALFTIME.
+ */
+export function isReopenedByCorrection(match: Match): boolean {
+  if (match.state !== 'READY' && match.state !== 'ASSIGNED') return false;
+
+  return match.history.some((action) => action.kind === 'correct');
+}
+
+/** When the result last became final: the finish, or the correction that reopened it. */
+export function resultTimestamp(match: Match): number {
+  if (match.finishedAt) return match.finishedAt;
+
+  for (let index = match.history.length - 1; index >= 0; index -= 1) {
+    const action = match.history[index];
+
+    if (action?.kind === 'correct') return action.ts;
+  }
+
+  return 0;
+}
+
+/**
  * The match, or matches, that decide the tournament.
  *
  * One implementation, shared by the engine and the results report, because the

@@ -220,6 +220,14 @@ export function computeLayout(
         const feederMatch = idToMatch.get(slot.matchId);
 
         if (!feeder || !feederMatch) continue;
+
+        // An authored custom round can reference another game of that same
+        // round ("loser of game 6"). Both cards then live in one column, and an
+        // elbow drawn from the feeder's right edge to the target's left edge
+        // runs backwards across the whole column. The card's slot label still
+        // names the reference, so skip a wire that has no column to cross.
+        if (feeder.x === node.x) continue;
+
         const fromX = feeder.x + COL_W;
         const fromY = PAD + TITLE_H + feeder.y + CARD_H / 2;
 

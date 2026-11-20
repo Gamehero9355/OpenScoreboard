@@ -210,7 +210,19 @@ export function resolveBracket(state: TournamentState, ctx: Ctx, mut: Mutation):
           match.state = 'READY';
           touchMatch(mut, match.id);
           changed = true;
-        } else if (!playable && match.state !== 'WAITING' && match.state !== 'ASSIGNED') {
+        } else if (!playable && match.state !== 'WAITING') {
+          // An ASSIGNED game that loses a side is no longer a game anybody can
+          // play. Keeping its field left a "Team vs TBD" row on the desk after
+          // a correction withdrew a group's ranking, so release it too. Only a
+          // live game (handled by `live` above) may keep both its field and its
+          // participants while one slot is unresolved.
+          if (match.fieldId !== null && isOnField(state, match)) {
+            const fieldId = match.fieldId;
+            releaseField(state, fieldId, mut);
+            match.fieldId = null;
+            mut.fields.add(fieldId);
+          }
+
           match.state = 'WAITING';
           touchMatch(mut, match.id);
           changed = true;

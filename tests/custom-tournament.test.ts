@@ -22,9 +22,16 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { TournamentState } from '../src/shared/types';
 import { adminCtx, createTestStore, playMatch, run, type TestStore } from './helpers';
 import { createTournament, resetTournament, type CreateTournamentInput } from '../src/backend/tournament/engine';
-import { finishMatch } from '../src/backend/tournament/matchops';
-import { correctScore } from '../src/backend/tournament/scoring';
-import { removeCustomGame } from '../src/backend/tournament/customRounds';
+import { assignMatchToField, finishMatch } from '../src/backend/tournament/matchops';
+import { correctScore, updateScore } from '../src/backend/tournament/scoring';
+import { recordCustomPlacementOvertime, removeCustomGame, resolveCustomTieBreak } from '../src/backend/tournament/customRounds';
+import {
+  customOvertimeLevel,
+  customOvertimeSeconds,
+  isCustomPlacementGame,
+  pendingCustomPlaceTies,
+  pendingCustomTies,
+} from '../src/shared/customTies';
 import { EngineError } from '../src/backend/util/errors';
 import { TournamentStore } from '../src/backend/store/store';
 
@@ -141,6 +148,19 @@ function playGroupStage(store: TestStore['store'], field = '1'): void {
   ] as const) {
     playMatch(store, gameBySides(store.state, a, b), field, 3, 1);
   }
+}
+
+/** A1 and A2 finish level on 4 points, with identical goal difference and goals. */
+function playTiedGroupA(store: TestStore['store']): void {
+  playMatch(store, gameBySides(store.state, 'A1', 'A2'), '1', 1, 1);
+  playMatch(store, gameBySides(store.state, 'A1', 'A3'), '1', 2, 0);
+  playMatch(store, gameBySides(store.state, 'A2', 'A3'), '1', 2, 0);
+}
+
+function playGroupB(store: TestStore['store']): void {
+  playMatch(store, gameBySides(store.state, 'B1', 'B2'), '1', 3, 1);
+  playMatch(store, gameBySides(store.state, 'B1', 'B3'), '1', 3, 1);
+  playMatch(store, gameBySides(store.state, 'B2', 'B3'), '1', 3, 1);
 }
 
 describe('custom tournament', () => {
@@ -266,9 +286,9 @@ describe('custom tournament', () => {
 
     expect(rows.find((row) => row.teamId === nameToId(test.store.state, 'A1'))?.drawn).toBe(1);
 
-    // The rest of the group stage is decided.
-    playMatch(test.store, gameBySides(test.store.state, 'A1', 'A3'), '1', 3, 1);
-    playMatch(test.store, gameBySides(test.store.state, 'A2', 'A3'), '1', 3, 1);
+    // The rest of the group stage is decided, with no points tie left behind.
+    playMatch(test.store, gameBySides(test.store.state, 'A1', 'A3'), '1', 3, 0);
+    playMatch(test.store, gameBySides(test.store.state, 'A2', 'A3'), '1', 1, 1);
     playMatch(test.store, gameBySides(test.store.state, 'B1', 'B2'), '1', 3, 1);
     playMatch(test.store, gameBySides(test.store.state, 'B1', 'B3'), '1', 3, 1);
     playMatch(test.store, gameBySides(test.store.state, 'B2', 'B3'), '1', 3, 1);
@@ -287,6 +307,249 @@ describe('custom tournament', () => {
       match.state = 'RUNNING';
       expect(() => finishMatch(s, { matchId: semiId, winner: null, force: true }, c, mut)).toThrow(/Choose the winner/);
     });
+  });
+
+  it('withholds a level group ranking until the 4-metre shootout is decided', async () => {
+    const test = await makeStore();
+    createCustom(test.store, customInput(['A1', 'A2', 'A3', 'B1', 'B2', 'B3']));
+    playTiedGroupA(test.store);
+    playGroupB(test.store);
+
+    const state = test.store.state;
+    const groupA = state.custom?.groupOrder[0] ?? '';
+    const groupB = state.custom?.groupOrder[1] ?? '';
+    const a1 = nameToId(state, 'A1');
+    const a2 = nameToId(state, 'A2');
+    const a3 = nameToId(state, 'A3');
+
+    expect(state.custom?.tables[groupA]?.map((row) => row.points)).toEqual([4, 4, 0]);
+    expect(state.custom?.tables[groupA]?.filter((row) => row.status === 'tied').map((row) => row.teamId)).toEqual([a1, a2]);
+    expect(pendingCustomTies(state)).toEqual([{ groupId: groupA, groupName: 'Group A', aId: a1, bId: a2 }]);
+    // Group B is decided and publishes; Group A holds everything that reads it.
+    expect(state.custom?.rankings[groupA]).toBeUndefined();
+    expect(state.custom?.rankings[groupB]).toHaveLength(3);
+
+    const semiId = findRoundGame(state, 'Semifinals', 0);
+
+    expect(state.matches[semiId]?.participantAId).toBeNull();
+    expect(state.matches[semiId]?.state).toBe('WAITING');
+
+    const ctx = adminCtx(test.store);
+
+    run(test.store, ctx, (s, c, mut) => {
+      resolveCustomTieBreak(s, { groupId: groupA, winnerId: a2, loserId: a1 }, c, mut);
+    });
+
+    const after = test.store.state;
+    const custom = after.custom;
+
+    expect(custom?.tieBreaks).toEqual([{ groupId: groupA, winnerId: a2, loserId: a1 }]);
+    expect(custom?.tables[groupA]?.map((row) => row.teamId)).toEqual([a2, a1, a3]);
+    expect(custom?.rankings[groupA]).toEqual([a2, a1, a3]);
+    expect(custom?.tables[groupA]?.every((row) => row.status !== 'tied')).toBe(true);
+    expect(pendingCustomTies(after)).toEqual([]);
+    expect(after.matches[semiId]?.participantAId).toBe(a2);
+    expect(after.matches[semiId]?.state).toBe('READY');
+
+    // A stale second click cannot rewrite the published ranking.
+    run(test.store, ctx, (s, c, mut) => {
+      expect(() => resolveCustomTieBreak(s, { groupId: groupA, winnerId: a2, loserId: a1 }, c, mut)).toThrow(
+        /already settled/,
+      );
+      void mut;
+    });
+
+    // A reset withdraws the answers along with the derived rankings.
+    run(test.store, ctx, (s, c, mut) => {
+      resetTournament(s, c, mut);
+    });
+
+    expect(test.store.state.custom?.tieBreaks).toEqual([]);
+  });
+
+  it('lets goal difference break an equal-points group without a shootout', async () => {
+    const test = await makeStore();
+    createCustom(test.store, customInput(['A1', 'A2', 'A3', 'B1', 'B2', 'B3']));
+
+    // A1 and A2 both finish on 4 points, but A1 conceded fewer.
+    playMatch(test.store, gameBySides(test.store.state, 'A1', 'A2'), '1', 1, 1);
+    playMatch(test.store, gameBySides(test.store.state, 'A1', 'A3'), '1', 3, 0);
+    playMatch(test.store, gameBySides(test.store.state, 'A2', 'A3'), '1', 2, 0);
+    playGroupB(test.store);
+
+    const state = test.store.state;
+    const groupA = state.custom?.groupOrder[0] ?? '';
+    const a1 = nameToId(state, 'A1');
+    const a2 = nameToId(state, 'A2');
+    const a3 = nameToId(state, 'A3');
+
+    expect(state.custom?.tables[groupA]?.map((row) => row.points)).toEqual([4, 4, 0]);
+    expect(state.custom?.tables[groupA]?.map((row) => row.goalDiff)).toEqual([3, 2, -5]);
+    expect(pendingCustomTies(state)).toEqual([]);
+    expect(state.custom?.tables[groupA]?.every((row) => row.status !== 'tied')).toBe(true);
+    // The better goal difference takes the place the shootout would have decided.
+    expect(state.custom?.rankings[groupA]).toEqual([a1, a2, a3]);
+    expect(state.matches[findRoundGame(state, 'Semifinals', 0)]?.participantAId).toBe(a1);
+  });
+
+  it('holds group 2 back until its shootout is decided, then fills both semifinals', async () => {
+    const test = await makeStore();
+    createCustom(test.store, customInput(['A1', 'A2', 'A3', 'B1', 'B2', 'B3']));
+
+    // Group A has a clear winner; B1/B2 finish level on points and GD.
+    for (const [a, b] of [
+      ['A1', 'A2'],
+      ['A1', 'A3'],
+      ['A2', 'A3'],
+    ] as const) {
+      playMatch(test.store, gameBySides(test.store.state, a, b), '1', 3, 1);
+    }
+
+    playMatch(test.store, gameBySides(test.store.state, 'B1', 'B2'), '1', 1, 1);
+    playMatch(test.store, gameBySides(test.store.state, 'B1', 'B3'), '1', 3, 0);
+    playMatch(test.store, gameBySides(test.store.state, 'B2', 'B3'), '1', 3, 0);
+
+    const state = test.store.state;
+    const [groupA, groupB] = state.custom?.groupOrder ?? [];
+    const [a1, a2, b1, b2, b3] = ['A1', 'A2', 'B1', 'B2', 'B3'].map((name) => nameToId(state, name));
+    const ctx = adminCtx(test.store);
+
+    expect(pendingCustomTies(state)).toEqual([
+      { groupId: groupB, groupName: 'Group B', aId: b1, bId: b2 },
+    ]);
+    expect(state.custom?.rankings[groupA]).toHaveLength(3);
+    expect(state.custom?.rankings[groupB]).toBeUndefined();
+
+    // Semifinal 1 is A#1 vs B#2 -- one side known, one side held back.
+    const first = findRoundGame(state, 'Semifinals', 0);
+    const second = findRoundGame(state, 'Semifinals', 1);
+
+    expect(state.matches[first]?.participantAId).toBe(a1);
+    expect(state.matches[first]?.participantBId).toBeNull();
+    expect(state.matches[second]?.participantAId).toBeNull();
+    expect(state.matches[second]?.participantBId).toBe(a2);
+
+    run(test.store, ctx, (s, c, m) => {
+      resolveCustomTieBreak(s, { groupId: groupB, winnerId: b2 ?? '', loserId: b1 ?? '' }, c, m);
+    });
+
+    const after = test.store.state;
+
+    expect(after.custom?.rankings[groupB]).toEqual([b2, b1, b3]);
+    // The shootout winner takes B#1; the loser drops to B#2.
+    expect(after.matches[first]?.participantBId).toBe(b1);
+    expect(after.matches[second]?.participantAId).toBe(b2);
+    expect(after.matches[first]?.state).toBe('READY');
+    expect(after.matches[second]?.state).toBe('READY');
+  });
+
+  it('releases a field when a correction withdraws the ranking its game waited on', async () => {
+    const test = await makeStore();
+    createCustom(test.store, customInput(['A1', 'A2', 'A3', 'B1', 'B2', 'B3']));
+    playGroupStage(test.store);
+
+    const semiId = findRoundGame(test.store.state, 'Semifinals', 0);
+    const ctx = adminCtx(test.store);
+
+    // The semifinal is fully filled and already sitting on Field 2.
+    expect(test.store.state.fields['2']).toBeDefined();
+    run(test.store, ctx, (s, c, m) => {
+      assignMatchToField(s, semiId, '2', c, m);
+    });
+    expect(test.store.state.fields['2']?.matchId).toBe(semiId);
+
+    // Correcting a Group B game makes B1/B2 level, withdrawing Group B's ranking.
+    const b1b2 = gameBySides(test.store.state, 'B1', 'B2');
+    const match = test.store.state.matches[b1b2];
+
+    if (!match) throw new Error('missing group game');
+    run(test.store, ctx, (s, c, m) => {
+      correctScore(s, s.matches[b1b2] ?? match, 1, 1, c, m, null);
+    });
+
+    const after = test.store.state;
+
+    // Correcting a finished group game reopens it, so Group B has no published
+    // ranking at all while the correction is being confirmed.
+    expect(after.custom?.rankings[after.custom.groupOrder[1] ?? '']).toBeUndefined();
+    expect(after.matches[semiId]?.participantBId).toBeNull();
+    // The half-filled game leaves the field instead of haunting Field 2's queue.
+    expect(after.matches[semiId]?.state).toBe('WAITING');
+    expect(after.matches[semiId]?.fieldId).toBeNull();
+    expect(after.fields['2']?.matchId).toBeNull();
+  });
+
+  it('asks once per adjacent pair in a three-way tie', async () => {
+    const test = await makeStore();
+    createCustom(test.store, customInput(['A1', 'A2', 'A3', 'B1', 'B2', 'B3']));
+
+    // A level round robin: all three teams on 2 points with the same goals.
+    for (const [a, b] of [
+      ['A1', 'A2'],
+      ['A1', 'A3'],
+      ['A2', 'A3'],
+    ] as const) {
+      playMatch(test.store, gameBySides(test.store.state, a, b), '1', 1, 1);
+    }
+
+    playGroupB(test.store);
+
+    const groupA = test.store.state.custom?.groupOrder[0] ?? '';
+    const [a1, a2, a3] = ['A1', 'A2', 'A3'].map((name) => nameToId(test.store.state, name));
+    const ctx = adminCtx(test.store);
+
+    expect(pendingCustomTies(test.store.state).map((tie) => [tie.aId, tie.bId])).toEqual([
+      [a1, a2],
+      [a2, a3],
+    ]);
+
+    run(test.store, ctx, (s, c, mut) => {
+      resolveCustomTieBreak(s, { groupId: groupA, winnerId: a2 ?? '', loserId: a1 ?? '' }, c, mut);
+    });
+    expect(pendingCustomTies(test.store.state).map((tie) => [tie.aId, tie.bId])).toEqual([[a2, a3]]);
+
+    run(test.store, ctx, (s, c, mut) => {
+      resolveCustomTieBreak(s, { groupId: groupA, winnerId: a3 ?? '', loserId: a2 ?? '' }, c, mut);
+    });
+    expect(pendingCustomTies(test.store.state)).toEqual([]);
+    expect(test.store.state.custom?.rankings[groupA]).toEqual([a3, a2, a1]);
+  });
+
+  it('keeps a shootout answer across a store close and re-open', async () => {
+    const test = await makeStore();
+    createCustom(test.store, customInput(['A1', 'A2', 'A3', 'B1', 'B2', 'B3']));
+    playTiedGroupA(test.store);
+    playGroupB(test.store);
+
+    const groupA = test.store.state.custom?.groupOrder[0] ?? '';
+    const a1 = nameToId(test.store.state, 'A1');
+    const a2 = nameToId(test.store.state, 'A2');
+    const ctx = adminCtx(test.store);
+
+    run(test.store, ctx, (s, c, mut) => {
+      resolveCustomTieBreak(s, { groupId: groupA, winnerId: a2, loserId: a1 }, c, mut);
+    });
+
+    const before = test.store.state.custom;
+    const dir = test.dir;
+
+    await test.store.flush();
+    await test.store.adapter.close();
+    stores.length = 0;
+
+    const reopened = await TournamentStore.open(dir);
+
+    stores.push({
+      store: reopened,
+      dir,
+      dispose: async () => {
+        await reopened.flush();
+        await reopened.adapter.close();
+      },
+    });
+
+    expect(reopened.state.custom?.tieBreaks).toEqual(before?.tieBreaks);
+    expect(pendingCustomTies(reopened.state)).toEqual([]);
   });
 
   it('removes a waiting game and cleans the feeder wiring, but not a finished one', async () => {
@@ -382,5 +645,132 @@ describe('custom tournament', () => {
     if (input.custom) input.custom.groupGames = [{ a: 0, b: 3 }];
 
     expect(() => createCustom(test.store, input)).toThrow(/same group/);
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Final places: Verlängerung, then shootout                           */
+/* ------------------------------------------------------------------ */
+
+describe('final-place ties', () => {
+  /** Reach the final with a level score and the regulation clock expired. */
+  async function levelFinal(bScore: number): Promise<{ test: TestStore; finalId: string; ctx: ReturnType<typeof adminCtx> }> {
+    const test = await makeStore();
+
+    createCustom(test.store, customInput(['A1', 'A2', 'A3', 'B1', 'B2', 'B3']));
+    playGroupStage(test.store);
+    playMatch(test.store, findRoundGame(test.store.state, 'Semifinals', 0), '1', 3, 1);
+    playMatch(test.store, findRoundGame(test.store.state, 'Semifinals', 1), '1', 3, 1);
+
+    const finalId = findRoundGame(test.store.state, 'Placements', 0);
+    const ctx = adminCtx(test.store);
+
+    run(test.store, ctx, (s, c, m) => {
+      const match = s.matches[finalId];
+
+      if (!match) throw new Error('missing final');
+      assignMatchToField(s, finalId, '1', c, m);
+      updateScore(s, match, 'A', 2, c, m);
+      updateScore(s, match, 'B', bScore, c, m);
+      match.timer.expired = true;
+      m.matches.add(finalId);
+    });
+
+    expect(isCustomPlacementGame(test.store.state.matches[finalId])).toBe(true);
+
+    return { test, finalId, ctx };
+  }
+
+  it('refuses to finish a level final-place game until the Verlängerung is recorded', async () => {
+    const { test, finalId, ctx } = await levelFinal(2);
+    const match = test.store.state.matches[finalId];
+
+    expect(customOvertimeSeconds(match!)).toBe(match!.timer.periodDurationSec);
+    expect(pendingCustomPlaceTies(test.store.state).map((tie) => [tie.matchId, tie.stage])).toEqual([[finalId, 'overtime']]);
+
+    expect(() =>
+      run(test.store, ctx, (s, c, m) => {
+        finishMatch(s, { matchId: finalId, winner: null, force: false }, c, m);
+      }),
+    ).toThrow(/Verlängerung/);
+
+    // Even an explicit winner cannot skip the extra time.
+    expect(() =>
+      run(test.store, ctx, (s, c, m) => {
+        finishMatch(s, { matchId: finalId, winner: 'A', force: true }, c, m);
+      }),
+    ).toThrow(/Verlängerung/);
+  });
+
+  it('adds the extra-time goals to the score and awards the place once decided', async () => {
+    const { test, finalId, ctx } = await levelFinal(2);
+
+    run(test.store, ctx, (s, c, m) => {
+      recordCustomPlacementOvertime(s, { matchId: finalId, extraA: 1, extraB: 0 }, c, m);
+    });
+
+    const after = test.store.state.matches[finalId];
+
+    expect(after?.scoreA).toBe(3);
+    expect(after?.scoreB).toBe(2);
+    expect(after?.custom?.overtime).toEqual({
+      regulationA: 2,
+      regulationB: 2,
+      durationSec: customOvertimeSeconds(after!),
+    });
+    expect(pendingCustomPlaceTies(test.store.state)).toEqual([]);
+
+    run(test.store, ctx, (s, c, m) => {
+      finishMatch(s, { matchId: finalId, winner: null, force: false }, c, m);
+    });
+
+    expect(test.store.state.custom?.places.find((place) => place.place === 1)?.teamId).toBe(
+      after?.participantAId,
+    );
+  });
+
+  it('requires a shootout when the Verlängerung is level too', async () => {
+    const { test, finalId, ctx } = await levelFinal(2);
+
+    run(test.store, ctx, (s, c, m) => {
+      recordCustomPlacementOvertime(s, { matchId: finalId, extraA: 0, extraB: 0 }, c, m);
+    });
+
+    const match = test.store.state.matches[finalId];
+
+    expect(customOvertimeLevel(match!)).toBe(true);
+    expect(pendingCustomPlaceTies(test.store.state).map((tie) => [tie.matchId, tie.stage])).toEqual([
+      [finalId, 'shootout'],
+    ]);
+
+    expect(() =>
+      run(test.store, ctx, (s, c, m) => {
+        finishMatch(s, { matchId: finalId, winner: null, force: false }, c, m);
+      }),
+    ).toThrow(/shootout/i);
+
+    run(test.store, ctx, (s, c, m) => {
+      finishMatch(s, { matchId: finalId, winner: 'A', force: false }, c, m);
+    });
+
+    expect(test.store.state.custom?.places.find((place) => place.place === 2)?.teamId).toBe(
+      match?.participantBId,
+    );
+  });
+
+  it('refuses a second Verlängerung and rejects a game that is no longer level', async () => {
+    const { test, finalId, ctx } = await levelFinal(1);
+
+    expect(() =>
+      run(test.store, ctx, (s, c, m) => {
+        recordCustomPlacementOvertime(s, { matchId: finalId, extraA: 1, extraB: 0 }, c, m);
+      }),
+    ).toThrow(/level/);
+
+    // A decided game finishes normally, with no Verlängerung on the match.
+    run(test.store, ctx, (s, c, m) => {
+      finishMatch(s, { matchId: finalId, winner: null, force: false }, c, m);
+    });
+    expect(test.store.state.matches[finalId]?.custom?.overtime).toBeNull();
   });
 });

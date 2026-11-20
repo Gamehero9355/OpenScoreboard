@@ -82,7 +82,7 @@ export function CustomStructurePanel({ state, isAdmin }: { state: TournamentStat
   const rounds = bracketRounds(state).filter((bucket) => bucket.round >= 2);
 
   return (
-    <Panel title={t('host.customStructure')} flush>
+    <Panel title={t('host.customStructure')}>
       <div className="stack g3">
         <section className="stack g2">
           <h3 className="rb-group__title">{t('setup.step.groups')}</h3>

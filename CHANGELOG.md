@@ -14,6 +14,41 @@ claimed to do, not as a list of regressions that were shipped and later patched.
 
 ### Added
 
+- **Final places in a custom tournament are no longer awarded from a draw.** A placement game
+  that is level after regulation now needs a *Verlängerung* one half long; the host records its
+  goals in the end-match dialog and they are added to the score. If that is level too, a
+  shootout winner must be chosen before the place is assigned. Both steps are enforced by the
+  engine, and a warning on the host desk, the games tab and the results tab points to the open
+  games. Group games can still draw as before.
+
+- **Secure remote access through a standard Cloudflare Tunnel.** Two optional environment
+  variables, `PUBLIC_ORIGIN` (the exact public HTTPS origin, validated at start-up) and
+  `PUBLIC_HOST_ACCESS` (default `true`, set to `false` to keep the host interface local). The
+  existing HTTP cross-site and WebSocket upgrade checks now accept the configured public
+  origin alongside the LAN names; public requests never inherit loopback's automatic admin,
+  so remote visitors stay spectators and admin tokens are ignored when Host access is
+  disabled. Field operators, their PIN, LAN QR codes and local administration are unchanged.
+  See README §10.1 for the Windows tunnel configuration.
+
+- **An "All games" tab shows the whole run at a glance.** The games on a field
+  right now come first, the fixtures still to come sit in the middle, and the
+  played games are at the bottom, newest first. All three blocks use the same
+  score-sheet rows as the Results tab, so a game reads the same everywhere.
+- **Played games can be corrected from the Results tab's match history.** Every
+  history row has a "Correct score" button for the host, opening the same
+  correction dialog the field card uses; the played block of the new games tab
+  has it too. As on the field, a correction is refused once a later game has
+  already progressed.
+- **Level groups in a custom tournament now need a 4-metre shootout.** When
+  teams finish a group on the same number of points *and* the same goal
+  difference, the group's ranking stays unpublished and every game waiting on
+  it stays out of the match queue. A different goal difference decides the
+  place on its own. A
+  warning on the host desk opens a queue of the open pairs; the host picks who
+  won the 4-metre shootout for each, and the ranking, the later rounds and the
+  final places are re-derived immediately. Ending the event is refused while a
+  pair is still open, and the answers survive a reload and a reset like the
+  rest of the derived results.
 - **A new tournament format: "Custom tournament" (Eigenes Turnier).** For events
   that are not a bracket and not a league: the host builds the structure itself
   in the wizard. Any number of groups (each with its own roster, optionally
@@ -327,6 +362,11 @@ third-party action is trusted with a token that can write to the repository.
 
 ### Changed
 
+- **The display's schedule leads with the games being played now.** The running
+  order used to be one long table, so a hall viewer had to hunt for the current
+  game among the finished ones. A "Right now" band above the table now names the
+  teams, field and live score of every game on a field, and their rows in the
+  table are tinted so they stay findable when the band scrolls away.
 - **All three clock styles show what is on the fields.** The hall clock listed
   the running games under the time, but the other two dresses dropped them —
   a clock screen that said nothing about the hall it hangs in. The digital
@@ -496,6 +536,30 @@ third-party action is trusted with a token that can write to the repository.
 
 ### Fixed
 
+- **Results: the top blocks are spaced apart again and the `#` column starts at 1.** The
+  generic results page used a plain scroll container, so its header sat flush against the
+  first panel while the Radball branch used the 16px stack; both branches now use the same
+  stack. The results builder also reserved places 1–3 unconditionally, so a running event
+  with no champion yet numbered its first participant "4". It now fills the first free
+  places, leaving 1/2/3 to a decided champion, runner-up and third-place winner.
+- **A custom tournament no longer strands the next round on a field.** When a
+  group's ranking is held back — because a level group is waiting for its
+  4-metre shootout, or because a corrected group game was reopened — the games
+  reading that group's places stay "vs TBD" until it is settled again. The
+  warning now appears on the games and results tabs as well as the host desk,
+  the standings name the group that needs a shootout, and a game that loses a
+  side is taken off its field instead of sitting there half-finished.
+- **A corrected game no longer disappears from match history.** Correcting a
+  finished score deliberately reopens the match so its winner can be confirmed
+  again. Its history row now stays put with the new score and a "needs finishing"
+  marker, and the row's button becomes "End match" so it can be closed right
+  there. The game also stays in the "already played" block of the games tab.
+- **Saving a custom tournament no longer claims it has no participants.** The
+  shelf's roster check still read the per-field rosters, which the custom wizard
+  never fills -- its teams are typed into the groups. A complete custom setup
+  was therefore refused with "at least 2 participants" on save, and dropped
+  again when the shelf was read back from disk. Both checks now count the group
+  rosters, and the load list shows the right participant count too.
 - **The host desk now puts live work first.** The next ready match stays in
   the side rail, QR links start collapsed, and both field tabs show their clock
   and connected operator. The two finish actions now say whether the host is

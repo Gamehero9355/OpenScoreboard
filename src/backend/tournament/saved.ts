@@ -317,6 +317,22 @@ function customRounds(input: JsonValue | undefined): SavedCustomRound[] {
 }
 
 /**
+ * The wizard text that actually carries this format's roster. A custom
+ * tournament never fills fieldBulk: its teams are authored one CSV text per
+ * group, and both the save and the load path have to look there.
+ */
+function rosterTexts(setup: SavedTournamentSetup): string[] {
+  if (setup.format === 'custom-tournament') return (setup.customGroups ?? []).map((group) => group.csv);
+
+  return setup.format === 'radball' ? setup.radballBulk : setup.fieldBulk;
+}
+
+/** Roster rows in wizard roster text: blank blocks hold nobody. */
+function rosterRows(texts: string[]): number {
+  return texts.reduce((sum, text) => sum + (text.trim() ? text.split(/\r?\n/).length : 0), 0);
+}
+
+/**
  * A setup that would produce nothing the host could create is refused at save
  * time, not at load time: the wizard can only file a setup it already
  * considers valid, so a malformed entry on the shelf would only ever be the
@@ -337,8 +353,9 @@ function assertUsable(entry: { name: string; setup: SavedTournamentSetup }): voi
     throw new EngineError('BAD_REQUEST', 'A setup needs at least one playing field.');
   }
 
-  const roster = setup.format === 'radball' ? setup.radballBulk : setup.fieldBulk;
-  const rows = roster.reduce((sum, text) => sum + (text.trim() ? text.split(/\r?\n/).length : 0), 0);
+  const custom = setup.format === 'custom-tournament';
+  const roster = rosterTexts(setup);
+  const rows = rosterRows(roster);
 
   if (setup.format === 'radball' ? rows < 3 : rows < 2) {
     throw new EngineError(
@@ -370,7 +387,10 @@ function assertUsable(entry: { name: string; setup: SavedTournamentSetup }): voi
 
   for (const text of roster) {
     if (text.length > MAX_ROSTER_CHARS) {
-      throw new EngineError('BAD_REQUEST', `One field's roster is too long to save (max ${MAX_ROSTER_CHARS} characters).`);
+      throw new EngineError(
+        'BAD_REQUEST',
+        `One ${custom ? "group's" : "field's"} roster is too long to save (max ${MAX_ROSTER_CHARS} characters).`,
+      );
     }
   }
 
@@ -671,7 +691,7 @@ export function sanitiseSavedTournamentLibrary(
     const setup = sanitiseSavedTournamentSetup(value.setup);
 
     // A shelf entry with nothing to create is noise the host cannot act on.
-    if (setup.format === 'radball' ? countRows(setup.radballBulk) < 3 : countRows(setup.fieldBulk) < 2) {
+    if (rosterRows(rosterTexts(setup)) < (setup.format === 'radball' ? 3 : 2)) {
       continue;
     }
 
@@ -714,8 +734,4 @@ export function sanitiseSavedTournamentLibrary(
   }
 
   return { entries, order };
-}
-
-function countRows(bulk: string[]): number {
-  return bulk.reduce((sum, text) => sum + (text.trim() ? text.split(/\r?\n/).length : 0), 0);
 }

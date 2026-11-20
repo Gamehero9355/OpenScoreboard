@@ -45,6 +45,8 @@ import {
 } from '../components/dialogs';
 import { IconQr, IconSwap, IconUsers } from '../components/icons';
 import { openDecisionMatches } from '../lib/radball';
+import { CustomTieBanner } from '../components/CustomTieBanner';
+import { CustomPlaceTieBanner } from '../components/CustomPlaceTieBanner';
 import { eventLine } from '../lib/eventText';
 
 interface DialogState {
@@ -202,6 +204,9 @@ export function HostPage() {
           </Button>
         </p>
       ) : null}
+
+      <CustomTieBanner />
+      <CustomPlaceTieBanner />
 
       <div className="shell">
         <div className="shell__main">

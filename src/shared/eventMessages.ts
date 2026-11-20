@@ -80,6 +80,8 @@ export const EVENT_TEXTS = {
   'event.customPlaceDecided': '{team} takes place {n}.',
   'event.customChampion': 'Champion: {team}.',
   'event.customGameRemoved': 'Game removed from {round}.',
+  'event.customTieDecided': '{group}: {team} won the 4-metre shootout.',
+  'event.customOvertimeRecorded': '{round}: extra time {a}:{b} ({seconds} s).',
 
   /* --- fields and assignment --- */
   'event.matchAssigned': '{round} assigned to {field}.',

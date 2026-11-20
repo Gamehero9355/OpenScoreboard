@@ -205,6 +205,47 @@ describe('saving a tournament setup', () => {
     );
   });
 
+  it('files a custom tournament whose roster lives in the group CSVs', () => {
+    const s = state();
+
+    const customGroups = [
+      { name: 'Group A', csv: 'Anna,Bulls\nBen,Bulls', fieldId: null },
+      { name: 'Group B', csv: 'Cara,Cobras\nDan,Cobras', fieldId: null },
+    ];
+
+    const entry = saveTournamentSetup(
+      s,
+      {
+        name: 'City Open',
+        // The custom wizard never fills fieldBulk: that is exactly what used to
+        // make the shelf reject a complete setup.
+        setup: validSetup({ format: 'custom-tournament', fieldBulk: ['', ''], customGroups }),
+      },
+      ctx(),
+      createMutation(),
+    );
+
+    expect(entry.setup.customGroups).toEqual(customGroups);
+    expect(orderedSavedTournaments(s.savedTournaments).map((saved) => saved.name)).toEqual(['City Open']);
+
+    // The roster floor follows the groups, not the unused field rosters.
+    expect(() =>
+      saveTournamentSetup(
+        state(),
+        {
+          name: 'Empty custom',
+          setup: validSetup({
+            format: 'custom-tournament',
+            fieldBulk: ['', ''],
+            customGroups: [{ name: 'Group A', csv: '', fieldId: null }],
+          }),
+        },
+        ctx(),
+        createMutation(),
+      ),
+    ).toThrow(/at least 2 participants/);
+  });
+
   it('stops the shelf growing past its cap', () => {
     const s = state();
 
@@ -347,6 +388,34 @@ describe('normalising a saved setup', () => {
     expect(library.order).toEqual(['good']);
   });
 
+  it('keeps a custom setup across a shelf reload', () => {
+    const custom = (csvA: string, csvB: string) =>
+      validSetup({
+        format: 'custom-tournament',
+        fieldBulk: ['', ''],
+        customGroups: [
+          { name: 'Group A', csv: csvA, fieldId: null },
+          { name: 'Group B', csv: csvB, fieldId: null },
+        ],
+      });
+
+    const library = sanitiseSavedTournamentLibrary({
+      entries: {
+        full: {
+          name: 'Custom Cup',
+          setup: custom('Anna,Bulls\nBen,Bulls', 'Cara,Cobras\nDan,Cobras'),
+          createdAt: 1,
+          updatedAt: 2,
+        },
+        empty: { name: 'Empty', setup: custom('', '') },
+      },
+      order: ['full', 'empty'],
+    });
+
+    // The empty group drops, the authored one survives the disk round trip.
+    expect(orderedSavedTournaments(library).map((entry) => entry.name)).toEqual(['Custom Cup']);
+  });
+
   it('keeps the first of two entries with the same label', () => {
     const library = sanitiseSavedTournamentLibrary({
       entries: {
@@ -421,6 +490,29 @@ describe('the shelf and the wizard agree', () => {
     });
   });
 
+  it('shelves a fully authored custom tournament without touching fieldBulk', () => {
+    const draft = normaliseDraft(
+      rawJson({
+        ...createDraft(),
+        name: 'Custom Cup',
+        format: 'custom-tournament',
+        customGroups: [
+          { name: 'Group A', csv: 'Anna,Bulls\nBen,Bulls', fieldId: null },
+          { name: 'Group B', csv: 'Cara,Cobras\nDan,Cobras', fieldId: null },
+        ],
+        savedAt: 1,
+      }),
+    )!;
+
+    const setup = draftToSetup(draft);
+    expect(setup.fieldBulk.every((text) => !text.trim())).toBe(true);
+    expect(setup.customGroups?.map((group) => group.csv)).toEqual([
+      'Anna,Bulls\nBen,Bulls',
+      'Cara,Cobras\nDan,Cobras',
+    ]);
+    expect(() => saveTournamentSetup(state(), { name: 'Custom Cup', setup }, ctx(), createMutation())).not.toThrow();
+  });
+
   it('shelves an unreadable duration and increments box as the default, not as a failure', () => {
     const draft = normaliseDraft(rawJson({ ...createDraft(), durationInput: 'later', incrementsInput: '', savedAt: 1 }))!;
     const setup = draftToSetup(draft);
@@ -454,6 +546,21 @@ describe('the load list', () => {
     expect(facts.fields).toBe(2);
     // A 10-person roster on two fields, not four: blank field tabs do not count.
     expect(savedSetupFacts(entryWith({ fieldBulk: ['a\nb\nc', 'd\ne', 'x', 'y'] })).roster).toBe('5 participants');
+  });
+
+  it('counts a custom tournament from its groups, not its empty field rosters', () => {
+    const facts = savedSetupFacts(
+      entryWith({
+        format: 'custom-tournament',
+        fieldBulk: ['', ''],
+        customGroups: [
+          { name: 'Group A', csv: 'Anna\nBen', fieldId: null },
+          { name: 'Group B', csv: 'Cara\nDan', fieldId: null },
+        ],
+      }),
+    );
+
+    expect(facts.roster).toBe('4 participants');
   });
 
   it('calls out the one rule that differs, and only that one', () => {

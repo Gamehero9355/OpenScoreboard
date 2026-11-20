@@ -212,7 +212,9 @@ the wizard walks the structure in order — all of it authored before the event 
    references: a **team**, a **group place** ("Group A — 1st place"), or an **earlier game's
    winner/loser**. A game can also decide **final places** (winner 9th, loser 10th) — the final
    standings on the Standings tab collect those, champion included. A drawn group game is a
-   normal result; a round game always needs a winner, because it feeds a place or a slot.
+   normal result; a round game always needs a winner, because it feeds a place or a slot. A
+   **final-place game that ends level is not finished**: it needs a *Verlängerung* one half
+   long, and if that is level too a shootout decides the place (below).
 4. Match length and scoring, then review and create.
 
 Once the event runs, everything fills itself in: finish a group and its ranking publishes, the
@@ -221,6 +223,14 @@ re-derives everything that was waiting on it. The host desk shows the structure 
 (groups, rounds, final places); a game that has not started can be removed there, and anything
 else about the structure is changed the same way it was written — in the wizard, by replacing
 the tournament.
+
+**Level final-place games.** A group game may end in a draw, but a game that awards final
+places cannot: the server refuses to finish it while the score is level. A warning on the host
+desk, the *All games* and the *Results* tab lists every open final-place game and opens its
+end-match dialog. There the host records the goals scored in the **Verlängerung**, which lasts
+one half of the game; those goals are added to the official score. If it is still level, the
+dialog asks for a **shootout winner** before the place is assigned. Both steps are enforced on
+the server, so neither a spectator nor a stale host screen can hand out a place from a draw.
 
 ---
 
@@ -379,6 +389,159 @@ Data locations:
 * **Language**: English or German, chosen in **Settings → Language**. The host's choice follows to every phone, tablet and projector at once; and each device can pick its own without changing the hall.
 * A spectator page cannot be turned into a controller from the browser — the read-only
   downgrade is applied on the server, not in the UI.
+
+### 10.1 Secure remote access with Cloudflare Tunnel (optional)
+
+The app stays entirely local. A standard Cloudflare Tunnel simply gives remote browsers a
+public HTTPS address for the **same** local server — nothing is hosted in the cloud, no
+router ports are opened, and no second backend is involved. `cloudflared` runs on the host PC
+and dials out to Cloudflare; Cloudflare forwards requests back down the tunnel to the local
+HTTP/WebSocket server.
+
+| Item | Example |
+| --- | --- |
+| Public URL | `https://scoreboard.example.com` |
+| Service type (tunnel) | `HTTP` |
+| Local service | `http://localhost:3000` |
+| WebSocket endpoint | `wss://scoreboard.example.com/ws` |
+
+What becomes public: the spectator pages (`/`, `/bracket`, `/radball`, `/results`, `/games`,
+`/standings`, `/display`, `/print`), `/api/state`, `/api/health` and `/ws`. Field control links
+keep working remotely with their existing token and optional PIN. The host interface is
+local-only by default (below).
+
+#### Windows setup
+
+1. Install the tunnel client: `winget install --id Cloudflare.cloudflared`.
+2. Authenticate once: `cloudflared tunnel login`.
+3. Create a tunnel: `cloudflared tunnel create scoreboard`.
+4. Write `%USERPROFILE%\.cloudflared\config.yml` (replace the UUID and path with your own):
+
+   ```yaml
+   tunnel: 01234567-89ab-cdef-0123-456789abcdef
+   credentials-file: C:\Users\You\.cloudflared\01234567-89ab-cdef-0123-456789abcdef.json
+   ingress:
+     - hostname: scoreboard.example.com
+       service: http://localhost:3000
+     - service: http_status:404
+   ```
+
+   Do **not** set `originRequest.httpHostOverride`: the server needs the public `Host` header
+   to recognise which requests arrived through the tunnel. Leave WebSocket proxying at its
+   default (enabled). The only local port used is the scoreboard's own port; you do not need
+   to open another one.
+5. Point DNS at the tunnel:
+   `cloudflared tunnel route dns scoreboard scoreboard.example.com`.
+6. Pin the scoreboard's port so the tunnel never follows an auto-port fallback:
+
+   ```powershell
+   node dist/server/backend/index.js --port 3000 --no-auto-port
+   ```
+
+7. Set the two environment variables **before** starting the scoreboard (PowerShell):
+
+   ```powershell
+   $env:PUBLIC_ORIGIN = "https://scoreboard.example.com"
+   $env:PUBLIC_HOST_ACCESS = "false"
+   npm start
+   ```
+
+   To make them permanent for this user:
+
+   ```powershell
+   setx PUBLIC_ORIGIN https://scoreboard.example.com
+   setx PUBLIC_HOST_ACCESS false
+   ```
+
+   Example environment configuration (put this in your launcher, e.g. a `.bat`/PowerShell
+   script; the app does not load `.env` files itself):
+
+   ```text
+   PUBLIC_ORIGIN=https://scoreboard.example.com
+   PUBLIC_HOST_ACCESS=false
+   PORT=3000
+   ```
+
+8. Start the tunnel: `cloudflared tunnel --config C:\Users\You\.cloudflared\config.yml run scoreboard`.
+   For an always-on setup use a dashboard-managed tunnel and its service token:
+   `cloudflared service install <TOKEN>`.
+
+Open `https://scoreboard.example.com` to check the spectator view, and use
+`http://127.0.0.1:3000/host` on the host PC for administration.
+
+#### `PUBLIC_ORIGIN`
+
+The exact public origin, scheme + hostname and nothing else:
+
+* validated at start-up — a malformed value stops the server with a readable error;
+* only `https://` is accepted (in every environment), with no credentials, path, query,
+  fragment or non-default port, and not `localhost`/an IP address;
+* when set, the HTTP cross-site check and the WebSocket upgrade check accept that exact
+  origin *in addition to* the existing loopback/LAN names. `Sec-Fetch-Site`, the JSON
+  content-type check and the local Host/IP list are unchanged;
+* when unset, nothing changes: local/LAN behaviour is exactly as before, and remote
+  hosts/origins are still rejected.
+
+`X-Forwarded-Host`, `X-Forwarded-Proto` and arbitrary `Host`/`Origin` headers are never
+trusted to grant anything. A public origin is accepted only when the `Host` names the
+configured hostname *and* the `Origin` (or `Referer`) is exactly the configured HTTPS origin.
+
+#### `PUBLIC_HOST_ACCESS`
+
+Controls whether the Host interface may be reached through the public origin.
+
+* Unset (backwards compatible) or `true`: an admin token works from the public URL as it
+  always did from any reachable address — authentication is still required. Without a token
+  a public visitor is a spectator, never an admin.
+* `false` (recommended for a public tunnel): `/host` and the other management pages
+  (`/setup`, `/teams`, `/settings`) return **403**, and every admin-only API endpoint
+  (`/api/backup`, `/api/restore`, `/api/links`, `/api/system`, `/api/logs`, `/api/history`,
+  `/api/prune`, `/api/access/rotate` and the restricted exports) is refused too — including
+  direct requests that present a valid admin token. Live admin commands are downgraded as
+  well. Field operators and spectators are unaffected.
+
+This is enforced on the server for every request, not just by hiding links in the UI.
+Because a tunnel's TCP connection comes from loopback, the server deliberately does **not**
+treat a public request as the host PC: it uses the validated origin/Host pair (and Cloudflare's
+own request markers, only to withhold privileges). Local browser access on the host PC keeps
+its existing automatic admin.
+
+#### Roles through the tunnel
+
+| Who | How | Result |
+| --- | --- | --- |
+| Remote visitor, no token | Opens the public URL | Spectator; live scores and sync work, no commands |
+| Remote field operator | Opens the field QR link (token in the URL fragment, PIN if set) | Scores only on that field, exactly as on the LAN |
+| Remote admin | Admin token, only when `PUBLIC_HOST_ACCESS=true` | Full control as before |
+| Host PC / LAN | `http://127.0.0.1:3000` or the WLAN address | Unchanged: host admin on loopback, existing LAN rules |
+
+No privilege is ever granted from Cloudflare headers or a remote IP address. `access.json`
+is never served by any route. The frontend uses relative API paths and derives `wss:` from
+`https:` automatically, so no local IP is baked into remote pages; QR codes keep advertising
+the LAN address and continue to work exactly as before.
+
+#### Local operation without Cloudflare
+
+Nothing here is required for the normal offline setup. With both variables unset the server
+behaves exactly as documented above in §4/§10: LAN QR codes, mDNS and the local host dashboard
+are unchanged, and no code path needs internet access.
+
+#### Troubleshooting remote access
+
+* **`403` on a public page or API call** — check that `PUBLIC_ORIGIN` is exactly the
+  browser's HTTPS origin (no trailing path/port), and that the tunnel does not rewrite the
+  `Host` header (`httpHostOverride`). If you intended public Host access, set
+  `PUBLIC_HOST_ACCESS=true`; otherwise use the local URL for administration.
+* **The page loads but shows "Reconnecting"** — WebSockets must be allowed through the
+  tunnel. Confirm the ingress entry is `service: http://localhost:3000`, that WebSockets are
+  not disabled in Cloudflare, and that `wss://<public-host>/ws` reaches `/ws` locally. The
+  client reconnects and resyncs automatically once the path works.
+* **Local access still works, public does not** — the tunnel points at the wrong port. Start
+  with `--port 3000 --no-auto-port` and make `config.yml` match. From the host PC,
+  `curl http://127.0.0.1:3000/api/health` must answer before Cloudflare can.
+* **A remote browser is treated as the host** — the request did not carry the public
+  Host/Origin. Do not add `Cf-*` or `X-Forwarded-*` headers by hand; leave the default tunnel
+  request headers in place.
 
 ---
 

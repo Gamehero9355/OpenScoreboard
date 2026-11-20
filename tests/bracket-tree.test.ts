@@ -646,6 +646,23 @@ describe('knockout tree', () => {
     expect(layout.connectors.every((wire) => wire.kind === 'win')).toBe(true);
   });
 
+  it('does not draw a wire backwards inside one authored round', () => {
+    const sameRound = {
+      ...fixture(0, 2, null, null, { state: 'READY' }),
+      id: 'r1',
+      slotA: { kind: 'loser-of' as const, matchId: 'q1' },
+      slotB: { kind: 'bye' as const },
+      radball: null,
+    };
+
+    const layout = computeLayout(bracketRounds(state([...knockoutMatches(), sameRound])));
+
+    // q1 -> s1 and q2 -> s1 still cross a column; q1 -> r1 does not, and used to
+    // loop from one side of the column back to the other over the cards.
+    expect(layout.connectors).toHaveLength(2);
+    expect(layout.connectors.some((wire) => wire.key.startsWith('q1->r1'))).toBe(false);
+  });
+
   it('joins every wire to the card edge, not a PAD above it', () => {
     const knockoutState = state(knockoutMatches());
     const layout = computeLayout(bracketRounds(knockoutState));
