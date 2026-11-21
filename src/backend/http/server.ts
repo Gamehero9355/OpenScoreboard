@@ -29,6 +29,7 @@ import { qrPngDataUrl, qrSvg } from '../net/qr';
 import { adminLinks, type LinkContext } from '../net/links';
 import { listLogos, readLogo, type LogoFolder } from '../net/logos';
 import type { WsHub } from '../network/hub';
+import type { PublicSyncManager } from '../sync/manager';
 import { buildPublicState } from '../network/publicState';
 import { APP_VERSION } from '../store/store';
 
@@ -47,6 +48,8 @@ export interface HttpOptions {
   port: () => number;
   /** Validated PUBLIC_ORIGIN / PUBLIC_HOST_ACCESS, read once at start-up. */
   publicAccess: PublicAccessConfig;
+  /** Host-only control plane for the outbound public sync agent. */
+  publicSync: PublicSyncManager;
   log: (message: string) => void;
 }
 
@@ -421,6 +424,36 @@ export function createHttpServer(options: HttpOptions): HttpHandle {
     response
       .status(400)
       .json({ ok: false, code: 'BAD_REQUEST', error: 'kind must be admin or field-N (e.g. field-1)' });
+  }));
+
+  /* ---------------- public sync management (Host only) ---------------- */
+
+  app.get('/api/public-sync/status', requireAdmin, (_request, response) => {
+    response.setHeader('Cache-Control', 'no-store');
+    response.json(options.publicSync.status());
+  });
+
+  app.post('/api/public-sync/config', requireAdmin, asyncRoute(async (request, response) => {
+    // SAFETY: Express parsed the body with express.json; the manager validates
+    // every field before persisting anything.
+    const result = await options.publicSync.update(request.body as JsonValue);
+
+    if (!result.ok) {
+      response.status(400).json({ ok: false, error: result.error });
+
+      return;
+    }
+
+    response.json({ ok: true, status: result.status });
+  }));
+
+  app.post('/api/public-sync/snapshot', requireAdmin, (_request, response) => {
+    options.publicSync.triggerSnapshot();
+    response.json({ ok: true, status: options.publicSync.status() });
+  });
+
+  app.post('/api/public-sync/stop', requireAdmin, asyncRoute(async (_request, response) => {
+    response.json({ ok: true, status: await options.publicSync.stop() });
   }));
 
   /* ---------------- static client ---------------- */

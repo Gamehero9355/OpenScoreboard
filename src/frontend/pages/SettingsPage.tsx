@@ -8,8 +8,8 @@
  * without a terminal.
  */
 import { useEffect, useId, useState } from 'react';
-import type { JsonValue, Settings, SystemStatus } from '../../shared/types';
-import { isNumber, isRecord, isString, MAX_FIELDS } from '../../shared/types';
+import type { JsonValue, PublicSyncStatus, Settings, SystemStatus } from '../../shared/types';
+import { isBoolean, isNumber, isRecord, isString, MAX_FIELDS } from '../../shared/types';
 import { live } from '../lib/live';
 import { useLive, useNow } from '../lib/hooks';
 import { forgetAccess, resolveAccess } from '../lib/token';
@@ -40,7 +40,8 @@ type Tab =
   | 'backup'
   | 'transfer'
   | 'shortcuts'
-  | 'developer';
+  | 'developer'
+  | 'publicSync';
 
 /** Tab labels are catalogue keys so the rail follows the language. */
 const TABS: { id: Tab; label: MessageKey }[] = [
@@ -54,6 +55,7 @@ const TABS: { id: Tab; label: MessageKey }[] = [
   { id: 'transfer', label: 'export.results' },
   { id: 'shortcuts', label: 'dialog.shortcuts' },
   { id: 'developer', label: 'settings.developer' },
+  { id: 'publicSync', label: 'settings.publicSync' },
 ];
 
 /**
@@ -136,6 +138,7 @@ export function SettingsPage() {
         {tab === 'transfer' ? <TransferTab /> : null}
         {tab === 'shortcuts' ? <ShortcutsTab /> : null}
         {tab === 'developer' ? <DeveloperTab /> : null}
+        {tab === 'publicSync' ? <PublicSyncTab /> : null}
       </div>
     </div>
   );
@@ -1617,6 +1620,253 @@ function DeveloperTab() {
           <p className="hint">{t('settings.logHint')}</p>
         </div>
       </Panel>
+    </div>
+  );
+}
+
+/* ================================================================== */
+/* Public synchronization                                             */
+/* ================================================================== */
+
+const CONNECTION_KEYS: Record<PublicSyncStatus['connection'], MessageKey> = {
+  disabled: 'settings.publicSync.disabled',
+  idle: 'settings.publicSync.idle',
+  sending: 'settings.publicSync.sending',
+  ok: 'settings.publicSync.ok',
+  retrying: 'settings.publicSync.retrying',
+  error: 'settings.publicSync.error',
+};
+
+/** Parse the Host API answer without ever trusting its shape. */
+function readPublicSyncStatus(body: Record<string, JsonValue>): PublicSyncStatus | null {
+  const raw = isRecord(body.status) ? body.status : body;
+
+  if (
+    !isBoolean(raw.enabled) ||
+    !isBoolean(raw.publishing) ||
+    !isString(raw.endpoint) ||
+    !isString(raw.tournamentId) ||
+    !isBoolean(raw.tokenSet)
+  ) {
+    return null;
+  }
+
+  const value = raw.connection;
+
+  // SAFETY: membership in CONNECTION_KEYS is checked before the narrow cast.
+  const connection = isString(value) && Object.prototype.hasOwnProperty.call(CONNECTION_KEYS, value)
+    ? (value as PublicSyncStatus['connection'])
+    : 'disabled';
+
+  return {
+    enabled: raw.enabled,
+    publishing: raw.publishing,
+    endpoint: raw.endpoint,
+    tournamentId: raw.tournamentId,
+    tokenSet: raw.tokenSet,
+    connection,
+    lastSuccessAt: isNumber(raw.lastSuccessAt) ? raw.lastSuccessAt : null,
+    lastError: isString(raw.lastError) ? raw.lastError : null,
+    pending: isNumber(raw.pending) ? raw.pending : 0,
+    lastSeq: isNumber(raw.lastSeq) ? raw.lastSeq : 0,
+    lastAckedSeq: isNumber(raw.lastAckedSeq) ? raw.lastAckedSeq : 0,
+  };
+}
+
+/**
+ * Host-only control plane for the outbound mirror. The credential is typed into
+ * a password field, sent once over the authenticated local API and stored next
+ * to the other install secrets — it is never echoed back, logged or placed in
+ * tournament state. Polling shows the mirror's status, never the local one.
+ */
+function PublicSyncTab() {
+  const { t } = useI18n();
+  const [status, setStatus] = useState<PublicSyncStatus | null>(null);
+  const [enabled, setEnabled] = useState(false);
+  const [endpoint, setEndpoint] = useState('');
+  const [tournamentId, setTournamentId] = useState('');
+  const [token, setToken] = useState('');
+  const [dirty, setDirty] = useState(false);
+  const [stopping, setStopping] = useState(false);
+
+  const readStatus = async (): Promise<void> => {
+    const response = await fetch('/api/public-sync/status', {
+      headers: { ...tokenHeader(resolveAccess().token) },
+    });
+
+    const body = await jsonBody(response);
+
+    if (!response.ok) return;
+    const next = readPublicSyncStatus(body);
+
+    if (next) setStatus(next);
+  };
+
+  useEffect(() => {
+    void readStatus();
+    const timer = window.setInterval(() => void readStatus(), 5000);
+
+    return () => window.clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    if (!status || dirty) return;
+    setEnabled(status.enabled);
+    setEndpoint(status.endpoint);
+    setTournamentId(status.tournamentId);
+  }, [status, dirty]);
+
+  const call = async (path: string, payload: JsonValue): Promise<PublicSyncStatus | null> => {
+    const response = await fetch(path, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', ...tokenHeader(resolveAccess().token) },
+      body: JSON.stringify(payload),
+    });
+
+    const body = await jsonBody(response);
+
+    if (!response.ok || body.ok !== true) {
+      live.pushToast('error', isString(body.error) ? body.error : t('settings.rejected'));
+
+      return null;
+    }
+
+    const next = readPublicSyncStatus(body);
+
+    if (next) {
+      setStatus(next);
+      setDirty(false);
+    }
+
+    return next;
+  };
+
+  const save = async (): Promise<void> => {
+    const base = { enabled, endpoint, tournamentId };
+    const payload: JsonValue = token.trim() ? { ...base, token: token.trim() } : base;
+    const next = await call('/api/public-sync/config', payload);
+
+    if (next) {
+      setToken('');
+      live.pushToast('success', t('settings.publicSyncSaved'));
+    }
+  };
+
+  return (
+    <div className="stack">
+      <Panel title={t('settings.publicSyncPanel')}>
+        <div className="stack g4">
+          <p className="hint">{t('settings.publicSyncEnabledHint')}</p>
+          <div className="between">
+            <strong>{t('settings.publicSyncEnabled')}</strong>
+            <Switch
+              checked={enabled}
+              label={t('settings.publicSyncEnabled')}
+              onChange={(value) => {
+                setEnabled(value);
+                setDirty(true);
+              }}
+            />
+          </div>
+          <TextField
+            label={t('settings.publicSyncEndpoint')}
+            hint={t('settings.publicSyncEndpointHint')}
+            value={endpoint}
+            onChange={(event) => {
+              setEndpoint(event.target.value);
+              setDirty(true);
+            }}
+          />
+          <TextField
+            label={t('settings.publicSyncTournament')}
+            hint={t('settings.publicSyncTournamentHint')}
+            value={tournamentId}
+            onChange={(event) => {
+              setTournamentId(event.target.value);
+              setDirty(true);
+            }}
+          />
+          <label className="stack g1">
+            <span className="label">{t('settings.publicSyncToken')}</span>
+            <input
+              className="input"
+              type="password"
+              autoComplete="new-password"
+              value={token}
+              placeholder={t('settings.publicSyncTokenHint')}
+              onChange={(event) => {
+                setToken(event.target.value);
+                setDirty(true);
+              }}
+            />
+            <span className="hint">
+              {status?.tokenSet ? t('settings.publicSyncTokenSet') : t('settings.publicSyncTokenMissing')}
+            </span>
+          </label>
+          <div className="btn-row">
+            <Button tone="primary" size="sm" onClick={() => void save()}>
+              <IconSave size={12} /> {t('settings.publicSyncSave')}
+            </Button>
+            <Button
+              size="sm"
+              disabled={!status?.enabled}
+              onClick={() => {
+                void call('/api/public-sync/snapshot', {}).then((next) => {
+                  if (next) live.pushToast('success', t('settings.publicSyncSnapshotDone'));
+                });
+              }}
+            >
+              <IconRefresh size={12} /> {t('settings.publicSyncSnapshot')}
+            </Button>
+            <Button size="sm" tone="danger" disabled={!status?.enabled} onClick={() => setStopping(true)}>
+              <IconTrash size={12} /> {t('settings.publicSyncStop')}
+            </Button>
+          </div>
+        </div>
+      </Panel>
+
+      <Panel title={t('settings.publicSyncStatusPanel')}>
+        <div className="stack g3">
+          <div className="between">
+            <span>{t('settings.publicSyncStatus')}</span>
+            <Badge tone={status?.connection === 'ok' ? 'live' : status?.connection === 'error' ? 'danger' : 'neutral'}>
+              {t(CONNECTION_KEYS[status?.connection ?? 'disabled'])}
+            </Badge>
+          </div>
+          <div className="between">
+            <span>{t('settings.publicSyncLastSuccess')}</span>
+            <span className="mono">
+              {status?.lastSuccessAt ? formatDateTime(status.lastSuccessAt) : t('settings.publicSyncNever')}
+            </span>
+          </div>
+          <div className="between">
+            <span>{t('settings.publicSyncPending')}</span>
+            <span className="tnum">{status?.pending ?? 0}</span>
+          </div>
+          <div className="stack g1">
+            <span>{t('settings.publicSyncLastError')}</span>
+            <span className="hint mono">{status?.lastError ?? t('settings.publicSyncNoError')}</span>
+          </div>
+          <p className="hint">{t('settings.publicSyncLocalNote')}</p>
+        </div>
+      </Panel>
+
+      {stopping ? (
+        <ConfirmDialog
+          title={t('settings.publicSyncStopConfirm')}
+          confirmLabel={t('settings.publicSyncStop')}
+          tone="danger"
+          onCancel={() => setStopping(false)}
+          onConfirm={() => {
+            setStopping(false);
+            void call('/api/public-sync/stop', {}).then((next) => {
+              if (next) live.pushToast('success', t('settings.publicSyncStopped'));
+            });
+          }}
+          body={<p>{t('settings.publicSyncStopBody')}</p>}
+        />
+      ) : null}
     </div>
   );
 }

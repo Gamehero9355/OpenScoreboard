@@ -68,6 +68,7 @@ jobs:
         run: |
           $text = (Get-Content "dist/client/assets/*.js" -Raw) -join "`n"
           $text += (Get-Content "dist/client/index.html" -Raw)
+          $text += (Get-Content "dist/client/public.html" -Raw)
           $text += (Get-Content "dist/client/sw.js" -Raw)
           $allowed = @(
             "http://www.w3.org/2000/svg",
@@ -82,6 +83,11 @@ jobs:
           $bad = $found | Where-Object { $url = $_; -not ($allowed | Where-Object { $url.StartsWith($_) }) }
           if ($bad) {
             $bad | ForEach-Object { Write-Host "::error::remote reference in the client bundle: $_" }
+            exit 1
+          }
+          $publicBundle = (Get-Content "dist/client/assets/public-*.js" -Raw) -join "`n"
+          if ($publicBundle -match 'INGEST_TOKEN|PUBLIC_SYNC_TOKEN') {
+            Write-Host "::error::ingestion credential found in the public bundle"
             exit 1
           }
           Write-Host "client bundle is self-contained ($($found.Count) inert reference(s))"

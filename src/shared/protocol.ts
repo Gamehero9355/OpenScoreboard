@@ -7,6 +7,7 @@ import type { ClientHelloMessage, ClientMessage, DisplayScreen, FieldId, JsonVal
 import {
   CLOCK_STYLES,
   DISPLAY_SCREENS,
+  PUBLIC_DISPLAY_SCREENS,
   MAX_BREAK_DURATION_SEC,
   MAX_FIELDS,
   MIN_BREAK_DURATION_SEC,
@@ -16,6 +17,7 @@ import {
   isClockStyle,
   isDisplayScreen,
   isFieldId,
+  isPublicDisplayScreen,
   isNumber,
   isRecord,
   isString,
@@ -293,6 +295,12 @@ export function validateSettingsPatch(
       case 'displayScreen': {
         if (!isDisplayScreen(raw)) return invalid(`displayScreen must be one of ${DISPLAY_SCREENS.join(', ')}`);
         out.displayScreen = raw;
+        break;
+      }
+
+      case 'publicDisplayScreen': {
+        if (!isPublicDisplayScreen(raw)) return invalid(`publicDisplayScreen must be one of ${PUBLIC_DISPLAY_SCREENS.join(', ')}`);
+        out.publicDisplayScreen = raw;
         break;
       }
 

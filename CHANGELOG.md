@@ -14,6 +14,45 @@ claimed to do, not as a list of regressions that were shipped and later patched.
 
 ### Added
 
+- **Public Sync settings in the Host interface.** A new Settings tab enables or disables
+  publishing, sets the Cloudflare Worker URL and tournament ID, stores or replaces the ingestion
+  credential in `access.json`, and shows the mirror's connection state, last successful sync,
+  pending count and last error. Host-only API routes trigger a full snapshot or stop publishing
+  entirely; local tournament status stays separate and local functionality is unaffected.
+
+- **A separate display choice for the public website.** The Display panel now has a *Public
+  website* selector beside the field and "All fields" controls. It picks what the spectator
+  site's Display page shows — scores, pause, logo, clock, standings, schedule or rotation —
+  independently of the hall's projectors, so switching one never moves the other. The choice is
+  an admin command, travels in the public projection, and is defaulted to *Scores* for older
+  snapshots and agents. The public Display page now also draws the score boards itself for that
+  choice; it previously rendered an empty box because the shared screen view only handles the
+  non-board screens.
+
+- **Visitors can switch between standings and the schedule themselves.** The *Public website*
+  selector now offers *Standings & Schedule (switchable)*: the host picks it once and the
+  spectator gets two tabs on the big screen, with their choice remembered in local storage.
+  It is a public-only screen value (`switch`) — no command is sent — and the hall's own display
+  catalogue is unchanged.
+
+- **Public spectator frontend.** A second Vite entry builds `public.html` with a separate
+  `PublicTournamentProvider`. It reads the public snapshot from the Cloudflare API, opens the
+  public WebSocket, applies incremental events without a reload, reconnects with backoff and
+  refetches a snapshot on a sequence gap. It reuses the existing scoreboard, display, bracket,
+  games, results and standings components; only spectator routes exist, no credentials or
+  command code, and the local app is untouched. The Worker serves this as the public site and
+  no longer serves the local app's HTML.
+
+- **Outbound Public Sync Agent.** An optional, off-by-default agent publishes a read-only
+  public projection of the tournament to a Cloudflare Worker. It subscribes to store deltas,
+  projects only an explicit allowlist, writes envelopes to a durable SQLite outbox
+  (`public-sync.sqlite` in the data directory), and sends them with outbound HTTPS POST. Queues
+  survive restarts, failed requests retry with exponential backoff, a successful acknowledgement
+  is required before a row is removed, and sequence gaps trigger a fresh snapshot. The local
+  Host, Operator and offline behaviour is unchanged; no inbound connection or command path is
+  introduced. Configured with `PUBLIC_SYNC_ENABLED`, `PUBLIC_SYNC_ENDPOINT`,
+  `PUBLIC_SYNC_TOURNAMENT_ID` and `PUBLIC_SYNC_TOKEN` (see README §10.2).
+
 - **Final places in a custom tournament are no longer awarded from a draw.** A placement game
   that is level after regulation now needs a *Verlängerung* one half long; the host records its
   goals in the end-match dialog and they are added to the score. If that is level too, a
@@ -535,6 +574,26 @@ third-party action is trusted with a token that can write to the repository.
   through the sweep at 3075 lines.
 
 ### Fixed
+
+- **The public site no longer gets stuck on "Public API unavailable / Connecting…".** The
+  read-only client stored the browser's native `fetch` as an object method, so calling it bound
+  the wrong receiver and threw *Illegal invocation* on the first request; the error was swallowed
+  into a generic offline message. `fetch` is now wrapped in an arrow, transient failures are
+  retried with a short backoff, the loading state keeps the navigation visible and offers a Retry
+  button, and the Worker tolerates an older agent that has not published the new display setting.
+
+- **The public site now follows the host's language.** `useI18n()` read the language from the
+  local `live` client only, which the spectator site does not have — so every public screen fell
+  back to English even when the host had switched to German. The public snapshot's language is
+  now bridged into the shared hook, so all spectator screens repaint together when the host
+  changes it (a device's own saved override still wins, as on the local app).
+
+- **Public standings now show the groups and their real names.** The mirror published the
+  tables but not the group or phase identity, and hydration put every competition into a fake
+  Radball slice with no phases — so the public standings screen said *No groups in this
+  competition yet* while the tables were in the snapshot. Group and phase metadata is now
+  projected and hydrated into `custom` for custom tournaments and `radball` otherwise; older
+  snapshots still fall back to a single generated phase instead of a blank page.
 
 - **Results: the top blocks are spaced apart again and the `#` column starts at 1.** The
   generic results page used a plain scroll container, so its header sat flush against the

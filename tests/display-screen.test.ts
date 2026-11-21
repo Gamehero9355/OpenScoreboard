@@ -21,6 +21,7 @@ import {
   DISPLAY_SCREENS,
   displayMessageFor,
   displayScreenFor,
+  publicDisplayScreenOf,
   isDisplayScreen,
   screenAtBreak,
   type MatchState,
@@ -49,8 +50,9 @@ describe('the display screen value', () => {
     }
   });
 
-  it('defaults to the score board, so an untouched hall is unchanged', () => {
+  it('defaults to the score board, so an untouched hall and website are unchanged', () => {
     expect(DEFAULT_SETTINGS.displayScreen).toBe('scores');
+    expect(DEFAULT_SETTINGS.publicDisplayScreen).toBe('scores');
     expect(DEFAULT_SETTINGS.displayMessage).toBeNull();
   });
 });
@@ -118,7 +120,46 @@ describe('the display.setScreen command', () => {
   });
 });
 
+describe('the display.setPublicScreen command', () => {
+  it('reads as the board when a snapshot predates the setting', () => {
+    expect(publicDisplayScreenOf({ publicDisplayScreen: 'clock' })).toBe('clock');
+    expect(publicDisplayScreenOf({ publicDisplayScreen: 'switch' })).toBe('switch');
+    expect(publicDisplayScreenOf({ publicDisplayScreen: 'tv' })).toBe('scores');
+    expect(publicDisplayScreenOf(null)).toBe('scores');
+  });
+
+  it('is an admin command: publishing to the public site is a desk decision', () => {
+    expect(COMMANDS['display.setPublicScreen'].permission).toBe('admin');
+    expect(COMMANDS['display.setPublicScreen'].fieldScoped).toBe(false);
+  });
+
+  it('accepts every screen and refuses anything else', () => {
+    for (const screen of [...DISPLAY_SCREENS, 'switch']) {
+      const result = COMMANDS['display.setPublicScreen'].validate({ screen });
+      expect(result.ok, screen).toBe(true);
+
+      if (result.ok) expect(result.value).toEqual({ screen });
+    }
+
+    for (const bad of [undefined, null, '', 'score', 'SCORES', 7, {}]) {
+      const result = COMMANDS['display.setPublicScreen'].validate(rawJson({ screen: bad }));
+      expect(result.ok, JSON.stringify(bad)).toBe(false);
+    }
+  });
+});
+
 describe('the settings patch door', () => {
+  it('accepts the public website screen as an ordinary setting', () => {
+    const screen = validateSettingsPatch({ publicDisplayScreen: 'clock' }, DEFAULT_SETTINGS);
+    expect(screen.ok && screen.value.publicDisplayScreen).toBe('clock');
+
+    const switchable = validateSettingsPatch({ publicDisplayScreen: 'switch' }, DEFAULT_SETTINGS);
+    expect(switchable.ok && switchable.value.publicDisplayScreen).toBe('switch');
+
+    const bad = validateSettingsPatch({ publicDisplayScreen: 'tv' }, DEFAULT_SETTINGS);
+    expect(bad.ok).toBe(false);
+  });
+
   it('accepts a screen and a message as ordinary settings', () => {
     const screen = validateSettingsPatch({ displayScreen: 'standings' }, DEFAULT_SETTINGS);
     expect(screen.ok && screen.value.displayScreen).toBe('standings');

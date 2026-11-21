@@ -33,7 +33,17 @@
  * `tests/i18n.test.ts` asserts that one setter reaches every subscriber -- which
  * is the property that was missing and the one that makes the switch work.
  */
-import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react';
+import {
+  createContext,
+  createElement,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useSyncExternalStore,
+  type ReactElement,
+  type ReactNode,
+} from 'react';
 import {
   DEFAULT_LOCALE,
   hasMessage,
@@ -44,10 +54,31 @@ import {
   type MessageKey,
   type MessageParams,
 } from './i18n';
+import type { JsonValue } from '../../shared/types';
 import type { Translate } from '../../shared/matchUtils';
 import { useLive } from './hooks';
 
 const STORAGE_KEY = 'tsb.locale';
+
+/**
+ * Host language for frontends that do not use the local `live` client.
+ *
+ * The spectator site has its own read-only client, but every shared screen
+ * component calls `useI18n()` from here. `undefined` means "no bridge", so the
+ * local app keeps reading its own snapshot as before; a supplied value (even
+ * `null`, meaning the host has not chosen a language) wins over `useLive()`.
+ */
+const HostLocaleContext = createContext<string | null | undefined>(undefined);
+
+export function HostLocaleProvider({
+  language,
+  children,
+}: {
+  language: string | null | undefined;
+  children: ReactNode;
+}): ReactElement {
+  return createElement(HostLocaleContext.Provider, { value: language }, children);
+}
 
 export interface I18n {
   /** The language actually in use. */
@@ -139,13 +170,31 @@ function setOverride(next: Locale | null): void {
 /**
  * The active language and a `t()` bound to it.
  *
- * Reads the host's settings through `useLive`, so it re-renders when the host
- * changes the language, and reads this device's override from the shared store,
- * so it re-renders when *any* component changes it.
+ * Reads the host's settings through `useLive`, or through `HostLocaleProvider`
+ * on the public site which has no local client. Both re-render when the host
+ * changes the language. This device's override comes from the shared store, so
+ * changing it re-renders *every* component that shows text.
  */
+/**
+ * Where the host language comes from: a bridged value (public site) wins over
+ * the local client's snapshot; `undefined` means there is no bridge. Kept as a
+ * pure function so the precedence can be tested without a DOM.
+ */
+export function resolveHostLocale(
+  bridged: string | null | undefined,
+  fromLiveClient: JsonValue | undefined,
+): Locale {
+  return bridged !== undefined ? normaliseLocale(bridged) : normaliseLocale(fromLiveClient);
+}
+
 export function useI18n(): I18n {
   const snapshot = useLive();
-  const hostLocale = normaliseLocale(snapshot.state?.settings?.language);
+
+  const hostLocale = resolveHostLocale(
+    useContext(HostLocaleContext),
+    snapshot.state?.settings?.language,
+  );
+
   const deviceOverride = useSyncExternalStore(subscribe, getOverride, getOverride);
 
   const locale = deviceOverride ?? hostLocale ?? DEFAULT_LOCALE;

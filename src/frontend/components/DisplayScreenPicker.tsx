@@ -29,11 +29,12 @@
  */
 import { useState } from 'react';
 import type { CommandPayload } from '../../shared/commands';
-import type { ClockStyle, DisplayScreen, FieldId } from '../../shared/types';
+import type { ClockStyle, DisplayScreen, FieldId, PublicDisplayScreen } from '../../shared/types';
 import { isString } from '../../shared/types';
 import {
   CLOCK_STYLES,
   DISPLAY_SCREENS,
+  PUBLIC_DISPLAY_SCREENS,
   displayMessageFor,
   displayScreenFor,
   screenAtBreak,
@@ -54,7 +55,7 @@ import {
 } from '../lib/displayConsole';
 
 /** The name of every screen, in the app's own words. */
-export const DISPLAY_SCREEN_KEY: Record<DisplayScreen, MessageKey> = {
+export const DISPLAY_SCREEN_KEY: Record<PublicDisplayScreen, MessageKey> = {
   scores: 'display.screen.scores',
   pause: 'display.screen.pause',
   logo: 'display.screen.logo',
@@ -62,6 +63,7 @@ export const DISPLAY_SCREEN_KEY: Record<DisplayScreen, MessageKey> = {
   standings: 'display.screen.standings',
   results: 'display.screen.results',
   rotation: 'display.screen.rotation',
+  switch: 'display.screen.switch',
 };
 
 /** The name of every clock style, for the dropdown under the clock tile. */
@@ -308,6 +310,36 @@ export function DisplayScreenPicker({
               <span className="nowrap">{t('display.allFields')}</span>
             </button>
           </div>
+        </div>
+      ) : null}
+
+      {/* The public website has its own display. It sits beside "All fields"
+          on purpose: that row switches the hall's TVs, this one switches what
+          a spectator at home sees. Keeping them in the same panel means the
+          host thinks about "what the screens show" in one place, but they are
+          different settings and one never moves the other. Field operators do
+          not publish to the venue's public page, so they never see this row. */}
+      {isAdmin ? (
+        <div className="display-zone">
+          <p className="display-zone__label">{t('display.websiteLabel')}</p>
+          <select
+            className="input input--sm"
+            value={settings?.publicDisplayScreen ?? 'scores'}
+            disabled={!canControl}
+            aria-label={t('display.websiteChoose')}
+            onChange={(event) => {
+              void live.command('display.setPublicScreen', { screen: event.target.value }).then((result) => {
+                if (!result.ok) live.pushToast('warn', result.error ?? t('err.generic'));
+              });
+            }}
+          >
+            {PUBLIC_DISPLAY_SCREENS.map((screen) => (
+              <option key={screen} value={screen}>
+                {t(DISPLAY_SCREEN_KEY[screen])}
+              </option>
+            ))}
+          </select>
+          <p className="hint">{t('display.websiteHint')}</p>
         </div>
       ) : null}
 

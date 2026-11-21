@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 
@@ -67,6 +68,12 @@ export default defineConfig({
     sourcemap: false,
     chunkSizeWarningLimit: 900,
     rollupOptions: {
+      // Two independent entries: the local app and the read-only public site.
+      // They share React via the vendor chunk but never share a data client.
+      input: {
+        main: fileURLToPath(new URL('./src/frontend/index.html', import.meta.url)),
+        public: fileURLToPath(new URL('./src/frontend/public.html', import.meta.url)),
+      },
       output: {
         manualChunks: {
           vendor: ['react', 'react-dom'],

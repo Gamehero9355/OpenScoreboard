@@ -173,6 +173,10 @@ export function isPublicRequest(headers: IncomingHttpHeaders, origin: PublicOrig
 const HOST_PAGE_PREFIXES = ['/host', '/setup', '/teams', '/settings'];
 
 const HOST_API_PATHS = new Set([
+  '/api/public-sync/status',
+  '/api/public-sync/config',
+  '/api/public-sync/snapshot',
+  '/api/public-sync/stop',
   '/api/system',
   '/api/logs',
   '/api/links',

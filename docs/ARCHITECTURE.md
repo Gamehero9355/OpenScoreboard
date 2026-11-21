@@ -35,6 +35,14 @@ renders what the host says and sends commands the host validates.
 The engines are UI-free and testable in isolation, which is why the bracket and scoring rules
 have direct unit tests.
 
+**Public Sync Agent** (`src/backend/sync/*`, `src/shared/publicSync.ts`) is an *additional
+subscriber*, not another writer: `PublicSyncAgent` receives the same `DeltaListener` call as the
+hub, projects an explicit public allowlist, and appends envelopes to a private SQLite outbox in
+the data directory. Nothing in the engines, the store's mutation path, `dispatch.ts`, the hub or
+the HTTP routes changes for it. Delivery is outbound HTTPS only; Cloudflare can never reach the
+PC, and public clients have no command route. It is disabled by default and makes no network
+calls when unconfigured.
+
 ## 2. State, mutations, deltas
 
 ```ts

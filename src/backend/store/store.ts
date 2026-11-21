@@ -21,6 +21,7 @@ import {
   isClockStyle,
   isDisplayScreen,
   isFieldId,
+  isPublicDisplayScreen,
   isNumber,
   isRecord,
   isString,
@@ -1005,6 +1006,10 @@ function sanitiseDisplaySettings(state: TournamentState): void {
 
   if (!isDisplayScreen(settings.displayScreen)) {
     settings.displayScreen = 'scores';
+  }
+
+  if (!isPublicDisplayScreen(settings.publicDisplayScreen)) {
+    settings.publicDisplayScreen = 'scores';
   }
 
   if (settings.displayMessage === null || settings.displayMessage === undefined) {

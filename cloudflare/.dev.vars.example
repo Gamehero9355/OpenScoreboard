@@ -1,0 +1,3 @@
+# Copy to `.dev.vars` for `wrangler dev`. Never commit the real token.
+# Production: wrangler secret put INGEST_TOKEN
+INGEST_TOKEN=local-dev-token-change-me

@@ -7,12 +7,14 @@
 import type { JsonValue, RadballAgeCategory, TournamentFormat } from './types';
 import {
   DISPLAY_SCREENS,
+  PUBLIC_DISPLAY_SCREENS,
   MAX_FIELDS,
   MAX_MANUAL_MATCHES,
   MAX_PARTICIPANTS,
   MIN_FIELDS,
   isDisplayScreen,
   isFieldId,
+  isPublicDisplayScreen,
   isNumber,
   isRadballAgeCategory,
   isString,
@@ -2294,6 +2296,27 @@ export const COMMANDS = {
       }
 
       return valid(out);
+    },
+  },
+  /**
+   * Choose what the public spectator site's Display page shows.
+   *
+   * Deliberately separate from `display.setScreen`: the hall's projectors and
+   * the public mirror have different audiences. Changing one must never move
+   * the other, so this is its own command -- and an admin one, since a field
+   * operator has no business publishing to the venue's public page.
+   */
+  'display.setPublicScreen': {
+    permission: 'admin',
+    fieldScoped: false,
+    validate: (payload) => {
+      const p = obj(payload);
+
+      if (!isPublicDisplayScreen(p.screen)) {
+        return invalid(`screen must be one of ${PUBLIC_DISPLAY_SCREENS.join(', ')}`);
+      }
+
+      return valid({ screen: p.screen });
     },
   },
   'system.backup': {

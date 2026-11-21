@@ -1134,6 +1134,22 @@ export function isDisplayScreen(value: unknown): value is DisplayScreen {
 }
 
 /**
+ * The screens the public site can show. `switch` is public-only: it puts the
+ * standings and the schedule behind two tabs the visitor operates, so the host
+ * does not have to change the setting whenever the hall wants the other view.
+ * The hall's own projectors keep the ordinary `DisplayScreen` catalogue.
+ */
+export type PublicDisplayScreen = DisplayScreen | 'switch';
+
+/** Every screen the public website selector offers, in menu order. */
+export const PUBLIC_DISPLAY_SCREENS: PublicDisplayScreen[] = [...DISPLAY_SCREENS, 'switch'];
+
+/** True for a well-formed public display screen. */
+export function isPublicDisplayScreen(value: unknown): value is PublicDisplayScreen {
+  return isString(value) && isOneOf(PUBLIC_DISPLAY_SCREENS, value);
+}
+
+/**
  * The look of the clock screen: the hall clock with the games under it, a bare
  * digital readout, or an analog wall clock.
  */
@@ -1164,6 +1180,18 @@ export function displayScreenFor(
   const own = maps[target];
 
   return isDisplayScreen(own) ? own : fallback;
+}
+
+/**
+ * The screen the public spectator site shows. It has its own value so the host
+ * can leave the hall's projectors on the clock while the website runs the
+ * score board (or the other way round). An older snapshot without the field
+ * reads as the board, the same way the hall display does.
+ */
+export function publicDisplayScreenOf(
+  settings: { publicDisplayScreen?: JsonValue } | null | undefined,
+): PublicDisplayScreen {
+  return isPublicDisplayScreen(settings?.publicDisplayScreen) ? settings.publicDisplayScreen : 'scores';
 }
 
 /**
@@ -1235,6 +1263,14 @@ export interface Settings {
    * no per-field value yet.
    */
   displayScreen: DisplayScreen;
+  /**
+   * What the **public spectator site** shows on its Display page. Kept apart
+   * from `displayScreen` on purpose: the hall's projectors and the public
+   * mirror have different audiences, and changing one must never move the
+   * other. Defaults to the score board, so an untouched tournament publishes
+   * the board without the host having to open a second settings page.
+   */
+  publicDisplayScreen: PublicDisplayScreen;
   /**
    * Per-field display overrides, keyed by field id ('1', '2', ...). Each field
    * has its own TV/projector page and its own control to switch it between
@@ -1419,6 +1455,27 @@ export interface NetworkInfo {
   serverStartedAt: number;
   uptimeSec: number;
   driver: string;
+}
+
+/**
+ * Read-only view of the outbound Public Sync subsystem. Deliberately separate
+ * from `SystemStatus`: the local tournament can be healthy while publishing is
+ * disabled, retrying or failing, and the Host must be able to tell the two apart.
+ * Never contains the ingestion credential.
+ */
+export interface PublicSyncStatus {
+  enabled: boolean;
+  publishing: boolean;
+  endpoint: string;
+  tournamentId: string;
+  tokenSet: boolean;
+  /** disabled | idle | sending | ok | retrying | error — UI-local wording. */
+  connection: 'disabled' | 'idle' | 'sending' | 'ok' | 'retrying' | 'error';
+  lastSuccessAt: number | null;
+  lastError: string | null;
+  pending: number;
+  lastSeq: number;
+  lastAckedSeq: number;
 }
 
 export interface SystemStatus {

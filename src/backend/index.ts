@@ -15,6 +15,7 @@ import { isString } from '../shared/types';
 import { AccessControl, type SessionScope } from './auth/access';
 import { buildNetworkInfo } from './net/interfaces';
 import { loadPublicAccess } from './net/publicAccess';
+import { PublicSyncManager } from './sync/manager';
 import { type LinkContext } from './net/links';
 import { startMdns, type MdnsHandle } from './net/mdns';
 import { TournamentStore, APP_VERSION } from './store/store';
@@ -239,6 +240,8 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
 
   store.clientCounter = () => hub.clientStats();
 
+  const publicSync = new PublicSyncManager(dataDir, access, store, (message) => log.warn(message));
+
   const { app } = createHttpServer({
     store,
     access,
@@ -256,6 +259,7 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
     },
     port: () => actualPort,
     publicAccess,
+    publicSync,
     log: (message) => log.warn(message),
   });
 
@@ -310,6 +314,12 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
     );
   }
 
+  // The manager starts after the demo build so its first snapshot already
+  // describes the tournament the host will see. It owns the outbox and the
+  // agent; the host can reconfigure or stop publishing from Settings without
+  // touching the local tournament.
+  await publicSync.load();
+
   if (!options.quiet) printBanner(ready, store, access.adminToken, publicAccess);
 
   if (options.open) openBrowser(adminUrl);
@@ -326,6 +336,9 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
     clearInterval(timerScheduler);
     clearInterval(pruneScheduler);
     mdns?.stop();
+
+    publicSync.close();
+
     // Let every socket's close handler finish its store writes before the
     // final flush closes the storage adapter underneath them.
     await hub.shutdown();

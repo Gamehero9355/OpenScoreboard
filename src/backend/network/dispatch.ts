@@ -23,7 +23,7 @@ import type {
   TournamentFormat,
   TournamentState,
 } from '../../shared/types';
-import { isBoolean, isDisplayScreen, isNumber, isRecord, isString } from '../../shared/types';
+import { isBoolean, isDisplayScreen, isNumber, isPublicDisplayScreen, isRecord, isString } from '../../shared/types';
 import type { AccessControl, SessionScope } from '../auth/access';
 import type { TournamentStore } from '../store/store';
 import { EngineError } from '../util/errors';
@@ -1202,6 +1202,22 @@ export async function dispatchCommand(
             }
           }
 
+          m.settings = true;
+          m.urgency = 'immediate';
+        });
+        break;
+      }
+
+      /**
+       * Switch what the public spectator site shows. It is a global, admin-only
+       * choice stored beside the hall's display setting but never read by the
+       * hall's own DisplayPage -- so a hall on "clock" can still publish "scores".
+       */
+      case 'display.setPublicScreen': {
+        const screen = isPublicDisplayScreen(payload.screen) ? payload.screen : 'scores';
+
+        execute((s, _c, m) => {
+          s.settings.publicDisplayScreen = screen;
           m.settings = true;
           m.urgency = 'immediate';
         });

@@ -44,9 +44,15 @@ interface AccessFile {
    * whole four-digit space would be enumerable offline in milliseconds.
    */
   pinSalt: string | null;
+  /**
+   * Outbound Public Sync bearer credential. Kept here, next to the admin and
+   * operator tokens, so a tournament backup can never carry it and a committed
+   * config file never contains it. The value is only ever sent to Cloudflare.
+   */
+  publicSyncToken: string | null;
 }
 
-const ACCESS_VERSION = 2;
+const ACCESS_VERSION = 3;
 
 /** scrypt cost. 16 MiB of memory per guess, which is the point. */
 const SCRYPT_N = 16384;
@@ -111,6 +117,7 @@ export class AccessControl {
       operatorTokens: { '1': makeToken(18), '2': makeToken(18) },
       pinHash: null,
       pinSalt: null,
+      publicSyncToken: null,
     };
   }
 
@@ -192,6 +199,7 @@ export class AccessControl {
       operatorTokens: tokens,
       pinHash: isString(parsed.pinHash) ? parsed.pinHash : null,
       pinSalt: isString(parsed.pinSalt) ? parsed.pinSalt : null,
+      publicSyncToken: isString(parsed.publicSyncToken) && parsed.publicSyncToken !== '' ? parsed.publicSyncToken : null,
     };
   }
 
@@ -371,6 +379,17 @@ export class AccessControl {
 
   requiresPin(): boolean {
     return this.data.pinHash !== null;
+  }
+
+  /** The credential is returned only to server-side callers, never to a client. */
+  get publicSyncToken(): string | null {
+    return this.data.publicSyncToken;
+  }
+
+  async setPublicSyncToken(token: string | null): Promise<void> {
+    const value = token?.trim() ?? '';
+    this.data.publicSyncToken = value === '' ? null : value;
+    await this.save();
   }
 
   /** Resolve a bearer token into a scope. Returns null for unknown tokens. */

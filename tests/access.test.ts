@@ -556,4 +556,43 @@ describe('display screen switching', () => {
 
     await Promise.all([host.close(), field1.close(), field2.close(), spectator.close()]);
   }, 20000);
+
+  it('keeps the public website display separate from the hall displays', async () => {
+    const host = await open(await hostToken());
+    const operator = await open(await operatorToken('field-1'));
+    // These tests share one server; do not assume which screen an earlier test
+    // left on the hall. Capture it and assert it never moves.
+    const hallBefore = server.store.state.settings.displayScreen;
+
+    // The host publishes the clock to the website without touching the hall.
+    const published = await host.command('display.setPublicScreen', { screen: 'clock' });
+    expect(published.ok).toBe(true);
+    expect(server.store.state.settings.publicDisplayScreen).toBe('clock');
+    expect(server.store.state.settings.displayScreen).toBe(hallBefore);
+
+    const hall = await host.command('display.setScreen', { screen: 'standings' });
+    expect(hall.ok).toBe(true);
+    expect(server.store.state.settings.displayScreen).toBe('standings');
+    expect(server.store.state.settings.publicDisplayScreen).toBe('clock');
+
+    // Publishing is a desk decision: a field operator and a spectator are both
+    // refused, and a refusal changes nothing.
+    const operatorTry = await operator.command('display.setPublicScreen', { screen: 'logo' });
+    expect(operatorTry.ok).toBe(false);
+    expect(operatorTry.code).toBe('FORBIDDEN');
+
+    const spectator = await open('not-a-real-token');
+    const spectatorTry = await spectator.command('display.setPublicScreen', { screen: 'logo' });
+    expect(spectatorTry.ok).toBe(false);
+    expect(spectatorTry.code).toBe('FORBIDDEN');
+    expect(server.store.state.settings.publicDisplayScreen).toBe('clock');
+
+    // Leave the shared server as the other tests found it.
+    const reset = await host.command('display.setPublicScreen', { screen: 'scores' });
+    const hallReset = await host.command('display.setScreen', { screen: 'scores' });
+    expect(reset.ok).toBe(true);
+    expect(hallReset.ok).toBe(true);
+
+    await Promise.all([host.close(), operator.close(), spectator.close()]);
+  }, 20000);
 });

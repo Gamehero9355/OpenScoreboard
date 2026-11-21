@@ -1,0 +1,493 @@
+/**
+ * Public frontend tests.
+ *
+ * The browser cannot be rendered in this repository's node-only Vitest setup,
+ * so the data client is tested directly with injected fetch and WebSocket
+ * doubles, and routing/read-only guarantees are checked by reading the source.
+ */
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { PublicTournamentClient, type PublicSocket } from '../src/frontend/public/client';
+import { applyPublicChanges, stateFromPublic } from '../src/frontend/public/model';
+import type { PublicChanges, PublicSnapshotState } from '../src/shared/publicSync';
+import { isRealMatch } from '../src/shared/matchUtils';
+import { phaseViews } from '../src/frontend/lib/radball';
+import { resolveHostLocale } from '../src/frontend/lib/useI18n';
+
+const ROOT = process.cwd();
+
+const SYNC_ID = 'hall-1';
+
+const BASE = 'https://public.example.com';
+
+const SNAPSHOT: PublicSnapshotState = {
+  tournament: {
+    id: 't1',
+    name: 'Public Cup',
+    format: 'single-elimination',
+    status: 'RUNNING',
+    startedAt: 1,
+    completedAt: null,
+    championId: null,
+  },
+  fields: [{ id: '1', name: 'Field 1' }],
+  participants: [
+    { id: 'p1', name: 'Team A', team: null, seed: null, logo: null },
+    { id: 'p2', name: 'Team B', team: null, seed: null, logo: null },
+  ],
+  matches: [
+    {
+      id: 'm1',
+      tournamentId: 't1',
+      round: 0,
+      roundName: 'Final',
+      position: 0,
+      bracket: 'final',
+      state: 'WAITING',
+      participantAId: 'p1',
+      participantBId: 'p2',
+      scoreA: 0,
+      scoreB: 0,
+      winnerId: null,
+      fieldId: '1',
+      startedAt: null,
+      finishedAt: null,
+      halftimeScore: null,
+      timer: {
+        mode: 'down',
+        running: false,
+        anchorAt: null,
+        elapsedMs: 0,
+        period: 1,
+        periodCount: 2,
+        periodDurationSec: 300,
+        breakEndsAt: null,
+        expired: false,
+      },
+      radball: null,
+      custom: null,
+      shootout: null,
+    },
+  ],
+  standings: null,
+  settings: {
+    tournamentName: 'Public Cup',
+    language: 'en',
+    theme: 'dark',
+    primaryColor: '#2f6fe4',
+    accentColor: '#f1c21b',
+    logoDataUrl: null,
+    showSponsorBar: true,
+    invertDisplayColors: false,
+    displayScreen: 'scores',
+    publicDisplayScreen: 'scores',
+    clockStyle: 'classic',
+    fieldNames: ['Field 1'],
+    displayScreens: {},
+    displayMessages: {},
+  },
+  events: [],
+  publishedAt: 1000,
+};
+
+const SCORE_CHANGE: PublicChanges = {
+  matches: {
+    upserts: [{ ...SNAPSHOT.matches[0]!, scoreA: 3, state: 'RUNNING' }],
+    removals: [],
+  },
+};
+
+class FakeSocket implements PublicSocket {
+  readyState = 0;
+  onopen: (() => void) | null = null;
+  onmessage: ((event: { data: string }) => void) | null = null;
+  onclose: (() => void) | null = null;
+  onerror: (() => void) | null = null;
+  readonly sent: string[] = [];
+
+  constructor(readonly url: string) {}
+
+  send(data: string): void {
+    this.sent.push(data);
+  }
+
+  // The fake is driven by the test, not closed by the browser.
+  close(): void {
+    this.readyState = 3;
+  }
+
+  open(): void {
+    this.readyState = 1;
+    this.onopen?.();
+  }
+
+  drop(): void {
+    this.readyState = 3;
+    this.onclose?.();
+  }
+
+  message(raw: string): void {
+    this.onmessage?.({ data: raw });
+  }
+}
+
+interface Harness {
+  client: PublicTournamentClient;
+  sockets: FakeSocket[];
+  counts: { state: number; events: number };
+}
+
+function harness(events: PublicChanges[] = []): Harness {
+  const sockets: FakeSocket[] = [];
+  const counts = { state: 0, events: 0 };
+
+  const fetchImpl = async (input: RequestInfo | URL): Promise<Response> => {
+    const url = String(input);
+
+    if (url.includes('/api/state')) {
+      counts.state += 1;
+
+      return new Response(
+        JSON.stringify({ ok: true, seq: 1000, snapshotSeq: 1000, stateSeq: 1000, snapshot: SNAPSHOT }),
+        { status: 200 },
+      );
+    }
+
+    if (url.includes('/api/events')) {
+      counts.events += 1;
+      const after = Number(new URL(url).searchParams.get('after') ?? 0);
+      const stored = events.map((changes, index) => ({ seq: 1001 + index, changes }));
+
+      return new Response(JSON.stringify({ ok: true, seq: 1000 + stored.length, events: stored.filter((e) => e.seq > after) }), {
+        status: 200,
+      });
+    }
+
+    return new Response('not found', { status: 404 });
+  };
+
+  // SAFETY: the stub implements the fetch signature exactly, minus the init
+  // argument this client never passes to its GET requests.
+  const client = new PublicTournamentClient({
+    syncId: SYNC_ID,
+    baseUrl: BASE,
+    fetchImpl: fetchImpl as typeof fetch,
+    socketFactory: (url) => {
+      const socket = new FakeSocket(url);
+      sockets.push(socket);
+
+      return socket;
+    },
+    retryBaseMs: 5,
+    retryMaxMs: 20,
+  });
+
+  return { client, sockets, counts };
+}
+
+async function tick(ms = 30): Promise<void> {
+  await new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function source(relative: string): string {
+  return readFileSync(join(ROOT, relative), 'utf8');
+}
+
+describe('public routing', () => {
+  it('exposes only spectator routes', () => {
+    const app = source('src/frontend/public/App.tsx');
+
+    for (const route of ['/display', '/bracket', '/games', '/results']) {
+      expect(app, route).toContain(`case '${route.slice(1)}'`);
+    }
+
+    for (const forbidden of [
+      "case 'standings'",
+      "case 'host'",
+      "case 'field'",
+      "case 'setup'",
+      "case 'settings'",
+      "case 'teams'",
+    ]) {
+      expect(app, forbidden).not.toContain(forbidden);
+    }
+
+    expect(app).toContain("case 'public'");
+  });
+
+  it('shows only the four public navigation items', () => {
+    const pages = source('src/frontend/public/pages.tsx');
+    const nav = pages.slice(pages.indexOf('<nav className="nav"'), pages.indexOf('</nav>'));
+    expect(nav).toContain("item('/display'");
+    expect(nav).toContain("item('/bracket'");
+    expect(nav).toContain("item('/games'");
+    expect(nav).toContain("item('/results'");
+    expect(nav).not.toContain('/standings');
+    expect(nav).not.toContain("item('/'");
+  });
+
+  it('uses its own HTML entry and leaves the local app routes intact', () => {
+    expect(source('src/frontend/public.html')).toContain('/public-main.tsx');
+    const local = source('src/frontend/App.tsx');
+
+    for (const route of ["case 'host'", "case 'field'", "case 'setup'", "case 'settings'"]) {
+      expect(local, route).toContain(route);
+    }
+  });
+});
+
+describe('public language follows the host', () => {
+  it('prefers a bridged language over the local client, and English when the host has none', () => {
+    expect(resolveHostLocale('de', 'en')).toBe('de');
+    expect(resolveHostLocale(undefined, 'de')).toBe('de');
+    expect(resolveHostLocale(null, 'de')).toBe('en');
+    expect(resolveHostLocale(undefined, undefined)).toBe('en');
+  });
+
+  it('bridges the public snapshot language into the shared i18n hook', () => {
+    const app = readFileSync(join(ROOT, 'src/frontend/public/App.tsx'), 'utf8');
+    expect(app).toContain('HostLocaleProvider');
+    expect(app).toContain('usePublicSnapshot');
+    const i18n = readFileSync(join(ROOT, 'src/frontend/lib/useI18n.ts'), 'utf8');
+    expect(i18n).toContain('resolveHostLocale');
+    expect(i18n).toContain('HostLocaleContext');
+  });
+});
+
+describe('read-only public frontend', () => {
+  it('contains no command, mutation or credential code', () => {
+    const dir = join(ROOT, 'src/frontend/public');
+    const files = readdirSync(dir).filter((name) => name.endsWith('.ts') || name.endsWith('.tsx'));
+    expect(files.length).toBeGreaterThan(0);
+
+    for (const name of files) {
+      const text = readFileSync(join(dir, name), 'utf8');
+      expect(text, name).not.toContain('live.command');
+      expect(text, name).not.toContain('live.connect');
+      expect(text, name).not.toContain('INGEST_TOKEN');
+      expect(text, name).not.toContain('PUBLIC_SYNC_TOKEN');
+      expect(text, name).not.toMatch(/method:\s*['"]POST['"]/);
+    }
+  });
+});
+
+describe('public hydration', () => {
+  it('builds a compatible state and treats played fixtures as real matches', () => {
+    const state = stateFromPublic(SNAPSHOT);
+    expect(Object.keys(state.participants)).toHaveLength(2);
+    expect(Object.keys(state.matches)).toHaveLength(1);
+    expect(state.fields['1']?.name).toBe('Field 1');
+    expect(state.settings.tournamentName).toBe('Public Cup');
+    const played = stateFromPublic(applyPublicChanges(SNAPSHOT, SCORE_CHANGE));
+    expect(played.matches['m1']?.scoreA).toBe(3);
+    expect(isRealMatch(played.matches['m1']!)).toBe(true);
+  });
+
+  it('keeps the website display choice independent of the hall display', () => {
+    const snapshot: PublicSnapshotState = {
+      ...SNAPSHOT,
+      settings: { ...SNAPSHOT.settings, displayScreen: 'clock', publicDisplayScreen: 'results' },
+    };
+
+    const state = stateFromPublic(snapshot);
+    expect(state.settings.displayScreen).toBe('clock');
+    expect(state.settings.publicDisplayScreen).toBe('results');
+
+    const switchable = stateFromPublic({
+      ...SNAPSHOT,
+      settings: { ...SNAPSHOT.settings, publicDisplayScreen: 'switch' },
+    });
+
+    expect(switchable.settings.publicDisplayScreen).toBe('switch');
+  });
+
+  it('gives a custom tournament its named groups instead of an empty Radball competition', () => {
+    const snapshot: PublicSnapshotState = {
+      ...SNAPSHOT,
+      tournament: { ...SNAPSHOT.tournament!, format: 'custom-tournament' },
+      standings: {
+        tables: {
+          't1:cgroup:0': [
+            {
+              teamId: 'p1',
+              played: 1,
+              won: 1,
+              drawn: 0,
+              lost: 0,
+              goalsFor: 5,
+              goalsAgainst: 2,
+              goalDiff: 3,
+              points: 3,
+              rank: 1,
+              status: 'open',
+              note: null,
+            },
+          ],
+        },
+        rankings: {},
+        places: [],
+        groups: [
+          {
+            id: 't1:cgroup:0',
+            name: 'Group A',
+            teamIds: ['p1', 'p2'],
+            fieldId: '1',
+            doubleRoundRobin: false,
+            qualifies: 0,
+          },
+        ],
+        groupOrder: ['t1:cgroup:0'],
+        phases: [],
+        phaseOrder: [],
+      },
+    };
+
+    const state = stateFromPublic(snapshot);
+    expect(state.radball).toBeNull();
+    expect(state.custom?.groupOrder).toEqual(['t1:cgroup:0']);
+    expect(state.custom?.groups['t1:cgroup:0']?.name).toBe('Group A');
+    expect(state.custom?.tables['t1:cgroup:0']?.[0]?.points).toBe(3);
+  });
+
+  it('gives Radball tables a phase so the standings view can list their groups', () => {
+    const snapshot: PublicSnapshotState = {
+      ...SNAPSHOT,
+      standings: {
+        tables: {},
+        rankings: {},
+        places: [],
+        groups: [
+          {
+            id: 'g1',
+            name: 'Group A',
+            teamIds: ['p1', 'p2'],
+            fieldId: '1',
+            doubleRoundRobin: false,
+            qualifies: 1,
+          },
+        ],
+        groupOrder: ['g1'],
+        phases: [{ id: 'phase-1', name: 'Group stage', order: 0, groupIds: ['g1'] }],
+        phaseOrder: ['phase-1'],
+      },
+    };
+
+    const state = stateFromPublic(snapshot);
+    expect(state.custom).toBeNull();
+    expect(state.radball?.groups['g1']?.name).toBe('Group A');
+    expect(state.radball?.phases['phase-1']?.groupIds).toEqual(['g1']);
+    expect(phaseViews(state.radball!)).toHaveLength(1);
+  });
+});
+
+describe('public WebSocket client', () => {
+  it('resumes after a StrictMode-style stop/start', async () => {
+    const h = harness();
+    await h.client.start();
+    expect(h.counts.state).toBe(1);
+    expect(h.client.getSnapshot().state).not.toBeNull();
+
+    h.client.stop();
+    await h.client.start();
+
+    expect(h.counts.state).toBe(2);
+    expect(h.client.getSnapshot().state).not.toBeNull();
+    h.client.stop();
+  });
+
+  it('wraps the default fetch instead of storing it as a method', () => {
+    const client = new PublicTournamentClient({
+      syncId: SYNC_ID,
+      baseUrl: BASE,
+      socketFactory: (url) => new FakeSocket(url),
+    });
+
+    const stored = Object.getOwnPropertyDescriptor(client, 'fetchImpl')?.value;
+    expect(stored).toBeDefined();
+    expect(stored).not.toBe(globalThis.fetch);
+    client.stop();
+  });
+
+  it('retries a transient network failure', async () => {
+    let calls = 0;
+
+    // SAFETY: the stub implements the fetch signature the client uses.
+    const fetchImpl = (async () => {
+      calls += 1;
+
+      if (calls < 3) throw new Error('transient');
+
+      return new Response(JSON.stringify({ ok: true, snapshot: SNAPSHOT }), { status: 200 });
+    }) as typeof fetch;
+
+    const client = new PublicTournamentClient({
+      syncId: SYNC_ID,
+      baseUrl: BASE,
+      fetchImpl,
+      socketFactory: (url) => new FakeSocket(url),
+    });
+
+    await client.refresh();
+    expect(calls).toBe(3);
+    expect(client.getSnapshot().state).not.toBeNull();
+    client.stop();
+  });
+
+  it('reports an empty mirror instead of connecting forever', async () => {
+    const client = new PublicTournamentClient({
+      syncId: SYNC_ID,
+      baseUrl: BASE,
+      // SAFETY: the stub implements the fetch signature the client uses.
+      fetchImpl: (async () => new Response(JSON.stringify({ ok: true, snapshot: null }), { status: 200 })) as typeof fetch,
+      socketFactory: (url) => new FakeSocket(url),
+    });
+
+    await client.start();
+    expect(client.getSnapshot().connection).toBe('error');
+    expect(client.getSnapshot().error).toContain(SYNC_ID);
+    client.stop();
+  });
+
+  it('fetches the snapshot then applies incremental updates without a reload', async () => {
+    const h = harness([SCORE_CHANGE]);
+    await h.client.start();
+    expect(h.counts.state).toBe(1);
+    expect(h.client.getSnapshot().state?.matches['m1']?.scoreA).toBe(0);
+    expect(h.sockets).toHaveLength(1);
+    expect(h.sockets[0]?.url).toBe('wss://public.example.com/ws?syncId=hall-1');
+
+    h.sockets[0]!.open();
+    h.sockets[0]!.message(JSON.stringify({ type: 'event', seq: 1001 }));
+    await tick();
+
+    expect(h.counts.events).toBeGreaterThan(0);
+    expect(h.client.getSnapshot().seq).toBe(1001);
+    expect(h.client.getSnapshot().state?.matches['m1']?.scoreA).toBe(3);
+    h.client.stop();
+  });
+
+  it('reconnects automatically after a dropped socket', async () => {
+    const h = harness();
+    await h.client.start();
+    h.sockets[0]!.open();
+    const reconnectsBefore = h.client.getSnapshot().reconnects;
+    h.sockets[0]!.drop();
+    expect(h.client.getSnapshot().connection).toBe('reconnecting');
+    await tick(60);
+    expect(h.sockets).toHaveLength(2);
+    expect(h.client.getSnapshot().reconnects).toBeGreaterThan(reconnectsBefore);
+    h.client.stop();
+  });
+
+  it('requests a fresh snapshot after a sequence gap', async () => {
+    const h = harness();
+    await h.client.start();
+    const before = h.counts.state;
+    h.sockets[0]!.open();
+    h.sockets[0]!.message(JSON.stringify({ type: 'event', seq: 1100 }));
+    await tick();
+    expect(h.counts.state).toBeGreaterThan(before);
+    h.client.stop();
+  });
+});

@@ -23,6 +23,9 @@ export const DEFAULT_SETTINGS: Settings = {
   // overrides start empty, so every field display falls back to this until the
   // host or its operator picks something else.
   displayScreen: 'scores',
+  // The public mirror has its own choice: switching the hall's TVs never
+  // changes what a spectator at home sees, and vice versa.
+  publicDisplayScreen: 'scores',
   displayScreens: {},
   displayMessages: {},
   displayMessage: null,

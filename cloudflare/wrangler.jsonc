@@ -1,0 +1,42 @@
+/**
+ * Public Sync Worker configuration.
+ *
+ * `exports` is the current declarative way to register a SQLite-backed
+ * Durable Object. It is mutually exclusive with the legacy `migrations` array.
+ * Regenerate `worker-configuration.d.ts` after changing bindings:
+ *   npm run cf-typegen
+ */
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "openscoreboard-public-sync",
+	"main": "src/index.ts",
+	"compatibility_date": "2026-11-19",
+	"exports": {
+		"TournamentDurableObject": {
+			"type": "durable-object",
+			"storage": "sqlite"
+		}
+	},
+	"durable_objects": {
+		"bindings": [
+			{
+				"name": "TOURNAMENT_MIRROR",
+				"class_name": "TournamentDurableObject"
+			}
+		]
+	},
+	"assets": {
+		"directory": "../dist/client",
+		"binding": "ASSETS",
+		"run_worker_first": true,
+		"not_found_handling": "single-page-application",
+		// The Worker rewrites every navigation to /public.html. Without this,
+		// Assets redirects /public.html -> /public, which the Worker rewrites
+		// again: an infinite redirect loop in the browser.
+		"html_handling": "none"
+	},
+	"observability": {
+		"enabled": true
+	},
+	"upload_source_maps": true
+}

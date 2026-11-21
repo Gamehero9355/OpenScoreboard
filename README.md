@@ -543,6 +543,78 @@ are unchanged, and no code path needs internet access.
   Host/Origin. Do not add `Cf-*` or `X-Forwarded-*` headers by hand; leave the default tunnel
   request headers in place.
 
+### 10.2 Outbound public sync (Cloudflare Worker + Durable Object)
+
+A second, independent option publishes a **read-only public mirror** to a Cloudflare Worker.
+Unlike the tunnel in §10.1, this one needs no inbound path at all: the PC only ever makes
+outbound HTTPS POST requests to the Worker, and Cloudflare has no way to connect back to the
+scoreboard. The local app remains the authority and works exactly as before with the internet
+unplugged.
+
+Enable it with environment variables **before** starting the app (the app does not load
+`.env` files):
+
+```powershell
+$env:PUBLIC_SYNC_ENABLED = "true"
+$env:PUBLIC_SYNC_ENDPOINT = "https://your-worker.example.com/api/ingest"
+$env:PUBLIC_SYNC_TOURNAMENT_ID = "hall-1"      # public channel id, 3-64 lowercase chars
+$env:PUBLIC_SYNC_TOKEN = "<ingest secret>"     # set with wrangler secret put on the Worker
+npm start
+```
+
+| Variable | Meaning |
+| --- | --- |
+| `PUBLIC_SYNC_ENABLED` | `true`/`false`; **off by default**. Off means no outbox file and no network calls. |
+| `PUBLIC_SYNC_ENDPOINT` | Full HTTPS ingestion URL, ending in `/api/ingest`. No credentials, query or fragment. |
+| `PUBLIC_SYNC_TOURNAMENT_ID` | The public channel id; the agent uses it as the Worker's `syncId`. |
+| `PUBLIC_SYNC_TOKEN` | Bearer credential. Environment only — never in `access.json`, tournament data, the frontend bundle, logs or a committed config file. |
+| `PUBLIC_SYNC_RETRY_BASE_MS`, `PUBLIC_SYNC_RETRY_MAX_MS` | Optional retry backoff bounds (defaults 1000 ms / 60000 ms). |
+
+How it behaves:
+
+* The agent subscribes to `TournamentStore` deltas. A pure allowlist in `src/shared/publicSync.ts`
+  projects only public slices (tournament, fields, participant names, matches, standings,
+  display settings and a curated activity window). Internal state — tokens, join links, local
+  network details, operator identities, team library, saved setups, score history and notes —
+  is never projected.
+* Each envelope has a schema version, a unique event id, the tournament id and a monotonic
+  local sequence. Envelopes are written to a durable SQLite outbox
+  (`<data-dir>/public-sync.sqlite`) **before** any network call.
+* Outbound HTTPS POST is the only network operation. A queued row is deleted only after
+  Cloudflare answers `ok: true`; a duplicate acknowledgement counts as durable success.
+  Failures retry with exponential backoff and survive restarts.
+* A sequence gap, a stale snapshot or a recovery response makes the agent push a fresh full
+  snapshot, which replaces older queued events.
+* The store listener writes one small row and defers all I/O; scoring, operators, displays,
+  Host pages and offline operation are unchanged. No command path exists on the Worker.
+
+A separate **public spectator site** is built from `src/frontend/public/` into
+`dist/client/public.html` and served by the Worker for `/`, `/display`, `/bracket`, `/games`,
+`/results` and `/standings`. It has its own `PublicTournamentProvider`, fetches
+`/api/state?syncId=…`, opens `/ws?syncId=…` and applies incremental events in place. The
+`syncId` can be supplied as `?syncId=<tournament-id>` (default `hall-1`). It contains no
+credentials, no Host/Operator routes, no controls and no command path; the local app and all
+its routes are unchanged.
+
+What the public site's **Display** page shows is chosen in the Host's **Display panel**, in the
+*Public website* row beside the field and "All fields" controls. That choice is independent of
+the hall's projectors: the hall can stay on the clock while the website runs the score board.
+It is an admin-only setting (`display.setPublicScreen`), is published with the ordinary settings
+delta, and defaults to *Scores* when an older snapshot or agent does not carry it.
+
+The Host can manage all of this from **Settings → Public Sync**: enable or disable publishing,
+set the Worker URL and tournament ID, enter or replace the ingestion credential, see the mirror's
+connection state, last successful sync, pending count and last error, queue a full snapshot, or
+stop publishing entirely (which discards unsent public events). The credential is typed into a
+password field, sent once to the local authenticated API and stored in `access.json` with the
+other install secrets — never in tournament state, the frontend bundle or logs. Non-secret
+settings live in `<data-dir>/public-sync.json`. A public visitor cannot reach any of these
+screens or endpoints. Local scoring, operators, displays and every existing route are unchanged
+whether publishing is on or off.
+
+The Worker and its local setup are documented in `cloudflare/README.md`. Nothing is deployed
+automatically.
+
 ---
 
 ## 11. Troubleshooting
