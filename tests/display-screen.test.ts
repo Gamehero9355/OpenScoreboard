@@ -120,6 +120,27 @@ describe('the display.setScreen command', () => {
   });
 });
 
+describe('the display.setClockStyle command', () => {
+  it('is an operator command, like the screen switch it belongs to', () => {
+    expect(COMMANDS['display.setClockStyle'].permission).toBe('operator');
+    expect(COMMANDS['display.setClockStyle'].fieldScoped).toBe(false);
+  });
+
+  it('accepts every clock style and refuses anything else', () => {
+    for (const style of CLOCK_STYLES) {
+      const result = COMMANDS['display.setClockStyle'].validate({ style });
+      expect(result.ok, style).toBe(true);
+
+      if (result.ok) expect(result.value.style).toBe(style);
+    }
+
+    for (const bad of [undefined, null, '', 'sundial', 'ANALOG', 7, {}]) {
+      const result = COMMANDS['display.setClockStyle'].validate(rawJson({ style: bad }));
+      expect(result.ok, JSON.stringify(bad)).toBe(false);
+    }
+  });
+});
+
 describe('the display.setPublicScreen command', () => {
   it('reads as the board when a snapshot predates the setting', () => {
     expect(publicDisplayScreenOf({ publicDisplayScreen: 'clock' })).toBe('clock');

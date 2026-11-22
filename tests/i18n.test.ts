@@ -28,6 +28,11 @@ import { DEFAULT_SETTINGS } from '../src/backend/tournament/defaults';
 const ALL_KEYS = Object.keys(MESSAGES.en) as MessageKey[];
 
 describe('the catalogue', () => {
+  it('calls the tournament tab just Tournament in both languages', () => {
+    expect(MESSAGES.en['nav.setup']).toBe('Tournament');
+    expect(MESSAGES.de['nav.setup']).toBe('Turnier');
+  });
+
   it('offers English and German, named as each language names itself', () => {
     expect([...LOCALES]).toEqual(['en', 'de']);
     expect(LOCALE_NAMES.en).toBe('English');

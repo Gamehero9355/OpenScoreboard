@@ -136,6 +136,42 @@
   min-height: 0;
 }
 
+/* --- one field console: scores + clock inside a single panel ------------- */
+
+.op__console {
+  width: 100%;
+}
+.op__console .panel__body--flush {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: 0;
+}
+.op__console .op__players {
+  gap: 0;
+}
+
+/* The operator scores with one hand on a phone: the increment keys share the
+   whole width of their team's half instead of hugging its left edge. Two, three
+   or four configured keys all spread out to nearly fill the column; they only
+   wrap when a hall configures so many that 44px apiece would not fit. */
+.op__main .score__controls .btn-row {
+  /* The shared field card right-aligns the last side, which shrinks its button
+     row to content width. Stretch it so both teams get the same full half. */
+  align-self: stretch;
+  gap: var(--space-2);
+}
+.op__main .score__controls .btn {
+  flex: 1 1 0;
+  min-width: var(--touch);
+  min-height: var(--touch-lg);
+  padding-inline: var(--space-1);
+  font-size: var(--step-1);
+  font-weight: 750;
+  font-variant-numeric: tabular-nums lining-nums;
+  font-feature-settings: 'tnum' 1, 'lnum' 1;
+}
+
 /* --- one player card ---------------------------------------------------- */
 
 .op-card {
@@ -143,16 +179,18 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
-  border: 1px solid var(--line-strong);
-  border-radius: 16px;
-  background: linear-gradient(180deg, var(--surface), color-mix(in srgb, var(--surface) 93%, #000 7%));
+  border: 0;
+  border-radius: 0;
+  background: transparent;
   overflow: hidden;
-  box-shadow: var(--shadow-1);
-  transition: border-color 160ms var(--ease), box-shadow 160ms var(--ease);
+  box-shadow: none;
+  transition: background 160ms var(--ease);
+}
+.op-card + .op-card {
+  border-top: 1px solid var(--line);
 }
 .op-card--leading {
-  border-color: color-mix(in srgb, var(--live) 60%, var(--line-strong));
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 0 0 3px color-mix(in srgb, var(--live) 16%, transparent), 0 12px 28px rgba(0, 0, 0, 0.3);
+  background: color-mix(in srgb, var(--live) 9%, transparent);
 }
 .op-card--trailing {
   opacity: 0.96;
@@ -191,40 +229,50 @@
 }
 
 .op-card__buttons {
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: 1fr;
-  gap: 1px;
-  background: var(--line-strong);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding: var(--space-3);
   border-top: 1px solid var(--line-strong);
 }
 
+/* Same rectangular, raised buttons as the field controls on the host desk --
+   just wider, so a scorer can hit the right increment in a hurry. */
 .op-plus {
+  flex: 1 1 76px;
+  min-width: 76px;
   min-height: var(--touch-lg);
-  background: var(--surface-2);
-  border: 0;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: linear-gradient(180deg, var(--surface-2), var(--surface));
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35), 0 4px 12px rgba(0, 0, 0, 0.18);
   color: var(--text);
-  font-size: var(--step-3);
+  font-size: var(--step-2);
   font-weight: 800;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
   cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: var(--space-1);
-  transition: background 100ms var(--ease), transform 100ms var(--ease);
+  gap: var(--space-2);
+  transition: background 140ms var(--ease), border-color 140ms var(--ease), transform 140ms var(--ease), box-shadow 140ms var(--ease);
 }
 .op-plus:hover:not(:disabled) {
   background: var(--surface-3);
+  border-color: color-mix(in srgb, var(--line-strong) 60%, var(--text-dim) 40%);
 }
 .op-plus:active:not(:disabled) {
   background: var(--brand);
   color: var(--brand-ink);
-  transform: scale(0.98);
+  transform: translateY(1px);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
 }
 .op-plus:disabled {
   opacity: 0.4;
   cursor: not-allowed;
+  box-shadow: none;
 }
 .op-plus__sign {
   font-size: var(--step-1);
@@ -234,6 +282,7 @@
 .op-plus--minus {
   color: var(--danger);
   font-size: var(--step-2);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--danger) 12%, var(--surface-2)), var(--surface));
 }
 
 /* --- clock + transport --------------------------------------------------- */
@@ -385,21 +434,17 @@
   box-shadow: var(--shadow-1);
 }
 
-/* --- side rail (wide screens; on a phone it opens with the toggle) --------- */
+/* --- side rail: the queue and the display switch live here on every screen --
+   the operator needs both during a match, not behind a toggle. On a phone they
+   stack under the scoring controls; on a wide screen the rail sits beside them. */
 
 .op__rail {
-  display: none;
+  display: flex;
   flex-direction: column;
   gap: var(--space-3);
   flex: 0 0 320px;
   min-width: 0;
   padding: var(--space-3);
-}
-
-/* The toggle is the phone's way in; on a wide screen the rail is already
-   there, so the button that opens it would only repeat what is visible. */
-.op--keys-open .op__rail {
-  display: flex;
 }
 
 .op-panel {
@@ -617,6 +662,10 @@
     /* A long club name must wrap inside its half rather than push the row wider
        than the panel it is supposed to match. */
     min-width: 0;
+  }
+  .op-card + .op-card {
+    border-top: 0;
+    border-left: 1px solid var(--line);
   }
 }
 

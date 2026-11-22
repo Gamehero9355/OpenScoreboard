@@ -80,6 +80,7 @@ export function DisplayScreenPicker({
   fieldIds,
   activeField,
   density = 'rail',
+  showPublicWebsite = true,
 }: {
   /** The field screens this picker edits. The host passes every field, an operator its own. */
   fieldIds: FieldId[];
@@ -94,6 +95,12 @@ export function DisplayScreenPicker({
    * operator's phone in one hand (two tiles a row, so the labels stay large).
    */
   density?: 'rail' | 'sheet';
+  /**
+   * The public mirror is a desk decision. The host page offers it; a field
+   * operator changes only what their own display shows, so the operator page
+   * hides the whole section even when an admin happens to be logged in there.
+   */
+  showPublicWebsite?: boolean;
 }) {
   const snapshot = useLive();
   const { t } = useI18n();
@@ -319,7 +326,7 @@ export function DisplayScreenPicker({
           host thinks about "what the screens show" in one place, but they are
           different settings and one never moves the other. Field operators do
           not publish to the venue's public page, so they never see this row. */}
-      {isAdmin ? (
+      {isAdmin && showPublicWebsite ? (
         <div className="display-zone">
           <p className="display-zone__label">{t('display.websiteLabel')}</p>
           <select
@@ -407,7 +414,8 @@ export function DisplayScreenPicker({
       {/* The clock screen comes in three looks. The choice belongs to the
           setting (like the screen itself), so the wall keeps the style across
           reconnects, and it is a hall-wide one: both fields' clock screens
-          read the same value. */}
+          read the same value. A field operator may change it just like the
+          screen it belongs to; the command carries that permission. */}
       {currentScreen === 'clock' ? (
         <div className="row g2 wrap" style={{ alignItems: 'center' }}>
           <label className="label" htmlFor="display-clock-style">
@@ -419,7 +427,7 @@ export function DisplayScreenPicker({
             value={settings?.clockStyle ?? 'classic'}
             disabled={!canControl}
             onChange={(event) => {
-              void live.command('settings.update', { patch: { clockStyle: event.target.value } }).then((result) => {
+              void live.command('display.setClockStyle', { style: event.target.value }).then((result) => {
                 if (!result.ok) live.pushToast('warn', result.error ?? t('err.generic'));
               });
             }}

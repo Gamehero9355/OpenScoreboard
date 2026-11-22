@@ -3,6 +3,7 @@ import type { RefObject } from 'react';
 import type { Match, TimerState } from '../../shared/types';
 import { timerMs } from '../../shared/matchUtils';
 import { live, type LiveSnapshot } from './live';
+import { serverNow } from './serverClock';
 import { isTypingTarget } from './util';
 
 /** Subscribe to the live client. The snapshot identity changes on every update. */
@@ -19,7 +20,7 @@ export function useLive(): LiveSnapshot {
  * one.
  */
 export function useClockValue(timer: TimerState | null | undefined): number {
-  const [value, setValue] = useState(() => (timer ? timerMs(timer, Date.now()) : 0));
+  const [value, setValue] = useState(() => (timer ? timerMs(timer, serverNow()) : 0));
   const timerRef = useRef(timer);
   timerRef.current = timer;
 
@@ -35,7 +36,7 @@ export function useClockValue(timer: TimerState | null | undefined): number {
 
   useEffect(() => {
     const current = timerRef.current;
-    setValue(current ? timerMs(current, Date.now()) : 0);
+    setValue(current ? timerMs(current, serverNow()) : 0);
 
     if (!running) return;
 
@@ -43,7 +44,7 @@ export function useClockValue(timer: TimerState | null | undefined): number {
       const live2 = timerRef.current;
 
       if (!live2) return;
-      setValue(timerMs(live2, Date.now()));
+      setValue(timerMs(live2, serverNow()));
     }, 200);
 
     return () => window.clearInterval(id);
@@ -81,28 +82,32 @@ export function useMatchClock(match: Match | null | undefined): MatchClock {
 export function useBreakRemaining(match: Match | null | undefined): number | null {
   const atBreak = match?.state === 'HALFTIME';
   const endsAt = match?.timer.breakEndsAt ?? null;
-  const [now, setNow] = useState(() => Date.now());
+  const held = match?.timer.breakRemainingMs ?? null;
+  const [now, setNow] = useState(() => serverNow());
 
   useEffect(() => {
-    if (!atBreak || endsAt === null) return;
-    setNow(Date.now());
+    // A held break has no anchor and does not tick; its remaining time is data.
+    if (!atBreak || endsAt === null || held !== null) return;
+    setNow(serverNow());
     // The match clock is stopped during the break, so this clock needs its own
     // tick: it is the only thing moving on the wall.
-    const id = window.setInterval(() => setNow(Date.now()), 250);
+    const id = window.setInterval(() => setNow(serverNow()), 250);
 
     return () => window.clearInterval(id);
-  }, [atBreak, endsAt]);
+  }, [atBreak, endsAt, held]);
 
-  if (!atBreak || endsAt === null) return null;
+  if (!atBreak) return null;
+
+  if (endsAt === null) return held !== null ? Math.max(0, held) : null;
 
   return Math.max(0, endsAt - now);
 }
 
 /** A ticking timestamp, for "saved 3s ago" style indicators. */
 export function useNow(intervalMs = 1000): number {
-  const [now, setNow] = useState(() => Date.now());
+  const [now, setNow] = useState(() => serverNow());
   useEffect(() => {
-    const id = window.setInterval(() => setNow(Date.now()), intervalMs);
+    const id = window.setInterval(() => setNow(serverNow()), intervalMs);
 
     return () => window.clearInterval(id);
   }, [intervalMs]);

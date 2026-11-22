@@ -146,7 +146,7 @@ literally has no way to send a score command.
 
 ## 5. Create a tournament
 
-1. **New tournament** in the top bar.
+1. **Tournament** in the top bar.
 2. Name the event.
 3. Pick the format: single elimination (with optional third-place match) or double elimination.
 4. Pick how many playing fields run at the same time (1–8) and name them
@@ -182,7 +182,7 @@ sorted into the Radball age groups (U11, U13, U15, U17, U19, U23, Elite):
 * The library lives on the host. It survives creating, replacing and resetting a tournament, a
   restart, and a restore.
 
-During **New tournament → Radball teams**, step 4 starts from the library: choose an age group,
+During **Tournament → Radball teams**, step 4 starts from the library: choose an age group,
 tick the squads taking part, and **Add … to Field 1** copies them into that field's roster as
 roster lines. Anything already on the field is marked and left out, so you can add in two passes
 without creating duplicates. The pasted lines stay fully editable — the library is a shortcut, not
@@ -347,7 +347,14 @@ Data locations:
 
 * Results, match history, participants and the event log as CSV.
 * The full tournament as JSON (same format as a backup).
-* **Saved setups as a file.** On the New tournament page, every card on the
+* **Finished tournaments get their own shelf.** The Tournament page has three
+  categories: **Create new**, **Load saved** and **Finished**. When an event is
+  marked complete, its setup is filed automatically under **Finished** with the
+  date it ended, so the same tournament can be loaded and run again later. Filing
+  is idempotent (two tabs cannot create two cards) and older events without a
+  stored setup are simply skipped. Finished entries live in the same shelf file
+  and `setups/` folder as ordinary saved setups.
+* **Saved setups as a file.** On the Tournament page, every card on the
   shelf carries its own download button (▸ save that one setup as
   `saved-tournament-<name>-<date>.json`), and the shelf has the matching
   import: a file picked there is filed onto that host's shelf — nothing
@@ -513,7 +520,20 @@ its existing automatic admin.
 | Remote visitor, no token | Opens the public URL | Spectator; live scores and sync work, no commands |
 | Remote field operator | Opens the field QR link (token in the URL fragment, PIN if set) | Scores only on that field, exactly as on the LAN |
 | Remote admin | Admin token, only when `PUBLIC_HOST_ACCESS=true` | Full control as before |
-| Host PC / LAN | `http://127.0.0.1:3000` or the WLAN address | Unchanged: host admin on loopback, existing LAN rules |
+| Host PC / LAN | `http://127.0.0.1:3000` or the WLAN address | Full host control, no token or QR code needed |
+
+### Controlling without QR codes
+
+Every device on the venue LAN has full host control as soon as it opens a page — no token in the
+URL, no QR scan, and no setting to switch on. Open `/host` on a laptop, tablet or phone on the
+WLAN and the *read-only session* notice is gone; the scoring buttons work straight away. The QR
+codes still work and still hand a field phone its field-scoped operator link, but they are no
+longer required to control anything.
+
+This applies only to the local network. A visitor reaching the scoreboard through the public
+link stays a read-only spectator even when the tunnel process itself connects from this PC; a
+remote field operator still needs their QR link (and the PIN, if one is set). Treat the venue
+WLAN as trusted: anyone who can join it can run the scoreboard.
 
 No privilege is ever granted from Cloudflare headers or a remote IP address. `access.json`
 is never served by any route. The frontend uses relative API paths and derives `wss:` from

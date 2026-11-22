@@ -8,6 +8,7 @@
  * open -- neither should invent its own definition of "tied".
  */
 import type { Match, StandingRow, TournamentState } from './types';
+import { periodLeftSec } from './matchUtils';
 
 export interface CustomTie {
   groupId: string;
@@ -137,15 +138,36 @@ export function isCustomPlacementGame(match: Match): boolean {
 export function customOvertimeSeconds(match: Match): number {
   const timer = match.timer;
 
-  const half =
-    timer.periodDurationSec > 0 ? timer.periodDurationSec : timer.durationSec / (timer.periodCount === 1 ? 1 : 2);
+  // A two-half game's half is its period; a one-half game still has a "half"
+  // of its playing time for extra time.
+  const half = timer.periodCount === 1 ? timer.durationSec / 2 : timer.periodDurationSec;
 
-  return Math.max(1, Math.round(half));
+  return Math.max(1, Math.round(half > 0 ? half : timer.durationSec));
+}
+
+/**
+ * Extra time belongs after full time: the second half (or the only half of a
+ * one-half game) must be over and the board must read 0:00. The same rule is
+ * used by the engine and by the field-card button, so the button cannot offer
+ * a step the server would refuse.
+ */
+export function canRecordOvertime(match: Match, now: number): boolean {
+  if (match.state === 'FINISHED' || match.state === 'CANCELLED') return false;
+
+  if (!match.participantAId || !match.participantBId) return false;
+
+  if (match.scoreA !== match.scoreB || match.overtime) return false;
+
+  const timer = match.timer;
+
+  if (timer.periodCount === 2 && timer.period !== 2) return false;
+
+  return timer.expired || periodLeftSec(timer, now) <= 0;
 }
 
 /** True once a played Verlängerung is itself level and needs a shootout. */
 export function customOvertimeLevel(match: Match): boolean {
-  const overtime = match.custom?.overtime;
+  const overtime = match.overtime;
 
   if (!overtime) return false;
 
@@ -177,14 +199,17 @@ export function pendingCustomPlaceTies(state: TournamentState): CustomPlaceTie[]
     .filter((match) => match.state !== 'FINISHED' && match.state !== 'CANCELLED')
     .filter((match) => match.participantAId !== null && match.participantBId !== null)
     .filter((match) => match.scoreA === match.scoreB)
-    .filter((match) => match.timer.expired || match.state === 'PAUSED' || match.state === 'HALFTIME')
+    .filter(
+      (match) =>
+        match.timer.expired || match.state === 'PAUSED' || match.state === 'HALFTIME' || Boolean(match.overtime),
+    )
     .map((match): CustomPlaceTie => ({
       matchId: match.id,
       roundName: match.roundName,
       position: match.position,
       aId: match.participantAId,
       bId: match.participantBId,
-      stage: match.custom?.overtime && customOvertimeLevel(match) ? 'shootout' : 'overtime',
+      stage: match.overtime && customOvertimeLevel(match) ? 'shootout' : 'overtime',
       extraTimeSec: customOvertimeSeconds(match),
     }))
     .sort((a, b) => a.roundName.localeCompare(b.roundName) || a.position - b.position);

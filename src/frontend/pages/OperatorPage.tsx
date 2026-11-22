@@ -8,28 +8,45 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CommandPayload } from '../../shared/commands';
 import type { FieldId, Match } from '../../shared/types';
-import { fieldDisplayName, homeFieldOf, nameOf, periodElapsedSec, periodLeftSec, waitingReason } from '../../shared/matchUtils';
+import { fieldDisplayName, homeFieldOf, nameOf, stateForField } from '../../shared/matchUtils';
 import { live } from '../lib/live';
-import { useHotkeys, useLive, useMatchClock, useWakeLock } from '../lib/hooks';
+import { useHotkeys, useLive, useWakeLock } from '../lib/hooks';
 import { rememberPin } from '../lib/token';
 import { asTranslate, useI18n } from '../lib/useI18n';
-import { cx, durationForTimeLeft, formatClock, formatDurationInput, formatTime, parseDurationInput } from '../lib/util';
-import { Badge, Button, ConnectionBadge, MatchStateBadge, Modal } from '../components/primitives';
-import { EndMatchDialog } from '../components/dialogs';
+import { formatTime } from '../lib/util';
+import { Badge, Button, ConnectionBadge, Panel } from '../components/primitives';
+import {
+  AssignMatchDialog,
+  EndMatchDialog,
+  type EndMatchPanel,
+  ManualOverrideDialog,
+  ScoreCorrectionDialog,
+  UnassignDialog,
+} from '../components/dialogs';
 import { DisplayScreenPicker } from '../components/DisplayScreenPicker';
-import { IconEye, IconLock, IconPause, IconPlay, IconRedo, IconStop, IconUndo } from '../components/icons';
+import { FieldCard } from '../components/FieldCard';
+import { IconLock } from '../components/icons';
+import { QueuePanel } from './HostPage';
 
 type Overlay = { matchId: string; winner: 'A' | 'B' | null } | null;
+
+type DialogState =
+  | { kind: 'end'; match: Match; panel?: EndMatchPanel }
+  | { kind: 'assign' }
+  | { kind: 'correct'; match: Match }
+  | { kind: 'override'; match: Match }
+  | { kind: 'unassign'; fieldId: FieldId; title: string }
+  | null;
 
 export function OperatorPage({ fieldId }: { fieldId: FieldId }) {
   const snapshot = useLive();
   const { t } = useI18n();
-  const state = snapshot.state;
-  const [dialog, setDialog] = useState<'end' | null>(null);
+  // This phone shows the tournament playing on its own field, which may not be
+  // the one the desk currently has in focus.
+  const state = snapshot.state ? stateForField(snapshot.state, fieldId) : null;
+  const [dialog, setDialog] = useState<DialogState>(null);
   const [overlay, setOverlay] = useState<Overlay>(null);
   const [lockError, setLockError] = useState<string | null>(null);
-  const [showKeys, setShowKeys] = useState(false);
-  const [showDisplay, setShowDisplay] = useState(false);
   const [busy, setBusy] = useState(false);
 
   const field = state?.fields[fieldId] ?? null;
@@ -88,11 +105,18 @@ export function OperatorPage({ fieldId }: { fieldId: FieldId }) {
 
   const start = () => void run('match.start');
   const startSecondHalf = () => void run('match.startSecondHalf');
-  const endHalf = () => void run('match.endHalf');
+
+  // The queue is the fastest way to put the next fixture on this field: one tap
+  // places it, the same command the host dashboard uses.
+  const assign = async (matchId: string, target: FieldId) => {
+    const result = await live.command('match.assign', { matchId, fieldId: target });
+
+    if (!result.ok) live.pushToast('warn', result.error ?? t('err.generic'));
+  };
+
   const pause = () => void run(match?.state === 'PAUSED' ? 'match.resume' : 'match.pause');
   const undo = () => void run('match.undo');
   const redo = () => void run('match.redo');
-  const reset = () => void run('match.reset');
 
   const nextAvailable = useMemo(() => (state ? nextReady(state, fieldId) : null), [state, fieldId]);
 
@@ -126,14 +150,10 @@ export function OperatorPage({ fieldId }: { fieldId: FieldId }) {
       '2': () => score('B', 1),
       u: undo,
       r: redo,
-      e: () => match && setDialog('end'),
-      '?': () => setShowKeys((value) => !value),
-      h: () => setShowKeys((value) => !value),
+      e: () => match && setDialog({ kind: 'end', match }),
     },
     canControl,
   );
-
-  const clock = useMatchClock(match);
 
   if (!state || !field) {
     if (state && !field) {
@@ -159,50 +179,17 @@ export function OperatorPage({ fieldId }: { fieldId: FieldId }) {
     );
   }
 
-  const finished = match?.state === 'FINISHED';
-
   return (
-    <div className={cx('op', showKeys && 'op--keys-open')}>
+    <div className="op">
+      {/* The field panel below carries the "Feld 1 · Match 1 · Match 1" header,
+          so this bar only holds session status -- no second field title. */}
       <div className="op__bar">
-        <span className="op__identity">
-          <span className="op__field">{fieldDisplayName(field.name, fieldId, asTranslate(t))}</span>
-          <span className="op__round">
-            {match
-              ? `${match.roundName} · ${t('dialog.matchLabel', { n: match.position + 1 })}${
-                  match.isThirdPlace ? ` · ${t('round.thirdPlace')}` : ''
-                }`
-              : t('op.noMatchAssigned')}
-          </span>
-        </span>
         <span className="op__status">
-          {match ? <MatchStateBadge state={match.state} /> : null}
           {snapshot.role === 'spectator' ? (
             <Badge tone="danger">
               <IconLock size={11} /> {t('role.spectator')}
             </Badge>
           ) : null}
-          {/* The hall display, on the operator's own screen. A field operator
-              is the person who knows the match is pausing, so the switch that
-              puts "Pause" on the wall lives where they already are. */}
-          <Button
-            size="sm"
-            tone="ghost"
-            disabled={!canControl}
-            onClick={() => setShowDisplay(true)}
-            title={t('display.title')}
-          >
-            <IconEye size={13} /> {t('display.short')}
-          </Button>
-          <Button
-            size="sm"
-            tone="ghost"
-            className="op__keys"
-            aria-pressed={showKeys}
-            onClick={() => setShowKeys((value) => !value)}
-            title={t('dialog.shortcuts')}
-          >
-            {t('dialog.shortcuts')}
-          </Button>
           <ConnectionBadge compact />
         </span>
       </div>
@@ -238,238 +225,103 @@ export function OperatorPage({ fieldId }: { fieldId: FieldId }) {
       ) : null}
 
       <div className="op__body">
-        <aside className="op__rail" aria-label={t('dialog.shortcuts')}>
-          <section className="op-panel">
-            <h2 className="op-panel__title">{t('dialog.shortcuts')}</h2>
-            <ShortcutLegend state={state} match={match} />
-          </section>
-          <section className="op-panel op-panel--fill">
-            <h2 className="op-panel__title">{t('op.recentActions')}</h2>
-            {actions.length > 0 ? (
-              <ul className="op-log">
-                {actions.map((action) => (
-                  <li key={action.id} className="op-log__row">
-                    <span className="op-log__time">{formatTime(action.ts)}</span>
-                    <span className="op-log__what">
-                      {action.participantId ? nameOf(state, action.participantId) : t('action.correct')}
-                      {action.delta !== 0 ? ` ${action.delta > 0 ? '+' : ''}${action.delta}` : ''}
-                    </span>
-                    <span className="op-log__score tnum">
-                      {action.prevA}:{action.prevB} → {action.nextA}:{action.nextB}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="op-panel__body dim">{t('fc.noActions')}</p>
-            )}
-          </section>
-          <section className="op-panel">
-            <h2 className="op-panel__title">{t('op.nextAvailable')}</h2>
-            {nextAvailable ? (
-              <p className="op-panel__body">
-                {nameOf(state, nextAvailable.participantAId)}{' '}
-                <span className="dim">vs</span> {nameOf(state, nextAvailable.participantBId)}
-              </p>
-            ) : (
-              <p className="op-panel__body dim">{t('op.nothingReady')}</p>
-            )}
-          </section>
+        <aside className="op__rail" aria-label={t('role.operator')}>
+          {state ? (
+            <Panel
+              title={fieldDisplayName(state.fields[fieldId]?.name, fieldId, asTranslate(t))}
+              flush
+            >
+              <div className="stack g3" style={{ padding: 'var(--space-3)' }}>
+                <div>
+                  <p className="display-zone__label">{t('display.title')}</p>
+                  <DisplayScreenPicker
+                    fieldIds={[fieldId]}
+                    activeField={fieldId}
+                    density="sheet"
+                    showPublicWebsite={false}
+                  />
+                </div>
+                <div>
+                  <p className="display-zone__label">{t('op.recentActions')}</p>
+                  {actions.length > 0 ? (
+                    <ul className="op-log">
+                      {actions.map((action) => (
+                        <li key={action.id} className="op-log__row">
+                          <span className="op-log__time">{formatTime(action.ts)}</span>
+                          <span className="op-log__what">
+                            {action.participantId ? nameOf(state, action.participantId) : t('action.correct')}
+                            {action.delta !== 0 ? ` ${action.delta > 0 ? '+' : ''}${action.delta}` : ''}
+                          </span>
+                          <span className="op-log__score tnum">
+                            {action.prevA}:{action.prevB} → {action.nextA}:{action.nextB}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="op-panel__body dim">{t('fc.noActions')}</p>
+                  )}
+                </div>
+              </div>
+            </Panel>
+          ) : null}
         </aside>
 
-        {!match ? (
-          <div className="op__main">
-            <div className="field__empty stack g3" style={{ alignItems: 'center', flex: '1 1 auto' }}>
-              <span className="op__field">{fieldDisplayName(field.name, fieldId, asTranslate(t))}</span>
-              <span className="dim">{t('op.waitingAssignment')}</span>
-              {nextAvailable ? (
-                <span className="stack g2" style={{ alignItems: 'center' }}>
-                  <span className="small">
-                    {t('op.nextReadyLabel')} {nameOf(state, nextAvailable.participantAId)} vs{' '}
-                    {nameOf(state, nextAvailable.participantBId)}
-                  </span>
-                  <Button tone="primary" size="lg" disabled={!canControl || busy} onClick={() => void startNext()}>
-                    {t('setup.autoLoadNext')}
-                  </Button>
-                </span>
-              ) : (
-                <span className="hint">{t('op.nothingReady')}</span>
-              )}
-            </div>
-          </div>
-        ) : (
-          <div className="op__main">
-            <div className="op__players">
-              {(
-                [
-                  { side: 'A' as const, name: nameOf(state, match.participantAId), points: match.scoreA, other: match.scoreB },
-                  { side: 'B' as const, name: nameOf(state, match.participantBId), points: match.scoreB, other: match.scoreA },
-                ] as const
-              ).map((entry) => (
-                <div
-                  key={entry.side}
-                  className={cx(
-                    'op-card',
-                    entry.points > entry.other && 'op-card--leading',
-                    entry.points < entry.other && 'op-card--trailing',
-                  )}
-                >
-                  <div className="op-card__top">
-                    <span className="op-card__name">{entry.name}</span>
-                    <span className="op-card__points" aria-label={t('score.points', { n: entry.points })}>
-                      {entry.points}
-                    </span>
-                  </div>
-                  <div className="op-card__buttons">
-                    {state.settings.scoringIncrements.map((increment) => (
-                      <button
-                        key={increment}
-                        type="button"
-                        className="op-plus"
-                        disabled={!canControl || busy || finished}
-                        onClick={() => score(entry.side, increment)}
-                      >
-                        <span className="op-plus__sign">+</span>
-                        {increment}
-                      </button>
-                    ))}
-                    <button
-                      type="button"
-                      className="op-plus op-plus--minus"
-                      disabled={!canControl || busy || finished}
-                      onClick={() => score(entry.side, -1)}
-                      aria-label={t('op.subtractOne', { name: entry.name })}
-                    >
-                      −
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            <div className="op__side">
-              <MatchClock
-                match={match}
-                ms={clock.ms}
-                over={clock.over}
-                atBreak={clock.atBreak}
-                canControl={canControl}
-                busy={busy}
-                onSetDurationSec={(durationSec) => void run('match.setTimer', { durationSec })}
-              />
-
-              <div className="op__transport op__transport--wide">
-                {match.state === 'HALFTIME' ? (
-                  <button
-                    type="button"
-                    className="op-btn op-btn--start"
-                    onClick={startSecondHalf}
-                    disabled={!canControl || busy || finished}
-                  >
-                    <IconPlay size={18} /> {t('op.startSecondHalf')}
-                  </button>
-                ) : match.state === 'RUNNING' || match.state === 'PAUSED' ? (
-                  <button type="button" className="op-btn op-btn--pause" onClick={pause} disabled={!canControl || busy}>
-                    {match.state === 'PAUSED' ? <IconPlay size={18} /> : <IconPause size={18} />}
-                    {match.state === 'PAUSED' ? t('action.resume') : t('action.pause')}
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    className="op-btn op-btn--start"
-                    onClick={start}
-                    disabled={!canControl || busy || finished}
-                  >
-                    <IconPlay size={18} /> {t('action.start')}
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className="op-btn op-btn--finish"
-                  onClick={() => setDialog('end')}
-                  disabled={!canControl || busy || finished}
-                >
-                  <IconStop size={16} /> {t('action.end')}
-                </button>
-              </div>
-
-              <div className="op__secondary">
-                <button
-                  type="button"
-                  className="op-btn op-btn--ghost"
-                  onClick={undo}
-                  disabled={!canControl || busy || match.history.length === 0}
-                >
-                  <IconUndo size={14} /> {t('action.undo')}
-                </button>
-                <button
-                  type="button"
-                  className="op-btn op-btn--ghost"
-                  onClick={redo}
-                  disabled={!canControl || busy || match.redoStack.length === 0}
-                >
-                  <IconRedo size={14} /> {t('action.redo')}
-                </button>
-                <button type="button" className="op-btn op-btn--ghost" onClick={reset} disabled={!canControl || busy}>
-                  {t('action.reset')}
-                </button>
-                {/* The break, called from the field: the clock stops and the
-                    teams change over, but the match goes on. Only the first
-                    half can end this way -- the second half is the last
-                    period, and ending it is ending the match. */}
-                {match.timer.periodCount === 2 &&
-                match.timer.period === 1 &&
-                (match.state === 'RUNNING' || match.state === 'PAUSED') ? (
-                  <button
-                    type="button"
-                    className="op-btn op-btn--ghost"
-                    onClick={endHalf}
-                    disabled={!canControl || busy}
-                    title={t('fc.endHalfHint')}
-                  >
-                    {t('action.endHalf')}
-                  </button>
-                ) : null}
-                <button
-                  type="button"
-                  className="op-btn op-btn--ghost"
-                  // Through `run` like every sibling: it carries the busy guard
-                  // and at least tells a locked-out operator why nothing moved,
-                  // which a bare fire-and-forget command never does.
-                  onClick={() => void run('match.setTimer', { mode: match.timer.mode === 'down' ? 'up' : 'down' })}
-                  disabled={!canControl || busy}
-                  title={t('op.switchClock')}
-                >
-                  {t(match.timer.mode === 'down' ? 'clock.up' : 'clock.down')}
-                </button>
-              </div>
-
-              {waitingReason(state, match, asTranslate(t)) ? (
-                <p className="hint center">{waitingReason(state, match, asTranslate(t))}</p>
-              ) : null}
-              {state.settings.autoLoadNext ? <p className="hint center">{t('op.autoLoadOn')}</p> : null}
-            </div>
-          </div>
-        )}
+        <div className="op__main">
+          {/* The exact field panel from the host dashboard: same header, score
+              block, buttons and clock. */}
+          <FieldCard
+            state={state}
+            fieldId={fieldId}
+            controlLink={snapshot.links.find((link) => link.purpose === `field-${fieldId}`) ?? null}
+            displayLink={snapshot.links.find((link) => link.purpose === `display-${fieldId}`) ?? null}
+            onAssign={() => setDialog({ kind: 'assign' })}
+            onEndMatch={(m, panel) => setDialog({ kind: 'end', match: m, panel })}
+            onCorrect={(m) => setDialog({ kind: 'correct', match: m })}
+            onOverride={(m) => setDialog({ kind: 'override', match: m })}
+            onUnassign={(id, title) => setDialog({ kind: 'unassign', fieldId: id, title })}
+          />
+          {/* The field's queue lives directly under its control panel, so the
+              next fixture is always one scroll away from the score buttons. */}
+          <QueuePanel
+            state={state}
+            fieldId={fieldId}
+            isAdmin={canControl}
+            onAssign={(matchId, target) => void assign(matchId, target)}
+          />
+        </div>
       </div>
 
-      {dialog === 'end' && match ? (
+      {dialog?.kind === 'end' ? (
         <EndMatchDialog
-          match={match}
+          match={dialog.match}
+          initialPanel={dialog.panel}
           onClose={() => setDialog(null)}
           onFinished={(winnerId) => {
             setOverlay({
-              matchId: match.id,
-              winner: winnerId === match.participantAId ? 'A' : winnerId === match.participantBId ? 'B' : null,
+              matchId: dialog.match.id,
+              winner:
+                winnerId === dialog.match.participantAId
+                  ? 'A'
+                  : winnerId === dialog.match.participantBId
+                    ? 'B'
+                    : null,
             });
+            setDialog(null);
           }}
         />
       ) : null}
-
-      {showDisplay ? (
-        <Modal title={t('display.title')} onClose={() => setShowDisplay(false)}>
-          <DisplayScreenPicker fieldIds={[fieldId]} density="sheet" />
-        </Modal>
+      {dialog?.kind === 'assign' && state ? (
+        <AssignMatchDialog state={state} fieldId={fieldId} onClose={() => setDialog(null)} />
+      ) : null}
+      {dialog?.kind === 'correct' ? (
+        <ScoreCorrectionDialog match={dialog.match} onClose={() => setDialog(null)} />
+      ) : null}
+      {dialog?.kind === 'override' ? (
+        <ManualOverrideDialog match={dialog.match} onClose={() => setDialog(null)} />
+      ) : null}
+      {dialog?.kind === 'unassign' ? (
+        <UnassignDialog fieldId={dialog.fieldId} matchTitle={dialog.title} onClose={() => setDialog(null)} />
       ) : null}
 
       {overlay && !dialog ? (
@@ -483,231 +335,6 @@ export function OperatorPage({ fieldId }: { fieldId: FieldId }) {
         />
       ) : null}
     </div>
-  );
-}
-
-/**
- * The clock, its minute steppers, and the inline editor for its length.
- *
- * The clock on screen counts one half, so the steppers move one half by a
- * minute -- not the whole match, which would move each half by only thirty
- * seconds and invite repeated taps.
- *
- * ±1m is the fast path, but it cannot reach the lengths a hall actually
- * decides on mid-event, so the number itself is the second path: while the time
- * is stopped it is a button, and tapping it types the length outright. It is a
- * button only when stopped, so the control cannot be pressed under a running
- * game, where moving the ground would silently lengthen or shorten the half.
- *
- * The box holds the time the field *still has*, which for a countdown is the
- * number already on the wall -- retype 8:56 and it stays 8:56, type 4:00 and the
- * clock says 4:00. Opening it must never turn a half-way clock into a full one,
- * or the first thing the control does is contradict what it just showed. It is
- * therefore not the length of the half: that belongs to the steppers, which move
- * it a minute at a time.
- */
-function MatchClock({
-  match,
-  ms,
-  over,
-  atBreak,
-  canControl,
-  busy,
-  onSetDurationSec,
-}: {
-  match: Match;
-  ms: number;
-  over: boolean;
-  atBreak: boolean;
-  canControl: boolean;
-  busy: boolean;
-  onSetDurationSec: (durationSec: number) => void;
-}) {
-  const { t } = useI18n();
-  const timer = match.timer;
-  const halves = timer.periodCount === 1 ? 1 : 2;
-  const stepSec = 60 * halves;
-  const editable = canControl && !timer.running;
-  const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState('');
-  const [unreadable, setUnreadable] = useState(false);
-  const inputRef = useRef<HTMLInputElement | null>(null);
-  /** What the box was opened with, so an untouched box saves nothing. */
-  const openedRef = useRef(0);
-
-  // A length belongs to the match that was on the field when the box opened.
-  // Any of these three changes means the box is about someone else's game, or
-  // the time is running again, so the draft is dropped rather than committed.
-  useEffect(() => {
-    setEditing(false);
-  }, [match.id, timer.running, canControl]);
-
-  useEffect(() => {
-    // Focus as well as select: a box that appears without the keyboard and the
-    // caret in it costs the operator a second tap on a phone, and a selection
-    // that never happened means their first keystroke is inserted rather than
-    // replacing the number they were shown.
-    if (!editing) return;
-    const input = inputRef.current;
-    input?.focus();
-    input?.select();
-  }, [editing]);
-
-  const open = () => {
-    // The time still left for this half -- the board's own number while the
-    // clock counts down, so the box opens on what was just read. Floored, because
-    // the board truncates too: rounding here is how a clock reading 8:55 came
-    // back as 8:56 the moment it was touched.
-    //
-    // At halftime it is the length of the half that is about to start: the half
-    // that is over is finished, and its clock is stopped at zero. The number
-    // the operator is about to retype is the one the next half will run for.
-    const left =
-      match.state === 'HALFTIME'
-        ? Math.floor(timer.periodDurationSec)
-        : Math.floor(periodLeftSec(timer, Date.now()));
-
-    openedRef.current = left;
-    setDraft(formatDurationInput(left));
-    setUnreadable(false);
-    setEditing(true);
-  };
-
-  /** Close the editor, saving the typed length unless it was cancelled. */
-  const close = (commit: boolean) => {
-    if (!editing) return;
-    const typed = parseDurationInput(draft);
-
-    // A box holding something unreadable stays open and says so instead of
-    // closing on a length nobody meant: losing a typed number silently is how a
-    // half starts on the wrong time. Escape, or a number that reads, closes it.
-    if (commit && typed === null) {
-      setUnreadable(true);
-
-      return;
-    }
-
-    setEditing(false);
-
-    // A box that was opened and abandoned saves nothing -- blur is also how the
-    // editor closes, and "no number typed" must not snap the clock to a length
-    // nobody chose.
-    if (!commit || typed === null) return;
-
-    if (typed === openedRef.current) return;
-    // At halftime the number is the length of the half that is about to start:
-    // the elapsed time belongs to the half that is over, and adding it back would
-    // hand the second half the old half's time on top of what was typed.
-    const played = match.state === 'HALFTIME' ? 0 : periodElapsedSec(timer, Date.now());
-    onSetDurationSec(durationForTimeLeft(typed, halves, played));
-  };
-
-  const shown = formatClock(ms);
-
-  const tone = cx(
-    'op__time',
-    over && 'op__time--over',
-    (match.state === 'PAUSED' || match.state === 'HALFTIME') && 'op__time--paused',
-  );
-
-  return (
-    <>
-      <div className="op__clock">
-        <Button
-          size="sm"
-          tone="ghost"
-          disabled={!editable || busy}
-          onClick={() => onSetDurationSec(Math.max(stepSec, timer.durationSec - stepSec))}
-          title={t('op.shortenClock')}
-        >
-          −1m
-        </Button>
-        {editing ? (
-          <input
-            ref={inputRef}
-            className={cx('input', 'op__time', 'op__time-input', unreadable && 'input--invalid')}
-            value={draft}
-            size={5}
-            inputMode="numeric"
-            autoComplete="off"
-            aria-label={t('op.editClock')}
-            aria-invalid={unreadable || undefined}
-            onChange={(event) => {
-              const next = padSeconds(event.target.value);
-              setDraft(next);
-
-              if (parseDurationInput(next) !== null) setUnreadable(false);
-            }}
-            onBlur={() => close(true)}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter') {
-                event.preventDefault();
-                close(true);
-              } else if (event.key === 'Escape') {
-                event.preventDefault();
-                close(false);
-              }
-            }}
-          />
-        ) : editable ? (
-          <button
-            type="button"
-            className={cx(tone, 'op__time--editable')}
-            onClick={open}
-            title={t('op.editClock')}
-            aria-label={`${t('op.editClock')} — ${shown}`}
-          >
-            {shown}
-          </button>
-        ) : (
-          <span className={tone}>{shown}</span>
-        )}
-        <Button
-          size="sm"
-          tone="ghost"
-          disabled={!editable || busy}
-          onClick={() => onSetDurationSec(timer.durationSec + stepSec)}
-          title={t('op.extendClock')}
-        >
-          +1m
-        </Button>
-      </div>
-      {editing ? <p className="hint center">{t('op.editClockHint')}</p> : null}
-      {/* During the break the number above is the break countdown, not the
-          match clock's. It says which one it is, because the two are read by
-          the same pair of eyes. */}
-      {!editing && atBreak ? <p className="hint center">{t('break.label')}</p> : null}
-    </>
-  );
-}
-
-/** `6:3` on a phone keypad means 6:30 -- pad the seconds as they are typed. */
-function padSeconds(text: string): string {
-  return /^(\d{1,2}):\d$/.test(text) ? `${text}0` : text;
-}
-
-/**
- * The keyboard legend. The same list serves two screens: behind the
- * "Keyboard shortcuts" toggle on a phone, and permanently in the side rail on a
- * wide screen, where a mouse and a keyboard are a given and a hidden list would
- * hide the fastest way to score from the people who could use it.
- */
-function ShortcutLegend({
-  state,
-  match,
-}: {
-  state: NonNullable<ReturnType<typeof useLive>['state']>;
-  match: Match | null;
-}) {
-  const { t } = useI18n();
-
-  return (
-    <ul className="op-keys">
-      <li>{t('op.scSpace')}</li>
-      <li>{t('op.scPoint', { key: '1', name: nameOf(state, match?.participantAId ?? null) })}</li>
-      <li>{t('op.scPoint', { key: '2', name: nameOf(state, match?.participantBId ?? null) })}</li>
-      <li>{t('op.scMisc')}</li>
-    </ul>
   );
 }
 

@@ -16,7 +16,7 @@
 import { useState } from 'react';
 import { EXAMPLE_SETUPS, type ExampleSetup } from '../../shared/examples';
 import { savedTournamentsJson, savedSetupFilename } from '../../shared/exports';
-import type { SavedTournamentEntry, SavedTournamentLibrary } from '../../shared/types';
+import type { SavedTournamentCategory, SavedTournamentEntry, SavedTournamentLibrary } from '../../shared/types';
 import { live } from '../lib/live';
 import { savedSetupFacts, savedSetupLabel, savedSetupSummary, savedSetups } from '../lib/saved';
 import { asTranslate, useI18n } from '../lib/useI18n';
@@ -29,6 +29,8 @@ const MAX_LABEL = 80;
 
 export function SavedTournamentsPanel({
   library,
+  /** Which shelf this panel shows: ordinary saved setups or finished events. */
+  category = 'saved',
   /** The shelf entry the wizard was loaded from, if any. */
   activeId,
   onLoad,
@@ -38,6 +40,7 @@ export function SavedTournamentsPanel({
   onSave,
 }: {
   library: SavedTournamentLibrary | null | undefined;
+  category?: SavedTournamentCategory;
   activeId: string | null;
   onLoad: (entry: SavedTournamentEntry) => void;
   onEdit: (entry: SavedTournamentEntry) => void;
@@ -46,7 +49,8 @@ export function SavedTournamentsPanel({
   onSave: () => void;
 }) {
   const { t } = useI18n();
-  const entries = savedSetups(library);
+  const finished = category === 'finished';
+  const entries = savedSetups(library).filter((entry) => (entry.category ?? 'saved') === category);
   const [renaming, setRenaming] = useState<SavedTournamentEntry | null>(null);
   const [removing, setRemoving] = useState<SavedTournamentEntry | null>(null);
   const [busy, setBusy] = useState(false);
@@ -86,27 +90,31 @@ export function SavedTournamentsPanel({
   return (
     <div className="setup-shelf">
       <Panel
-        title={t('setup.saved')}
+        title={finished ? t('setup.finishedTitle') : t('setup.saved')}
         actions={
-          <Button size="sm" onClick={onSave}>
-            <IconSave size={14} />
-            {t('action.save')}
-          </Button>
+          finished ? null : (
+            <Button size="sm" onClick={onSave}>
+              <IconSave size={14} />
+              {t('action.save')}
+            </Button>
+          )
         }
       >
         <div className="stack g3">
-          <p className="hint">{t('saved.intro')}</p>
+          <p className="hint">{finished ? t('saved.finishedHint') : t('saved.intro')}</p>
           {entries.length === 0 ? (
             <div className="setup-shelf__empty">
-              <strong>{t('saved.onlyExample')}</strong>
-              <span className="small dim">
-                {t('saved.onlyExampleBefore')}{' '}
-                <strong>{t('saved.saveCurrentSetup')}</strong> {t('saved.onlyExampleAfter')}
-              </span>
+              <strong>{finished ? t('saved.noFinished') : t('saved.onlyExample')}</strong>
+              {finished ? null : (
+                <span className="small dim">
+                  {t('saved.onlyExampleBefore')}{' '}
+                  <strong>{t('saved.saveCurrentSetup')}</strong> {t('saved.onlyExampleAfter')}
+                </span>
+              )}
             </div>
           ) : null}
           <ul className="setup-shelf__list">
-            {EXAMPLE_SETUPS.map((example) => (
+            {finished ? null : EXAMPLE_SETUPS.map((example) => (
               <li key={example.id} className={cx('setup-shelf__card', 'setup-shelf__card--example')}>
                 <div className="setup-shelf__main">
                   <span className="setup-shelf__name">{example.name}</span>
@@ -129,7 +137,7 @@ export function SavedTournamentsPanel({
                     {t('setup.load')}
                   </Button>
                   <Button size="sm" onClick={() => onEditExample(example)} title={t('saved.changeExampleTitle')}>
-                    {t('action.rename')}
+                    {t('action.modify')}
                   </Button>
                 </div>
               </li>
@@ -143,10 +151,11 @@ export function SavedTournamentsPanel({
                 onEdit={() => onEdit(entry)}
                 onRename={() => setRenaming(entry)}
                 onRemove={() => setRemoving(entry)}
+                finished={finished}
               />
             ))}
           </ul>
-          <SavedSetupTransfer bulk={false} />
+          {finished ? null : <SavedSetupTransfer bulk={false} />}
         </div>
 
         {renaming ? (
@@ -183,6 +192,7 @@ function SavedSetupCard({
   onEdit,
   onRename,
   onRemove,
+  finished = false,
 }: {
   entry: SavedTournamentEntry;
   active: boolean;
@@ -190,6 +200,7 @@ function SavedSetupCard({
   onEdit: () => void;
   onRename: () => void;
   onRemove: () => void;
+  finished?: boolean;
 }) {
   const { t } = useI18n();
   const label = savedSetupLabel(entry);
@@ -204,6 +215,7 @@ function SavedSetupCard({
         ) : null}
         <span className="setup-shelf__meta">
           <Badge tone="info">{facts.format}</Badge>
+          {finished ? <Badge tone="accent">{t('saved.finishedBadge')}</Badge> : null}
           <span className="small dim">
             {facts.roster} ·{' '}
             {t(facts.fields === 1 ? 'saved.fieldOne' : 'saved.fieldMany', { n: facts.fields })}
@@ -216,7 +228,7 @@ function SavedSetupCard({
           {t('setup.load')}
         </Button>
         <Button size="sm" onClick={onEdit} title={t('saved.changeTitle')}>
-          {t('action.rename')}
+          {t('action.modify')}
         </Button>
         <Button size="sm" tone="ghost" aria-label={`${t('action.rename')}: ${label}`} onClick={onRename}>
           <IconEdit size={14} />

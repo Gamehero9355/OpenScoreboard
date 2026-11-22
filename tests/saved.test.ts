@@ -18,6 +18,7 @@ import {
 } from '../src/shared/types';
 import {
   MAX_SAVED_TOURNAMENTS,
+  fileFinishedTournament,
   importTournamentSetups,
   removeTournamentSetup,
   renameTournamentSetup,
@@ -310,6 +311,78 @@ describe('saving a tournament setup', () => {
 /* Normalisation                                                      */
 /* ------------------------------------------------------------------ */
 
+describe('filing a finished tournament', () => {
+  const finishedState = (): TournamentState => {
+    const s = state();
+
+    createTournament(
+      s,
+      {
+        name: 'Live event',
+        format: 'single-elimination',
+        participants: [
+          { name: 'Anna', team: null, seed: null, checkedIn: true },
+          { name: 'Ben', team: null, seed: null, checkedIn: true },
+        ],
+        thirdPlaceMatch: false,
+        seeded: true,
+        seedValue: null,
+        settings: null,
+        generateBracketNow: true,
+        sourceSetup: validSetup(),
+      },
+      ctx(),
+      createMutation(),
+    );
+
+    if (s.tournament) {
+      s.tournament.status = 'COMPLETED';
+      s.tournament.completedAt = 1_700_000_100_000;
+    }
+
+    return s;
+  };
+
+  it('files the setup the event was created from on the finished shelf', () => {
+    const s = finishedState();
+    const mut = createMutation();
+    const entry = fileFinishedTournament(s, ctx(), mut);
+
+    expect(entry.category).toBe('finished');
+    expect(entry.finishedTournamentId).toBe(s.tournament?.id);
+    expect(entry.finishedAt).toBe(s.tournament?.completedAt);
+    expect(entry.name).toContain('Live event');
+    expect(entry.setup.name).toBe('City Open 2026');
+    expect(mut.savedTournaments).toBe(true);
+  });
+
+  it('files the same event only once, even when two tabs notice', () => {
+    const s = finishedState();
+    const first = fileFinishedTournament(s, ctx(), createMutation());
+    const second = fileFinishedTournament(s, ctx(), createMutation());
+
+    expect(second.id).toBe(first.id);
+    expect(s.savedTournaments.order).toHaveLength(1);
+  });
+
+  it('keeps finished events apart from ordinary saved setups', () => {
+    const s = finishedState();
+    saveTournamentSetup(s, { name: 'Ordinary shelf entry', setup: validSetup() }, ctx(), createMutation());
+    fileFinishedTournament(s, ctx(), createMutation());
+    const entries = savedSetups(s.savedTournaments);
+
+    expect(entries).toHaveLength(2);
+    expect(entries.filter((entry) => entry.category === 'finished')).toHaveLength(1);
+    expect(entries.filter((entry) => (entry.category ?? 'saved') === 'saved')).toHaveLength(1);
+  });
+
+  it('refuses to file a tournament that is still running', () => {
+    const s = state();
+
+    expect(() => fileFinishedTournament(s, ctx(), createMutation())).toThrow(EngineError);
+  });
+});
+
 describe('normalising a saved setup', () => {
   it('keeps a well-formed setup intact', () => {
     const setup = validSetup({ format: 'radball' });
@@ -511,6 +584,20 @@ describe('the shelf and the wizard agree', () => {
       'Cara,Cobras\nDan,Cobras',
     ]);
     expect(() => saveTournamentSetup(state(), { name: 'Custom Cup', setup }, ctx(), createMutation())).not.toThrow();
+  });
+
+  it('keeps the side-change option when a custom setup is shelved and loaded', () => {
+    const draft = normaliseDraft(
+      rawJson({ ...createDraft(), format: 'custom-tournament', sideChange: true, savedAt: 1 }),
+    )!;
+
+    const setup = draftToSetup(draft);
+    expect(setup.sideChange).toBe(true);
+    expect(setupToDraft(setup, createDraft()).sideChange).toBe(true);
+
+    // A shelf written before the option existed loads as "off".
+    const old = sanitiseSavedTournamentSetup({ name: 'Old' });
+    expect(setupToDraft(old, createDraft()).sideChange).toBe(false);
   });
 
   it('shelves an unreadable duration and increments box as the default, not as a failure', () => {

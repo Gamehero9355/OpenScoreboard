@@ -16,7 +16,7 @@ import {
 import type { CommandPayload } from '../src/shared/commands';
 import { savedTournamentsJson } from '../src/shared/exports';
 import { startServer, type RunningServer } from '../src/backend/index';
-import { homeFieldOf, periodLeftSec } from '../src/shared/matchUtils';
+import { fieldInTournament, homeFieldOf, periodLeftSec, stateForField } from '../src/shared/matchUtils';
 import { rawJson, readFrame, readJson } from './helpers';
 
 let server: RunningServer;
@@ -449,6 +449,39 @@ describe('websocket api', () => {
     await client.close();
   });
 
+  it('loads a setup onto existing fields instead of redefining them', async () => {
+    const host = await connect({ label: 'Host PC' });
+    const fieldIds = Object.keys(server.store.state.fields);
+    const fieldNames = [...server.store.state.settings.fieldNames];
+
+    // A setup can no longer redefine the host's fields, even if an older file
+    // still carries the field names.
+    const refused = await host.command('tournament.create', {
+      name: 'Loaded from setup',
+      participants: ['Ana', 'Ben'],
+      settings: { fieldNames: ['One', 'Two', 'Three'] },
+      confirmReplace: true,
+      expectedTournamentId: server.store.state.tournament?.id ?? null,
+    });
+
+    expect(refused.ok).toBe(false);
+
+    const created = await host.command('tournament.create', {
+      name: 'Loaded from setup',
+      participants: ['Ana', 'Ben'],
+      fieldNames: ['One', 'Two', 'Three'],
+      fieldIds: fieldIds.slice(0, 1),
+      confirmReplace: true,
+      expectedTournamentId: server.store.state.tournament?.id ?? null,
+    });
+
+    expect(created.ok).toBe(true);
+    expect(Object.keys(server.store.state.fields)).toEqual(fieldIds);
+    expect(server.store.state.settings.fieldNames).toEqual(fieldNames);
+    expect(server.store.state.tournament?.fieldIds).toEqual(fieldIds.slice(0, 1));
+    await host.close();
+  });
+
   it('refuses a tournament it cannot parse', async () => {
     const host = await connect({ label: 'Host PC' });
 
@@ -816,9 +849,13 @@ describe('websocket api', () => {
     expect(otherScore.ok).toBe(false);
     expect(otherScore.code).toBe('FORBIDDEN');
 
-    const adminAction = await operator.command('match.assign', { matchId: fieldTwoMatch, fieldId: '1' });
-    expect(adminAction.ok).toBe(false);
-    expect(adminAction.code).toBe('FORBIDDEN');
+    // Moving a queued match onto a field is a scheduling action a field
+    // operator may take from their own panel; scoring someone else's field is
+    // still forbidden above.
+    const assignAction = await operator.command('match.assign', { matchId: fieldTwoMatch, fieldId: '1' });
+    // It may still be refused because Field 1 is running a game, but never for
+    // lack of permission.
+    expect(assignAction.code).not.toBe('FORBIDDEN');
 
     // A second phone on the same control link is told the field is already
     // controlled. The claim is advisory by design -- both phones hold the same
@@ -1152,4 +1189,111 @@ describe('websocket api', () => {
     expect(after.code).toBe('BAD_REQUEST');
     await client.close();
   }, 20000);
+
+  it('runs two different tournaments on different fields in parallel', async () => {
+    const host = await connect({ label: 'Host PC' });
+
+    const fields = await host.command('settings.update', {
+      patch: { fieldNames: ['Field 1', 'Field 2', 'Field 3'] },
+    });
+
+    expect(fields.ok).toBe(true);
+
+    const first = await host.command('tournament.create', {
+      name: 'Cup on 1 and 2',
+      format: 'single-elimination',
+      participants: ['A', 'B'],
+      fieldIds: ['1', '2'],
+      confirmReplace: true,
+      expectedTournamentId: server.store.state.tournament?.id ?? null,
+    });
+
+    expect(first.ok).toBe(true);
+
+    const second = await host.command('tournament.create', {
+      name: 'Schedule on 3',
+      format: 'manual-schedule',
+      participants: ['X', 'Y'],
+      manualMatches: [{ a: 0, b: 1 }],
+      fieldIds: ['3'],
+      confirmReplace: true,
+      expectedTournamentId: server.store.state.tournament?.id ?? null,
+    });
+
+    expect(second.ok).toBe(true);
+
+    const state = server.store.state;
+    // Loading on 3 must not stop the cup on 1 and 2, and each field still
+    // resolves to its own tournament for the display and operator screens.
+    expect(state.fieldRuns['1']?.name).toBe('Cup on 1 and 2');
+    expect(state.fieldRuns['2']?.name).toBe('Cup on 1 and 2');
+    expect(state.fieldRuns['3']?.name).toBe('Schedule on 3');
+    expect(state.fieldRuns['1']?.runId).not.toBe(state.fieldRuns['3']?.runId);
+    expect(stateForField(state, '1').tournament?.name).toBe('Cup on 1 and 2');
+    expect(stateForField(state, '2').tournament?.name).toBe('Cup on 1 and 2');
+    expect(stateForField(state, '3').tournament?.name).toBe('Schedule on 3');
+    await host.close();
+  });
+
+  it('removes a parked tournament when another event takes a field it needed', async () => {
+    const host = await connect({ label: 'Host PC' });
+
+    expect((await host.command('settings.update', { patch: { fieldNames: ['Field 1', 'Field 2', 'Field 3'] } })).ok).toBe(true);
+
+    const first = await host.command('tournament.create', {
+      name: 'Cup on 1 and 2',
+      format: 'custom-tournament',
+      participants: ['A', 'B', 'C', 'D'],
+      custom: {
+        groups: [
+          { name: 'Group A', teamIndexes: [0, 1] },
+          { name: 'Group B', teamIndexes: [2, 3] },
+        ],
+        groupGames: [
+          { a: 0, b: 1 },
+          { a: 2, b: 3 },
+        ],
+        rounds: [],
+      },
+      fieldIds: ['1', '2'],
+      confirmReplace: true,
+      expectedTournamentId: server.store.state.tournament?.id ?? null,
+    });
+
+    expect(first.ok).toBe(true);
+
+    const disjoint = await host.command('tournament.create', {
+      name: 'Schedule on 3',
+      format: 'manual-schedule',
+      participants: ['X', 'Y'],
+      manualMatches: [{ a: 0, b: 1 }],
+      fieldIds: ['3'],
+      confirmReplace: true,
+      expectedTournamentId: server.store.state.tournament?.id ?? null,
+    });
+
+    expect(disjoint.ok).toBe(true);
+
+    const takeover = await host.command('tournament.create', {
+      name: 'Schedule on 1',
+      format: 'manual-schedule',
+      participants: ['M', 'N'],
+      manualMatches: [{ a: 0, b: 1 }],
+      fieldIds: ['1'],
+      confirmReplace: true,
+      expectedTournamentId: server.store.state.tournament?.id ?? null,
+    });
+
+    expect(takeover.ok).toBe(true);
+
+    const state = server.store.state;
+    // Field 2's copy of the two-field cup can no longer function without
+    // field 1, so it is gone; the unrelated run on field 3 stays.
+    expect(state.fieldRuns['1']?.name).toBe('Schedule on 1');
+    expect(state.fieldRuns['2']).toBeUndefined();
+    expect(state.fieldRuns['3']?.name).toBe('Schedule on 3');
+    expect(fieldInTournament(state, '2')).toBe(false);
+    expect(stateForField(state, '2').fieldRuns?.['2']).toBeUndefined();
+    await host.close();
+  });
 });

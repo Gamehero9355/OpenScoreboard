@@ -96,6 +96,32 @@ describe('ingest envelope validation', () => {
     expect(parsed.state.standings?.phases).toEqual([]);
   });
 
+  it('keeps the second-half base on the wire and tolerates an older agent', () => {
+    const state = parseIngestEnvelope({
+      ...snapshot('sync-a', 1),
+      state: {
+        ...SNAPSHOT_STATE,
+        matches: [
+          {
+            ...SNAPSHOT_STATE.matches[0]!,
+            timer: { ...SNAPSHOT_STATE.matches[0]!.timer, periodStartElapsedMs: 300_000 },
+          },
+        ],
+      },
+    });
+    if (state.kind !== 'snapshot') throw new Error('expected a snapshot');
+    expect(state.state.matches[0]?.timer.periodStartElapsedMs).toBe(300_000);
+
+    const legacyTimer = { ...SNAPSHOT_STATE.matches[0]!.timer } as Record<string, unknown>;
+    delete legacyTimer['periodStartElapsedMs'];
+    const legacy = parseIngestEnvelope({
+      ...snapshot('sync-a', 1),
+      state: { ...SNAPSHOT_STATE, matches: [{ ...SNAPSHOT_STATE.matches[0]!, timer: legacyTimer }] },
+    });
+    if (legacy.kind !== 'snapshot') throw new Error('expected a snapshot');
+    expect(legacy.state.matches[0]?.timer.periodStartElapsedMs).toBe(0);
+  });
+
   it('rejects wrong schema, kind, sequence types and invalid ids', () => {
     const base = snapshot('sync-a', 1);
     expect(() => parseIngestEnvelope({ ...base, schema: 2 })).toThrow(SchemaError);

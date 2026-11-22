@@ -4,7 +4,6 @@
  */
 import type { FieldId, Match, TournamentState } from '../../shared/types';
 import { fieldIds, homeFieldOf, isLiveMatchState } from '../../shared/matchUtils';
-import { customOvertimeLevel, customOvertimeSeconds, isCustomPlacementGame } from '../../shared/customTies';
 import { EngineError } from '../util/errors';
 import { recalculateRadball, schedulableOn, teamLiveMatches } from './radball';
 import { recalculateCustomTournament } from './customRounds';
@@ -457,6 +456,12 @@ export function startSecondHalf(
   if (match.state !== 'HALFTIME') throw new EngineError('INVALID_STATE', 'This match is not at halftime.');
 
   if (match.timer.periodCount !== 2) throw new EngineError('INVALID_STATE', 'This match has no second half.');
+
+  if (match.timer.period !== 1) throw new EngineError('INVALID_STATE', 'This match has already started its second half.');
+  // Fold any segment still marked running before the new half's base is taken.
+  // A stale `running` flag otherwise leaves `startTimer` no-oping with the old
+  // anchor, which folds the whole break into the second half.
+  stopTimer(match.timer, ctx.now);
   match.timer.period = 2;
   match.timer.periodStartElapsedMs = match.timer.elapsedMs;
   match.timer.expired = false;
@@ -464,6 +469,17 @@ export function startSecondHalf(
   clearBreak(match.timer);
   match.state = 'RUNNING';
   startTimer(match.timer, ctx.now);
+
+  // The host asked for a change of ends: flip the display orientation now that
+  // the second half starts. Scores stay with their teams -- only the sides move.
+  if (match.custom?.sideChange) {
+    match.custom.sidesSwapped = !match.custom.sidesSwapped;
+    pushEvent(mut, 'MATCH_SIDES_SWAPPED', { key: 'event.matchSidesSwapped', params: { round: match.roundName } }, {
+      matchId: match.id,
+      fieldId: match.fieldId,
+    });
+  }
+
   touchMatch(mut, match.id);
   pushEvent(mut, 'MATCH_SECOND_HALF_STARTED', { key: 'event.matchSecondHalf', params: { round: match.roundName } }, {
     matchId: match.id,
@@ -471,13 +487,69 @@ export function startSecondHalf(
   });
 }
 
+/** Change which team is shown on which side, without touching either score. */
+export function swapSides(state: TournamentState, matchId: string, mut: Mutation): void {
+  const match = requirePlayable(state, matchId);
+
+  if (!match.custom) {
+    throw new EngineError('INVALID_STATE', 'Side changes are only available for custom tournament matches.');
+  }
+
+  match.custom.sidesSwapped = !match.custom.sidesSwapped;
+  touchMatch(mut, match.id);
+  pushEvent(mut, 'MATCH_SIDES_SWAPPED', { key: 'event.matchSidesSwapped', params: { round: match.roundName } }, {
+    matchId: match.id,
+    fieldId: match.fieldId,
+  });
+}
+
+/**
+ * Hold or resume the break countdown.
+ *
+ * At halftime the field card's clock shows the break, not the match time, and
+ * the operator may need to stop it while the teams are not back yet. Holding
+ * it stores the time still to run and clears the anchor; resuming puts the
+ * same time back on a fresh anchor. The second half stays the host's call.
+ */
+export function toggleBreak(
+  state: TournamentState,
+  matchId: string,
+  ctx: Ctx,
+  mut: Mutation,
+): void {
+  const match = requirePlayable(state, matchId);
+
+  if (match.state !== 'HALFTIME') {
+    throw new EngineError('INVALID_STATE', 'Only a match at its break can hold the break clock.');
+  }
+
+  const timer = match.timer;
+
+  if (timer.breakEndsAt !== null) {
+    timer.breakRemainingMs = Math.max(0, timer.breakEndsAt - ctx.now);
+    timer.breakEndsAt = null;
+  } else if (timer.breakRemainingMs !== null) {
+    timer.breakEndsAt = ctx.now + timer.breakRemainingMs;
+    timer.breakRemainingMs = null;
+  } else {
+    // No break clock is running (an old snapshot without a break anchor).
+    return;
+  }
+
+  touchMatch(mut, match.id);
+  pushEvent(mut, 'TIMER_UPDATED', { key: 'event.breakHeld', params: {} }, {
+    matchId,
+    fieldId: match.fieldId,
+  });
+}
+
 /**
  * Put a match at its break.
  *
- * Both ways into the break end here: the clock running out (the store's timer
- * sweep) and the host calling it. They used to set the same things in two
- * places, which is how one of them ended up with a clock that still ran while
- * the other did not.
+ * The host's "End 1st half" is the only way into the break. The clock running
+ * out just stops the clock and waits -- the hall decides when the teams change
+ * over. Keeping the decision here means one place sets the stopped clock, the
+ * break countdown and the halftime score.
  *
  * The clock stops at the end of the period, exactly as it does when the clock
  * runs out on its own: the half is over, so the wall reads zero and not the
@@ -513,13 +585,11 @@ export function enterHalftime(
 /**
  * End the running half.
  *
- * The clock reaching the end of a period does this by itself -- the store's
- * timer sweep stops the clock and puts the match at halftime -- but a hall
- * decides when the break comes. The coach waves the teams over early, the
- * second half has to start before the first one has run its full length, or
- * the hall simply wants the break now. This stops the clock and puts the
- * match at halftime, so the teams change over and the host starts the second
- * half with one more press.
+ * The clock reaching the end of a period only stops the clock. The hall still
+ * decides when the break comes: the coach waves the teams over early, the half
+ * has run its full length and the teams are ready, or the hall simply wants the
+ * break now. This puts the match at halftime, so the teams change over and the
+ * same control then offers to start the second half.
  *
  * Only the first half can be ended this way. The second half is the last
  * period of the match, and ending it is ending the match -- which is what
@@ -682,19 +752,9 @@ export function finishMatch(
 
   const meta = match.radball;
   const isDecision = meta?.kind === 'decision';
-  const customPlacement = isCustomPlacementGame(match);
-  const level = match.scoreA === match.scoreB;
-
-  // A level final-place game cannot be awarded by picking a side at full time:
-  // the first step is one half of Verlängerung. This runs before the explicit
-  // winner is read, so an admin clicking through the dialog cannot skip it.
-  if (customPlacement && level && !match.custom?.overtime) {
-    throw new EngineError(
-      'OVERTIME_REQUIRED',
-      `${match.roundName} is level at ${match.scoreA}:${match.scoreB}. Play the Verlängerung (${customOvertimeSeconds(match)} s) and record its result.`,
-      { matchId: match.id },
-    );
-  }
+  // A level final-place game is decided by an explicit winner, just like any
+  // other custom game. The host may record a Verlängerung or a shootout first,
+  // but neither is forced: the control overlay offers both as optional steps.
 
   let winnerId: string | null = null;
 
@@ -716,14 +776,6 @@ export function finishMatch(
     }
 
     winnerId = meta.shootout.winnerId;
-  } else if (customPlacement && customOvertimeLevel(match)) {
-    // The Verlängerung was level too. A place cannot stay unassigned, so the
-    // host has to record the shootout winner explicitly.
-    throw new EngineError(
-      'SHOOTOUT_REQUIRED',
-      `${match.roundName} is still level after the Verlängerung. Record the shootout winner to decide the place.`,
-      { matchId: match.id },
-    );
   } else if (meta) {
     // §6: a level Radball group match is a legal draw worth one point to each
     // team -- never a "pick a winner" situation.
@@ -836,11 +888,20 @@ export function setTimer(
   matchId: string,
   patch: { mode?: 'down' | 'up'; durationSec?: number },
   mut: Mutation,
+  now = Date.now(),
 ): void {
   const match = state.matches[matchId];
 
   if (!match) throw new EngineError('MATCH_NOT_FOUND', 'That match no longer exists.');
   const running = match.timer.running;
+
+  // `elapsedMs` holds the finished segments; `anchorAt` starts the live one.
+  // Re-anchoring without folding that segment into elapsedMs rewinds the clock
+  // by exactly the time already played and delays auto-expiry by the same amount.
+  if (running && match.timer.anchorAt !== null) {
+    match.timer.elapsedMs = Math.max(0, match.timer.elapsedMs + Math.max(0, now - match.timer.anchorAt));
+  }
+
 
   if (patch.mode !== undefined) match.timer.mode = patch.mode;
 
@@ -859,7 +920,7 @@ export function setTimer(
     }
   }
 
-  if (running) match.timer.anchorAt = Date.now();
+  if (running) match.timer.anchorAt = now;
   touchMatch(mut, match.id);
   pushEvent(mut, 'TIMER_UPDATED', { key: 'event.timerUpdated', params: { round: match.roundName } }, {
     matchId: match.id,

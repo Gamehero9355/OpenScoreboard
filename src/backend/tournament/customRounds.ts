@@ -29,18 +29,29 @@ import type {
 import { isNumber, isRecord, isString, type JsonValue } from '../../shared/types';
 import type { CustomCreateInput, CustomSlotInput } from '../../shared/commands';
 import {
+  canRecordOvertime,
   compareCustomRows,
   customGroupComplete,
   customOvertimeSeconds,
   hasCustomTieBreak,
-  isCustomPlacementGame,
   needsCustomShootout,
   pendingCustomTies,
 } from '../../shared/customTies';
 import { EngineError } from '../util/errors';
 import { updateScore } from './scoring';
 import { resolveBracket } from './resolve';
-import { createTimerState, type Ctx, type Mutation, notify, participantName, pushEvent, touchMatch } from './state';
+import {
+  clearBreak,
+  createTimerState,
+  type Ctx,
+  type Mutation,
+  notify,
+  participantName,
+  pushEvent,
+  startTimer,
+  stopTimer,
+  touchMatch,
+} from './state';
 
 /**
  * Group games form round 1 -- deliberately *not* round 0. Round 0 is the
@@ -182,6 +193,7 @@ export function createCustomTournament(
     startedAt: null,
     finishedAt: null,
     halftimeScore: null,
+    overtime: null,
     timer: createTimerState(state.settings.timerMode, state.settings.defaultMatchDurationSec),
     nextWinMatchId: null,
     nextWinSlot: null,
@@ -194,7 +206,12 @@ export function createCustomTournament(
     locked: groupId !== null,
     note: null,
     radball: null,
-    custom: { groupId, places, overtime: null },
+    custom: {
+      groupId,
+      places,
+      sideChange: input.sideChange === true,
+      sidesSwapped: false,
+    },
   });
 
   const addMatch = (match: Match): void => {
@@ -786,12 +803,12 @@ export interface CustomOvertimeInput {
 }
 
 /**
- * Record the Verlängerung of a level final-place game. The extra goals are
- * added to the official score (as they would be on a scoreboard), while the
- * regulation score is kept beside them: when the two extra totals are level
- * too, `finishMatch` refuses to award a place until a shootout winner is
- * chosen. Both steps are server-side, so a spectator or a stale link cannot
- * skip either one.
+ * Record a Verlängerung on any level match. The extra goals are added to the
+ * official score (as they would be on a scoreboard), while the regulation score
+ * is kept beside them so the result sheet can report both. The host may decide
+ * the match straight away or play a 4-metre shootout afterwards; neither is
+ * forced. Both steps stay server-side, so a spectator or a stale link cannot
+ * change a result.
  */
 export function recordCustomPlacementOvertime(
   state: TournamentState,
@@ -799,34 +816,15 @@ export function recordCustomPlacementOvertime(
   ctx: Ctx,
   mut: Mutation,
 ): void {
-  const tournament = state.tournament;
-
-  if (!tournament || tournament.format !== 'custom-tournament' || !state.custom) {
-    throw new EngineError('BAD_REQUEST', 'A Verlängerung belongs to a custom tournament.');
-  }
-
   const match = state.matches[input.matchId];
 
   if (!match) throw new EngineError('MATCH_NOT_FOUND', 'That match no longer exists.');
 
-  if (!isCustomPlacementGame(match)) {
-    throw new EngineError('BAD_REQUEST', 'Only a game that decides final places can have a Verlängerung.');
-  }
-
-  if (match.state === 'FINISHED' || match.state === 'CANCELLED') {
-    throw new EngineError('INVALID_STATE', 'That match is no longer in play.');
-  }
-
-  if (!match.participantAId || !match.participantBId) {
-    throw new EngineError('INVALID_STATE', 'Both participants must be known before the Verlängerung.');
-  }
-
-  if (match.scoreA !== match.scoreB) {
-    throw new EngineError('INVALID_STATE', 'Only a level game needs a Verlängerung.');
-  }
-
-  if (match.custom?.overtime) {
-    throw new EngineError('INVALID_STATE', 'The Verlängerung of this game has already been recorded.');
+  if (!canRecordOvertime(match, ctx.now)) {
+    throw new EngineError(
+      'INVALID_STATE',
+      'A Verlängerung can only be recorded at 0:00 after the second half of a level game.',
+    );
   }
 
   if (
@@ -841,15 +839,24 @@ export function recordCustomPlacementOvertime(
   }
 
   const durationSec = customOvertimeSeconds(match);
-  const meta = match.custom;
 
-  if (!meta) throw new EngineError('INVALID_STATE', 'That match carries no custom-tournament metadata.');
-
-  meta.overtime = { regulationA: match.scoreA, regulationB: match.scoreB, durationSec };
+  match.overtime = { regulationA: match.scoreA, regulationB: match.scoreB, durationSec };
 
   if (input.extraA > 0) updateScore(state, match, 'A', input.extraA, ctx, mut, 'Verlängerung');
 
   if (input.extraB > 0) updateScore(state, match, 'B', input.extraB, ctx, mut, 'Verlängerung');
+
+  // Extra time is one more period on the board: the clock shows the length of
+  // one half and counts down from there. Whole-match elapsed keeps accumulating
+  // underneath, so only the period base moves, not the match record.
+  const timer = match.timer;
+
+  stopTimer(timer, ctx.now);
+  clearBreak(timer);
+  timer.periodDurationSec = durationSec;
+  timer.periodStartElapsedMs = timer.elapsedMs;
+  timer.expired = false;
+  startTimer(timer, ctx.now);
 
   pushEvent(
     mut,

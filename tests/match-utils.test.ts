@@ -34,6 +34,7 @@ function timer(over: Partial<TimerState> = {}): TimerState {
     anchorAt: null,
     expired: false,
     breakEndsAt: null,
+    breakRemainingMs: null,
     ...over,
   };
 }

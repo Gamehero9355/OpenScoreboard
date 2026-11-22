@@ -8,9 +8,11 @@
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { FieldId, Match, SystemStatus, TournamentState } from '../../shared/types';
+import { defaultFieldNames, MAX_FIELDS, MIN_FIELDS } from '../../shared/types';
 import {
   fieldDisplayName,
   fieldIds,
+  fieldInTournament,
   fieldQueue,
   fieldName,
   hasHomeRosters,
@@ -21,6 +23,8 @@ import {
   matchTitle,
   nameOf,
   sharedQueue,
+  stateForField,
+  tournamentNameForField,
   waitingReason,
 } from '../../shared/matchUtils';
 import { live } from '../lib/live';
@@ -29,7 +33,7 @@ import { asTranslate, useI18n } from '../lib/useI18n';
 import { navigate } from '../lib/router';
 import { cx, formatTime, relativeTime, tokenHeader } from '../lib/util';
 import { resolveAccess } from '../lib/token';
-import { Button, ConnectionBadge, Empty, MatchStateBadge, Panel, SaveIndicator } from '../components/primitives';
+import { Badge, Button, ConnectionBadge, Empty, MatchStateBadge, Panel, SaveIndicator } from '../components/primitives';
 import { QrGallery } from '../components/QrPanel';
 import { DisplayScreenPicker } from '../components/DisplayScreenPicker';
 import { BracketView } from '../components/BracketView';
@@ -38,6 +42,7 @@ import { CustomStructurePanel } from '../components/CustomStructurePanel';
 import {
   AssignMatchDialog,
   EndMatchDialog,
+  type EndMatchPanel,
   ManualOverrideDialog,
   ManualScheduleDialog,
   ScoreCorrectionDialog,
@@ -54,6 +59,7 @@ interface DialogState {
   fieldId?: FieldId;
   match?: Match | null;
   title?: string;
+  panel?: EndMatchPanel;
 }
 
 export function HostPage() {
@@ -126,6 +132,8 @@ export function HostPage() {
 
   // One tab per playing field; the choice survives reloads and follows the
   // tournament when fields are added or removed.
+  // Every configured field stays visible, including the ones this tournament
+  // does not play on. `fieldIds` only labels where the event is played.
   const ids = fieldIds(state);
   const activeField = storedTab && ids.includes(storedTab) ? storedTab : (ids[0] ?? '1');
 
@@ -170,6 +178,35 @@ export function HostPage() {
     const result = await live.command('match.assign', { matchId, fieldId });
 
     if (!result.ok) live.pushToast('warn', result.error ?? t('err.generic'));
+  };
+
+  // Fields are created and removed right where they are listed. The engine
+  // refuses to drop one that still has a match, so a failed change says so.
+  const changeFields = async (names: string[]) => {
+    const result = await live.command('settings.update', { patch: { fieldNames: names } });
+
+    if (!result.ok) live.pushToast('warn', result.error ?? t('err.generic'));
+  };
+
+  const addField = () => {
+    const names = state.settings.fieldNames;
+
+    if (names.length >= MAX_FIELDS) return;
+    const defaults = defaultFieldNames(names.length + 1);
+
+    void changeFields([...names, defaults[names.length] ?? `Field ${names.length + 1}`]);
+  };
+
+  const removeField = () => {
+    const names = state.settings.fieldNames;
+
+    if (names.length <= MIN_FIELDS) return;
+    // Field ids are the 1-based positions of `fieldNames`. Removing the last
+    // entry ignored which field the host had selected and deleted the wrong one.
+    const index = Number(activeField) - 1;
+
+    if (!Number.isInteger(index) || index < 0 || index >= names.length) return;
+    void changeFields(names.filter((_, position) => position !== index));
   };
 
   return (
@@ -218,12 +255,12 @@ export function HostPage() {
             // duplicate children instead of unmounting them, which stacked the
             // previous field's card on the dashboard after a tab switch.
             key={`field-card-${activeField}`}
-            state={state}
+            state={stateForField(state, activeField)}
             fieldId={activeField}
             controlLink={snapshot.links.find((link) => link.purpose === `field-${activeField}`) ?? null}
             displayLink={snapshot.links.find((link) => link.purpose === `display-${activeField}`) ?? null}
             onAssign={(id) => setDialog({ kind: 'assign', fieldId: id })}
-            onEndMatch={(match) => setDialog({ kind: 'end', match })}
+            onEndMatch={(match, panel) => setDialog({ kind: 'end', match, panel })}
             onCorrect={(match) => setDialog({ kind: 'correct', match })}
             onOverride={(match) => setDialog({ kind: 'override', match })}
             onUnassign={(id, title) => setDialog({ kind: 'unassign', fieldId: id, title })}
@@ -234,7 +271,7 @@ export function HostPage() {
               are never listed here -- switch tabs to see those. */}
           <QueuePanel
             key={`field-queue-${activeField}`}
-            state={state}
+            state={stateForField(state, activeField)}
             fieldId={activeField}
             isAdmin={isAdmin}
             onAssign={assign}
@@ -319,7 +356,7 @@ export function HostPage() {
         </div>
 
         <aside className="shell__side">
-          <NextMatchPanel state={state} fieldId={activeField} isAdmin={isAdmin} onAssign={assign} />
+          <NextMatchPanel state={stateForField(state, activeField)} fieldId={activeField} isAdmin={isAdmin} onAssign={assign} />
 
           {/* The field's display, switched from the desk. The console edits
               the screen of the field the host has open -- the tab at the top of
@@ -333,27 +370,48 @@ export function HostPage() {
           <Panel
             title={`${t('field.count')} (${fieldIds(state).length})`}
             actions={
-              <Button
-                size="sm"
-                tone="ghost"
-                disabled={!isAdmin}
-                onClick={() => {
-                  const ids = fieldIds(state);
+              <>
+                <Button
+                  size="sm"
+                  tone="ghost"
+                  disabled={!isAdmin || fieldIds(state).length >= MAX_FIELDS}
+                  onClick={addField}
+                  title={t('action.add')}
+                >
+                  + {t('action.add')}
+                </Button>
+                <Button
+                  size="sm"
+                  tone="ghost"
+                  disabled={!isAdmin || fieldIds(state).length <= MIN_FIELDS}
+                  onClick={removeField}
+                  title={t('host.removeField')}
+                >
+                  − {t('action.remove')}
+                </Button>
+                <Button
+                  size="sm"
+                  tone="ghost"
+                  disabled={!isAdmin}
+                  onClick={() => {
+                    const ids = fieldIds(state);
 
-                  if (ids.length === 2) void live.commandLoud('match.swapFields');
-                  else setDialog({ kind: 'swap' });
-                }}
-                title={t('dialog.swapHint')}
-              >
-                <IconSwap size={12} /> {t('action.swap')}
-              </Button>
+                    if (ids.length === 2) void live.commandLoud('match.swapFields');
+                    else setDialog({ kind: 'swap' });
+                  }}
+                  title={t('dialog.swapHint')}
+                >
+                  <IconSwap size={12} /> {t('action.swap')}
+                </Button>
+              </>
             }
             flush
           >
             <div className="compact-list host-fields-list">
               {fieldIds(state).map((fieldId) => {
-                const field = state.fields[fieldId];
-                const match = field.matchId ? state.matches[field.matchId] : null;
+                const view = stateForField(state, fieldId);
+                const field = view.fields[fieldId];
+                const match = field.matchId ? view.matches[field.matchId] : null;
 
                 return (
                   <button
@@ -365,6 +423,21 @@ export function HostPage() {
                   >
                     <span className="host-field-row__head">
                       <span className="host-field-row__name">{fieldDisplayName(field.name, fieldId, asTranslate(t))}</span>
+                      {(() => {
+                        const tournament = tournamentNameForField(state, fieldId);
+
+                        if (tournament) {
+                          return (
+                            <Badge tone="info" title={t('host.fieldTournamentHint')}>
+                              {tournament}
+                            </Badge>
+                          );
+                        }
+
+                        return fieldInTournament(state, fieldId) ? null : (
+                          <Badge tone="neutral">{t('host.fieldNotUsed')}</Badge>
+                        );
+                      })()}
                       {match ? <MatchStateBadge state={match.state} /> : null}
                     </span>
                     <span className="host-field-row__match">
@@ -491,7 +564,7 @@ export function HostPage() {
         <AssignMatchDialog state={state} fieldId={dialog.fieldId} onClose={closeDialog} />
       ) : null}
       {dialog?.kind === 'end' && dialog.match ? (
-        <EndMatchDialog match={dialog.match} onClose={closeDialog} />
+        <EndMatchDialog match={dialog.match} onClose={closeDialog} initialPanel={dialog.panel} />
       ) : null}
       {dialog?.kind === 'correct' && dialog.match ? (
         <ScoreCorrectionDialog match={dialog.match} onClose={closeDialog} />
@@ -697,16 +770,19 @@ function SchedulePanel({
  * by the schedule panel above, which is the host's own fixture list rather than
  * a field's view of it.
  */
-function QueuePanel({
+export function QueuePanel({
   state,
   fieldId,
   isAdmin,
   onAssign,
+  embedded = false,
 }: {
   state: TournamentState;
   fieldId: FieldId;
   isAdmin: boolean;
   onAssign: (matchId: string, fieldId: FieldId) => void;
+  /** The operator page folds the queue into one field panel instead of its own. */
+  embedded?: boolean;
 }) {
   const own = useMemo(() => fieldQueue(state, fieldId), [state, fieldId]);
   const shared = useMemo(() => sharedQueue(state), [state]);
@@ -721,8 +797,15 @@ function QueuePanel({
   const shown = shownOwn.length + shownShared.length;
   const total = own.length + shared.length;
 
-  return (
-    <Panel title={`${fieldName} · ${t('field.queue')} (${total})`} flush>
+  // The match behind the one on this field is the queue's next action. Marking
+  // it here means the operator can see what to prepare without counting rows.
+  const playingId = state.fields[fieldId]?.matchId ?? null;
+  const playingIndex = [...own, ...shared].findIndex((match) => match.id === playingId);
+  const upNextId = playingIndex >= 0 ? ([...own, ...shared][playingIndex + 1]?.id ?? null) : null;
+
+  const body = (
+    <>
+      {embedded ? <p className="display-zone__label">{t('field.queue')} ({total})</p> : null}
       {total === 0 ? (
         <Empty>{t('host.emptyQueue', { field: fieldName })}</Empty>
       ) : (
@@ -737,6 +820,7 @@ function QueuePanel({
                 isAdmin={isAdmin}
                 fieldId={fieldId}
                 onAssign={onAssign}
+                upNext={match.id === upNextId}
               />
             ))}
             {shared.length > 0 ? (
@@ -758,6 +842,7 @@ function QueuePanel({
                 isAdmin={isAdmin}
                 fieldId={fieldId}
                 onAssign={onAssign}
+                upNext={match.id === upNextId}
               />
             ))}
           </div>
@@ -773,6 +858,14 @@ function QueuePanel({
           ) : null}
         </>
       )}
+    </>
+  );
+
+  if (embedded) return body;
+
+  return (
+    <Panel title={`${fieldName} · ${t('field.queue')} (${total})`} flush>
+      {body}
     </Panel>
   );
 }
@@ -833,6 +926,7 @@ function QueueRow({
   isAdmin,
   fieldId,
   onAssign,
+  upNext = false,
 }: {
   state: TournamentState;
   match: Match;
@@ -841,6 +935,8 @@ function QueueRow({
   /** The field whose queue is being shown: the only one this row can assign to. */
   fieldId: FieldId;
   onAssign: (matchId: string, fieldId: FieldId) => void;
+  /** The fixture straight after the one currently on this field. */
+  upNext?: boolean;
 }) {
   const { t } = useI18n();
   const reason = waitingReason(state, match, asTranslate(t));
@@ -852,7 +948,14 @@ function QueueRow({
   const shared = homeFieldOf(state, match) === null && !placed;
 
   return (
-    <div className={cx('queue__item', match.state === 'READY' && 'queue__item--ready', placed && 'queue__item--current')}>
+    <div
+      className={cx(
+        'queue__item',
+        match.state === 'READY' && 'queue__item--ready',
+        placed && 'queue__item--current',
+        upNext && 'queue__item--next',
+      )}
+    >
       <span className="queue__index">{index + 1}</span>
       <div className="queue__match">
         <div className="queue__players">{matchTitle(state, match)}</div>
@@ -868,7 +971,8 @@ function QueueRow({
         </div>
       </div>
       <div className="queue__actions">
-        <MatchStateBadge state={match.state} />
+        {upNext ? <Badge tone="warn">{t('queue.upNext')}</Badge> : null}
+        {!upNext || match.state !== 'READY' ? <MatchStateBadge state={match.state} /> : null}
         {isAdmin && playable && !match.fieldId ? (
           <Button
             size="sm"
@@ -926,9 +1030,24 @@ function FieldTabs({
       }}
     >
       {ids.map((fieldId) => {
-        const field = state.fields[fieldId];
-        const match = field?.matchId ? state.matches[field.matchId] ?? null : null;
+        const view = stateForField(state, fieldId);
+        const field = view.fields[fieldId];
+        const match = field?.matchId ? view.matches[field.matchId] ?? null : null;
         const selected = fieldId === active;
+        const tournament = tournamentNameForField(state, fieldId);
+        const notUsed = !tournament && !fieldInTournament(state, fieldId);
+
+        // The whole box carries the state, not just its little badge: a running
+        // field reads green at a glance, a stopped one amber, an idle one dashed.
+        const tone = !match
+          ? 'idle'
+          : match.state === 'RUNNING'
+            ? 'running'
+            : match.state === 'PAUSED' || match.state === 'HALFTIME'
+              ? 'paused'
+              : match.state === 'FINISHED' || match.state === 'CANCELLED'
+                ? 'done'
+                : 'ready';
 
         return (
           <button
@@ -937,29 +1056,52 @@ function FieldTabs({
             role="tab"
             aria-selected={selected}
             tabIndex={selected ? 0 : -1}
-            className={cx('field-tabs__tab', selected && 'field-tabs__tab--active')}
+            className={cx('field-tabs__tab', `field-tabs__tab--${tone}`, selected && 'field-tabs__tab--active')}
             onClick={() => onSelect(fieldId)}
             title={`Control ${fieldDisplayName(field?.name, fieldId, asTranslate(t))}`}
           >
-            <span className="field-tabs__name">{fieldDisplayName(field?.name, fieldId, asTranslate(t))}</span>
+            <span className="field-tabs__head">
+              <span className="field-tabs__name">{fieldDisplayName(field?.name, fieldId, asTranslate(t))}</span>
+              {match ? <MatchStateBadge state={match.state} /> : <Badge>{t('field.free')}</Badge>}
+            </span>
+            <span className="field-tabs__match">
+              {match ? (
+                <>
+                  <span className="field-tabs__team">{nameOf(state, match.participantAId)}</span>
+                  <span className="field-tabs__vs">vs</span>
+                  <span className="field-tabs__team">{nameOf(state, match.participantBId)}</span>
+                </>
+              ) : (
+                <span className="field-tabs__team field-tabs__team--empty">{t('op.noMatchAssigned')}</span>
+              )}
+            </span>
             {match ? (
-              <span className="field-tabs__meta">
-                <span className="tnum">
-                  <strong>{match.scoreA}</strong> : <strong>{match.scoreB}</strong>
+              <span className="field-tabs__foot">
+                <span className="field-tabs__score tnum">
+                  <strong>{match.scoreA}</strong>
+                  <span className="field-tabs__sep">:</span>
+                  <strong>{match.scoreB}</strong>
                 </span>
                 <span className="field-tabs__clock tnum">{clock(match.timer, now)}</span>
-                <MatchStateBadge state={match.state} />
               </span>
-            ) : (
-              <span className="field-tabs__meta faint">{t('field.free')}</span>
-            )}
-            {field?.controlledBy ? (
-              <span
-                className="field-tabs__operator"
-                title={t('host.controlledBy', { who: field.controlledBy })}
-              >
-                <span className="dot dot--live" aria-hidden="true" />
-                <span className="field-tabs__operator-name">{field.controlledBy}</span>
+            ) : null}
+            {tournament || notUsed || field?.controlledBy ? (
+              <span className="field-tabs__context">
+                {tournament ? (
+                  <Badge tone="info" title={t('host.fieldTournamentHint')}>
+                    {tournament}
+                  </Badge>
+                ) : null}
+                {notUsed ? <Badge tone="neutral">{t('host.fieldNotUsed')}</Badge> : null}
+                {field?.controlledBy ? (
+                  <span
+                    className="field-tabs__operator"
+                    title={t('host.controlledBy', { who: field.controlledBy })}
+                  >
+                    <span className="dot dot--live" aria-hidden="true" />
+                    <span className="field-tabs__operator-name">{field.controlledBy}</span>
+                  </span>
+                ) : null}
               </span>
             ) : null}
           </button>

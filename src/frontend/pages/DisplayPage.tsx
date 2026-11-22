@@ -6,23 +6,24 @@
  * ticks locally from the server's anchor so a hundred screens cost one message,
  * not a hundred.
  */
-import { fieldDisplayName, fieldIds, isRealMatch, nameOf } from '../../shared/matchUtils';
+import { fieldDisplayName, fieldIds, isRealMatch, nameOf, stateForField } from '../../shared/matchUtils';
 import { displayMessageFor, displayScreenFor, screenAtBreak } from '../../shared/types';
-import { useFullscreen, useLive, useLocalStorage, useWakeLock } from '../lib/hooks';
+import { useLive, useLocalStorage, useWakeLock } from '../lib/hooks';
 import { asTranslate, useI18n } from '../lib/useI18n';
 import { cx } from '../lib/util';
-import { Button, useMatchStateLabel } from '../components/primitives';
-import { clockCaption, DisplayArena, DisplayRows, MatchClock } from '../components/scoreboard';
+import { useMatchStateLabel } from '../components/primitives';
+import { DisplayArena, DisplayRows, MatchClock } from '../components/scoreboard';
 import { DisplayScreenView } from '../components/displayScreens';
-import { IconCollapse, IconContrast, IconExpand } from '../components/icons';
 
 export function DisplayPage({ view }: { view: string }) {
   const snapshot = useLive();
   const { t } = useI18n();
   const stateLabel = useMatchStateLabel();
   const state = snapshot.state;
-  const fullscreen = useFullscreen();
-  const [invert, setInvert] = useLocalStorage('tsb.disp.invert', false);
+  // Kept as a read-only preference: a screen inverted by an older build stays
+  // inverted. There is no on-screen switch any more -- the display is a TV,
+  // not a control surface.
+  const [invert] = useLocalStorage('tsb.disp.invert', false);
   useWakeLock(true);
 
   const available = state ? fieldIds(state) : [];
@@ -59,7 +60,12 @@ export function DisplayPage({ view }: { view: string }) {
   const fieldMatch =
     view === 'both' || !state
       ? null
-      : (state.fields[view]?.matchId ? (state.matches[state.fields[view].matchId] ?? null) : null);
+      : (() => {
+          const s = stateForField(state, view);
+          const id = s.fields[view]?.matchId;
+
+          return id ? s.matches[id] ?? null : null;
+        })();
 
   const shownScreen = view === 'both' ? screen : screenAtBreak(screen, fieldMatch?.state);
   const boardVisible = shownScreen === 'scores';
@@ -99,8 +105,11 @@ export function DisplayPage({ view }: { view: string }) {
         )}
       >
         {fields.map((fieldId) => {
-          const field = state?.fields[fieldId];
-          const match = field?.matchId ? state?.matches[field.matchId] ?? null : null;
+          // Each field can be playing a different tournament. Read its own run
+          // so a TV on Field 1 still shows that game while the desk focuses 3.
+          const boardState = state ? stateForField(state, fieldId) : null;
+          const field = boardState?.fields[fieldId];
+          const match = field?.matchId ? boardState?.matches[field.matchId] ?? null : null;
 
           return (
             <section className="disp-board" key={fieldId} aria-label={fieldDisplayName(field?.name, fieldId, asTranslate(t))}>
@@ -121,16 +130,15 @@ export function DisplayPage({ view }: { view: string }) {
                 </span>
               </header>
 
-              {state && match ? (
+              {boardState && match ? (
                 view === 'both' ? (
                   <>
-                    <DisplayRows state={state} match={match} />
+                    <DisplayRows state={boardState} match={match} />
                     <div className="disp-clock">
-                      <span className="disp-clock__label">{clockCaption(match, t)}</span>
                       <MatchClock match={match} className="disp-clock__value" />
                       {match.state === 'FINISHED' ? (
                         <span className="disp-clock__label">
-                          {t('score.winner')} {match.winnerId ? nameOf(state, match.winnerId) : t('score.draw')}
+                          {t('score.winner')} {match.winnerId ? nameOf(boardState, match.winnerId) : t('score.draw')}
                         </span>
                       ) : null}
                       {match.state === 'FINISHED' && !isRealMatch(match) ? (
@@ -139,7 +147,7 @@ export function DisplayPage({ view }: { view: string }) {
                     </div>
                   </>
                 ) : (
-                  <DisplayArena state={state} match={match} />
+                  <DisplayArena state={boardState} match={match} />
                 )
               ) : (
                 <div className="disp-idle">{t('disp.waiting')}</div>
@@ -149,61 +157,6 @@ export function DisplayPage({ view }: { view: string }) {
         })}
       </div>
       )}
-
-      {/* No status bar: the board gets the full height. The three tools a TV
-          actually needs -- field switcher, lights, fullscreen -- live in one
-          dimmed cluster that turns solid on hover or focus. */}
-      <div className="disp-tools no-print">
-        <span className="row g2 wrap">
-          <Button
-            size="sm"
-            tone="ghost"
-            onClick={() => {
-              window.location.href = '/display';
-            }}
-          >
-            {t('disp.allFields')}
-          </Button>
-          {available.map((fieldId) => (
-            <Button
-              key={fieldId}
-              size="sm"
-              tone="ghost"
-              onClick={() => {
-                window.location.href = `/display/${fieldId}`;
-              }}
-            >
-              {fieldDisplayName(state?.fields[fieldId]?.name, fieldId, asTranslate(t))}
-            </Button>
-          ))}
-        </span>
-        <span className="row g2">
-          <Button
-            className="disp-tool"
-            size="sm"
-            tone="ghost"
-            onClick={() => setInvert(!invert)}
-            title={t('settings.invert')}
-          >
-            <IconContrast size={14} />
-            <span className="disp-tool__label">{invert ? t('settings.themeDark') : t('settings.themeLight')}</span>
-          </Button>
-          {fullscreen.supported ? (
-            <Button
-              className="disp-tool"
-              size="sm"
-              tone="ghost"
-              onClick={fullscreen.toggle}
-              title={fullscreen.active ? t('disp.exitFullscreen') : t('disp.enterFullscreen')}
-            >
-              {fullscreen.active ? <IconCollapse size={14} /> : <IconExpand size={14} />}
-              <span className="disp-tool__label">
-                {fullscreen.active ? t('disp.exit') : t('a11y.fullscreen')}
-              </span>
-            </Button>
-          ) : null}
-        </span>
-      </div>
     </div>
   );
 }

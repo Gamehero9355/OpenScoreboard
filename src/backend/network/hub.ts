@@ -16,7 +16,7 @@ import { WebSocket, WebSocketServer } from 'ws';
 import { PROTOCOL_VERSION, parseClientMessage } from '../../shared/protocol';
 import type { Delta, JsonValue, NetworkInfo, PublicState, ServerMessage } from '../../shared/types';
 import { isRecord, isString } from '../../shared/types';
-import { isLoopback, type AccessControl, type SessionScope } from '../auth/access';
+import { isLoopback, scopeForDevice, type AccessControl, type SessionScope } from '../auth/access';
 import { allowedHostsFor } from '../net/interfaces';
 import {
   type PublicAccessConfig,
@@ -277,11 +277,13 @@ export class WsHub {
     // and starts as a spectator even though its TCP peer is this machine.
     const publicRequest = isPublicRequest(request.headers, this.options.publicAccess.origin);
 
-    const scope: SessionScope = publicRequest
-      ? this.options.access.spectator()
-      : isLoopback(remote)
-        ? this.options.access.adminFromLoopback()
-        : this.options.access.spectator();
+    // Host control is a LAN-only privilege: a request arriving through the
+    // public tunnel stays read-only even though the tunnel process itself
+    // connects from loopback.
+    const scope: SessionScope = scopeForDevice(this.options.access, {
+      remote,
+      publicRequest,
+    });
 
     const session: ClientSession = {
       id,

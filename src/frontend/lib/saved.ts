@@ -69,6 +69,8 @@ export interface SetupDraftFields {
   manualMatches: SavedManualMatch[];
   durationInput: string;
   incrementsInput: string;
+  /** Change ends after the first half, for every custom-tournament match. */
+  sideChange: boolean;
   autoLoadNext: boolean;
   autoAssignNext: boolean;
   ageCategory: RadballAgeCategory;
@@ -116,6 +118,7 @@ export function draftToSetup(draft: SetupDraftFields): SavedTournamentSetup {
     // back to the same 10 minutes the wizard would have used.
     durationSec: parseDurationInput(draft.durationInput) ?? DURATION_FALLBACK_SEC,
     scoringIncrements: parseScoringIncrements(draft.incrementsInput) ?? DEFAULT_INCREMENTS,
+    sideChange: draft.sideChange,
     autoLoadNext: draft.autoLoadNext,
     autoAssignNext: draft.autoAssignNext,
     ageCategory: draft.ageCategory,
@@ -191,6 +194,7 @@ export function setupToDraft(
     drawMode: setup.drawMode,
     manualSlots: [...setup.manualSlots],
     manualMatches: setup.manualMatches.map((entry) => ({ ...entry })),
+    sideChange: setup.sideChange === true,
     autoLoadNext: setup.autoLoadNext,
     autoAssignNext: setup.autoAssignNext,
     ageCategory: setup.ageCategory,

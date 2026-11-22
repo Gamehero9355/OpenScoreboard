@@ -85,6 +85,7 @@ function createResetMatch(state: TournamentState, grandFinal: Match, ctx: Ctx, m
     startedAt: null,
     finishedAt: null,
     halftimeScore: null,
+    overtime: null,
     timer: createTimerState(state.settings.timerMode, state.settings.defaultMatchDurationSec),
     nextWinMatchId: null,
     nextWinSlot: null,

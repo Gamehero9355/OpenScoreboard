@@ -80,10 +80,13 @@ export interface PublicTimer {
   running: boolean;
   anchorAt: number | null;
   elapsedMs: number;
+  periodStartElapsedMs: number;
   period: 1 | 2;
   periodCount: 1 | 2;
   periodDurationSec: number;
   breakEndsAt: number | null;
+  /** The break countdown while the operator is holding it, in ms. */
+  breakRemainingMs: number | null;
   expired: boolean;
 }
 
@@ -377,18 +380,23 @@ function participant(value: unknown, path: string): PublicParticipant {
 
 function timer(value: unknown, path: string): PublicTimer {
   const o = object(value, path, [
-    'mode', 'running', 'anchorAt', 'elapsedMs', 'period', 'periodCount',
-    'periodDurationSec', 'breakEndsAt', 'expired',
+    'mode', 'running', 'anchorAt', 'elapsedMs', 'periodStartElapsedMs', 'period', 'periodCount',
+    'periodDurationSec', 'breakEndsAt', 'breakRemainingMs', 'expired',
   ]);
   return {
     mode: enumeration(o.mode, `${path}.mode`, ['down', 'up'] as const),
     running: bool(o.running, `${path}.running`),
     anchorAt: nullable(o.anchorAt, `${path}.anchorAt`, (v, p) => offset(v, p)),
     elapsedMs: offset(o.elapsedMs, `${path}.elapsedMs`),
+    // Older agents omitted the half's base; zero keeps their snapshots readable.
+    periodStartElapsedMs:
+      o.periodStartElapsedMs === undefined ? 0 : offset(o.periodStartElapsedMs, `${path}.periodStartElapsedMs`),
     period: integer(o.period, `${path}.period`, 1, 2) as 1 | 2,
     periodCount: integer(o.periodCount, `${path}.periodCount`, 1, 2) as 1 | 2,
     periodDurationSec: integer(o.periodDurationSec, `${path}.periodDurationSec`, 1, 86_400),
     breakEndsAt: nullable(o.breakEndsAt, `${path}.breakEndsAt`, (v, p) => offset(v, p)),
+    breakRemainingMs:
+      o.breakRemainingMs === undefined ? null : nullable(o.breakRemainingMs, `${path}.breakRemainingMs`, (v, p) => offset(v, p)),
     expired: bool(o.expired, `${path}.expired`),
   };
 }

@@ -11,7 +11,7 @@ import { describe, expect, it } from 'vitest';
 import { PublicTournamentClient, type PublicSocket } from '../src/frontend/public/client';
 import { applyPublicChanges, stateFromPublic } from '../src/frontend/public/model';
 import type { PublicChanges, PublicSnapshotState } from '../src/shared/publicSync';
-import { isRealMatch } from '../src/shared/matchUtils';
+import { isRealMatch, periodLeftSec } from '../src/shared/matchUtils';
 import { phaseViews } from '../src/frontend/lib/radball';
 import { resolveHostLocale } from '../src/frontend/lib/useI18n';
 
@@ -59,10 +59,12 @@ const SNAPSHOT: PublicSnapshotState = {
         running: false,
         anchorAt: null,
         elapsedMs: 0,
+        periodStartElapsedMs: 0,
         period: 1,
         periodCount: 2,
         periodDurationSec: 300,
         breakEndsAt: null,
+        breakRemainingMs: null,
         expired: false,
       },
       radball: null,
@@ -300,6 +302,27 @@ describe('public hydration', () => {
     });
 
     expect(switchable.settings.publicDisplayScreen).toBe('switch');
+  });
+
+  it('keeps the second half base so the public clock does not read zero', () => {
+    const snapshot: PublicSnapshotState = {
+      ...SNAPSHOT,
+      matches: [
+        {
+          ...SNAPSHOT.matches[0]!,
+          timer: {
+            ...SNAPSHOT.matches[0]!.timer,
+            period: 2,
+            elapsedMs: 320_000,
+            periodStartElapsedMs: 300_000,
+          },
+        },
+      ],
+    };
+
+    const timer = stateFromPublic(snapshot).matches['m1']?.timer;
+    expect(timer?.periodStartElapsedMs).toBe(300_000);
+    expect(periodLeftSec(timer!, 0)).toBe(280);
   });
 
   it('gives a custom tournament its named groups instead of an empty Radball competition', () => {

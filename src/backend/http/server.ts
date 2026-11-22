@@ -12,7 +12,7 @@ import express, { type Express, type NextFunction, type Request, type Response }
 import type { JsonValue, PublicState, JoinLink, SystemStatus } from '../../shared/types';
 import { isString } from '../../shared/types';
 import { backupFilename, eventsCsv, matchesCsv, participantsCsv, resultsCsv, tournamentJson } from '../../shared/exports';
-import { isLoopback, type AccessControl, type SessionScope } from '../auth/access';
+import { scopeForDevice, type AccessControl, type SessionScope } from '../auth/access';
 import type { TournamentStore } from '../store/store';
 import { allowedHostsFor } from '../net/interfaces';
 import {
@@ -187,11 +187,10 @@ export function createHttpServer(options: HttpOptions): HttpHandle {
     // to the host PC, not to the browser on the other side of the tunnel.
     if (publicRequest) return access.spectator();
 
-    const remote = request.socket.remoteAddress;
-
-    if (isLoopback(remote)) return access.adminFromLoopback();
-
-    return access.spectator();
+    return scopeForDevice(access, {
+      remote: request.socket.remoteAddress,
+      publicRequest: false,
+    });
   };
 
   const requireAdmin = (request: Request, response: Response, next: NextFunction): void => {

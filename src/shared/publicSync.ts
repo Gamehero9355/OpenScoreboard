@@ -64,10 +64,14 @@ export interface PublicTimer {
   running: boolean;
   anchorAt: number | null;
   elapsedMs: number;
+  /** Where the current half began; without it a second half reads 0:00. */
+  periodStartElapsedMs: number;
   period: 1 | 2;
   periodCount: 1 | 2;
   periodDurationSec: number;
   breakEndsAt: number | null;
+  /** Held break countdown in ms; null while it runs or after the break. */
+  breakRemainingMs: number | null;
   expired: boolean;
 }
 
@@ -349,10 +353,12 @@ export function projectMatch(value: Match): PublicMatch | null {
       running: timer.running === true,
       anchorAt: safeTime(timer.anchorAt),
       elapsedMs: safeTime(timer.elapsedMs) ?? 0,
+      periodStartElapsedMs: safeTime(timer.periodStartElapsedMs) ?? 0,
       period: timer.period === 2 ? 2 : 1,
       periodCount: timer.periodCount === 2 ? 2 : 1,
       periodDurationSec: clampNumber(timer.periodDurationSec, 1, 86_400),
       breakEndsAt: safeTime(timer.breakEndsAt),
+      breakRemainingMs: safeTime(timer.breakRemainingMs),
       expired: timer.expired === true,
     },
     radball: value.radball

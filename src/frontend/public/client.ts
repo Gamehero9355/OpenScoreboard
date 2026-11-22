@@ -9,6 +9,7 @@
 import type { TournamentState } from '../../shared/types';
 import type { PublicChanges, PublicSnapshotState } from '../../shared/publicSync';
 import { applyPublicChanges, stateFromPublic } from './model';
+import { observeServerTime } from '../lib/serverClock';
 
 export type PublicConnection = 'connecting' | 'live' | 'reconnecting' | 'offline' | 'error';
 
@@ -205,6 +206,7 @@ export class PublicTournamentClient {
           return;
         }
 
+        observeServerTime(body.snapshot.publishedAt);
         const seq = body.seq ?? body.snapshot.publishedAt;
         this.patch({
           publicState: body.snapshot,
@@ -307,6 +309,8 @@ export class PublicTournamentClient {
     }
 
     if (frame.type !== 'event' || frame.seq === undefined) return;
+
+    if (frame.serverTime !== undefined) observeServerTime(frame.serverTime);
 
     if (frame.seq <= this.snapshot.seq) return;
 

@@ -7,10 +7,15 @@
 import { useMemo, useState } from 'react';
 import type { CommandPayload } from '../../shared/commands';
 import type { FieldId, Match, TournamentState } from '../../shared/types';
-import { customOvertimeLevel, customOvertimeSeconds, isCustomPlacementGame } from '../../shared/customTies';
+import {
+  canRecordOvertime,
+  customOvertimeLevel,
+  customOvertimeSeconds,
+  isCustomPlacementGame,
+} from '../../shared/customTies';
 import { fieldDisplayName, fieldIds, isRealMatch, nameOf, waitingReason } from '../../shared/matchUtils';
 import { live } from '../lib/live';
-import { useLive } from '../lib/hooks';
+import { useLive, useNow } from '../lib/hooks';
 import { asTranslate, useI18n } from '../lib/useI18n';
 import { Badge, Button, ConfirmDialog, Modal, MatchStateBadge, TextField } from './primitives';
 import { ShootoutPanel } from './ShootoutPanel';
@@ -20,20 +25,30 @@ import { cx } from '../lib/util';
 /* End match                                                          */
 /* ------------------------------------------------------------------ */
 
+export type EndMatchPanel = 'overtime' | 'shootout';
+
 export function EndMatchDialog({
   match,
   onClose,
   onFinished,
+  initialPanel,
 }: {
   match: Match;
   onClose: () => void;
   onFinished?: (winnerId: string | null) => void;
+  /** Open straight into one of the two decisions from the field-card buttons. */
+  initialPanel?: EndMatchPanel;
 }) {
   const { state } = useLive();
   const { t } = useI18n();
+  const now = useNow(1000);
   const [busy, setBusy] = useState(false);
   const [extraA, setExtraA] = useState('0');
   const [extraB, setExtraB] = useState('0');
+  // A tied placement game offers both decisions as optional steps, not as a
+  // forced sequence. These panels only open when the host asks for one.
+  const [showOvertime, setShowOvertime] = useState(initialPanel === 'overtime');
+  const [showShootout, setShowShootout] = useState(initialPanel === 'shootout');
 
   const aName = state ? nameOf(state, match.participantAId) : t('score.side', { side: 'A' });
   const bName = state ? nameOf(state, match.participantBId) : t('score.side', { side: 'B' });
@@ -49,9 +64,9 @@ export function EndMatchDialog({
   const shootout = radballMeta?.shootout ?? null;
   const shootoutDecided = Boolean(shootout?.decided && shootout?.winnerId);
   const customPlacement = isCustomPlacementGame(match);
-  const overtime = match.custom?.overtime ?? null;
-  const needsOvertime = customPlacement && level && !overtime;
-  const needsShootout = customPlacement && level && overtime !== null && customOvertimeLevel(match);
+  const overtime = match.overtime;
+  const overtimeAllowed = canRecordOvertime(match, now);
+  const levelAfterOvertime = overtime !== null && customOvertimeLevel(match);
   const extraTimeSec = customOvertimeSeconds(match);
 
   const recordOvertime = async (): Promise<void> => {
@@ -65,7 +80,7 @@ export function EndMatchDialog({
     }
 
     setBusy(true);
-    const result = await live.command('custom.placementOvertime', { matchId: match.id, extraA: a, extraB: b });
+    const result = await live.command('match.recordOvertime', { matchId: match.id, extraA: a, extraB: b });
 
     setBusy(false);
 
@@ -132,15 +147,56 @@ export function EndMatchDialog({
           <Button tone="ghost" onClick={onClose} disabled={busy}>
             {t('action.cancel')}
           </Button>
-          {needsOvertime ? (
-            <Button tone="primary" onClick={() => void recordOvertime()} busy={busy}>
-              {t('custom.overtimeRecord')}
-            </Button>
-          ) : isDecision && level && !shootoutDecided ? null : isDecision && level && shootoutDecided ? (
-            <Button tone="primary" onClick={confirmWithWinner} busy={busy}>
-              {t('dialog.confirmDecision')}
-            </Button>
-          ) : level ? (
+          {showOvertime ? (
+            <>
+              <Button tone="ghost" onClick={() => setShowOvertime(false)} disabled={busy}>
+                {t('action.back')}
+              </Button>
+              <Button tone="primary" onClick={() => void recordOvertime()} busy={busy} disabled={!overtimeAllowed}>
+                {t('custom.overtimeRecord')}
+              </Button>
+            </>
+          ) : showShootout ? (
+            <>
+              <Button tone="ghost" onClick={() => setShowShootout(false)} disabled={busy}>
+                {t('action.back')}
+              </Button>
+              <Button onClick={() => confirm('A')} busy={busy} disabled={!match.participantAId}>
+                {aName}
+              </Button>
+              <Button onClick={() => confirm('B')} busy={busy} disabled={!match.participantBId}>
+                {bName}
+              </Button>
+            </>
+          ) : (
+            <>
+              {overtimeAllowed ? (
+                <Button
+                  tone="ghost"
+                  onClick={() => {
+                    setShowShootout(false);
+                    setShowOvertime(true);
+                  }}
+                  disabled={busy}
+                >
+                  {t('custom.overtimeShort')}
+                </Button>
+              ) : null}
+              <Button
+                tone="ghost"
+                onClick={() => {
+                  setShowOvertime(false);
+                  setShowShootout(true);
+                }}
+                disabled={busy}
+              >
+                {t('custom.shootoutShort')}
+              </Button>
+              {isDecision && level && !shootoutDecided ? null : isDecision && level && shootoutDecided ? (
+                <Button tone="primary" onClick={confirmWithWinner} busy={busy}>
+                  {t('dialog.confirmDecision')}
+                </Button>
+              ) : level ? (
             <>
               {isRadballGroup ? null : (
                 <>
@@ -167,6 +223,8 @@ export function EndMatchDialog({
               {t('dialog.confirmResult')}
             </Button>
           )}
+          </>
+        )}
         </>
       }
     >
@@ -190,7 +248,7 @@ export function EndMatchDialog({
             </span>
           </div>
         </div>
-        {needsOvertime ? (
+        {showOvertime ? (
           <>
             <p className="banner banner--warn" style={{ border: 0, borderRadius: 'var(--radius)' }}>
               <strong>{t('custom.overtimeTitle')}</strong> {t('custom.overtimeBody', { a: match.scoreA, b: match.scoreB, seconds: extraTimeSec })}
@@ -221,17 +279,21 @@ export function EndMatchDialog({
               </label>
             </div>
           </>
-        ) : needsShootout ? (
-          <p className="banner banner--warn" style={{ border: 0, borderRadius: 'var(--radius)' }}>
-            <strong>{t('custom.shootoutTitle')}</strong> {t('custom.shootoutBody')}
-          </p>
-        ) : isDecision && level && !shootoutDecided ? (
+        ) : (showShootout && isDecision) || (isDecision && level && !shootoutDecided) ? (
           <>
             <p className="banner banner--warn" style={{ border: 0, borderRadius: 'var(--radius)' }}>
               <strong>{t('radball.shootoutDecides')}</strong> {t('dialog.shootoutPrompt')}
             </p>
             <ShootoutPanel state={state!} match={match} shootout={shootout} onRecord={recordAttempt} />
           </>
+        ) : showShootout ? (
+          <p className="banner banner--warn" style={{ border: 0, borderRadius: 'var(--radius)' }}>
+            <strong>{t('custom.shootoutTitle')}</strong> {t('custom.shootoutPickPrompt')}
+          </p>
+        ) : level && overtime ? (
+          <p className="banner banner--info" style={{ border: 0, borderRadius: 'var(--radius)' }}>
+            {levelAfterOvertime ? t('custom.placeTieAfterOvertime') : t('custom.placeTieChoose')}
+          </p>
         ) : level && isRadballGroup ? (
           <p className="banner banner--info" style={{ border: 0, borderRadius: 'var(--radius)' }}>
             {t('radball.drawAllowed')}

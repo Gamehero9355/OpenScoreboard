@@ -11,7 +11,13 @@ import type {
   TournamentState,
 } from '../../shared/types';
 import { parseLogoName, type CommandPayload, type ParticipantInput } from '../../shared/commands';
-import type { FieldId, JsonValue, RadballAgeCategory, Settings } from '../../shared/types';
+import type {
+  FieldId,
+  JsonValue,
+  RadballAgeCategory,
+  SavedTournamentSetup,
+  Settings,
+} from '../../shared/types';
 import {
   isBoolean,
   isNumber,
@@ -422,6 +428,7 @@ function toMatches(tournamentId: string, generated: GeneratedMatch[], settings: 
     startedAt: null,
     finishedAt: null,
     halftimeScore: null,
+    overtime: null,
     timer: createTimerState(settings.timerMode, settings.defaultMatchDurationSec),
     nextWinMatchId: g.nextWinMatchId,
     nextWinSlot: g.nextWinSlot,
@@ -449,6 +456,9 @@ export interface CreateTournamentInput {
   seedValue: number | null;
   settings: Record<string, JsonValue> | null;
   generateBracketNow: boolean;
+  /** The setup the wizard used, kept for the Finished shelf when this event ends. */
+  sourceSetup?: SavedTournamentSetup | JsonValue | null;
+  fieldsToPlay?: FieldId[];
   /** Playing-field display names (1..MAX_FIELDS). Defaults to the current setup. */
   fieldNames?: string[];
   /**
@@ -723,8 +733,17 @@ export function setFieldNames(state: TournamentState, names: string[], mut: Muta
     throw new EngineError('BAD_REQUEST', 'Field names must be 1-24 characters.');
   }
 
+  // Untouched defaults ("Field 1", "Field 2", ...) are not really names -- they
+  // are the numbers. Renumber them to their new positions so adding or removing
+  // a field does not leave "Field 3" sitting on field 1. Host-typed names stay.
+  const numbered = trimmed.map((name, index) => {
+    const builtin = /^(Field|Feld|Platz)\s+\d+$/.exec(name);
+
+    return builtin ? `${builtin[1]} ${index + 1}` : name;
+  });
+
   const next: TournamentState['fields'] = {};
-  trimmed.forEach((name, index) => {
+  numbered.forEach((name, index) => {
     const id = String(index + 1);
     const existing = state.fields[id];
     next[id] = existing ? { ...existing, name } : createField(id, name);
@@ -783,9 +802,93 @@ export function setFieldNames(state: TournamentState, names: string[], mut: Muta
   }
 
   state.fields = next;
-  state.settings.fieldNames = [...trimmed];
+  state.settings.fieldNames = [...numbered];
   mut.settings = true;
   mut.urgency = 'immediate';
+}
+
+/**
+ * A saved setup remembers which field each fixture was pinned to. When the
+ * host loads it onto a different set of fields, those old pins can name fields
+ * that are no longer in play -- and a pin on a later fixture can even decide
+ * which match goes on the board instead of the first one in the host's order.
+ * Drop the stale layout and deal the fixtures afresh onto the chosen fields.
+ */
+function placeTournamentOnFields(
+  state: TournamentState,
+  fieldIds: FieldId[],
+  ctx: Ctx,
+  mut: Mutation,
+): void {
+  const allowed = fieldIds.filter((id) => Boolean(state.fields[id]));
+
+  if (allowed.length === 0) return;
+
+  // Free every field first. A match that loses its field stops being ASSIGNED
+  // and waits in the queue again.
+  for (const fieldId of Object.keys(state.fields)) {
+    const field = state.fields[fieldId];
+
+    if (!field?.matchId) continue;
+    const occupant = state.matches[field.matchId];
+
+    if (occupant) {
+      occupant.fieldId = null;
+
+      if (occupant.state === 'ASSIGNED') occupant.state = 'READY';
+      touchMatch(mut, occupant.id);
+    }
+
+    field.matchId = null;
+    mut.fields.add(fieldId);
+  }
+
+  for (const match of Object.values(state.matches)) {
+    if (!match.fieldId) continue;
+    match.fieldId = null;
+
+    if (match.state === 'ASSIGNED') match.state = 'READY';
+    touchMatch(mut, match.id);
+  }
+
+  // Load the first playable fixture of the host's list onto each chosen field.
+  // Every other match stays in the queue with no pin, so its order and "Up
+  // next" marker still follow the schedule the host typed.
+  const ordered = state.matchOrder
+    .map((id) => state.matches[id])
+    .filter((match): match is Match => Boolean(match));
+
+  for (const fieldId of allowed) {
+    const next = ordered.find(
+      (match) =>
+        !match.fieldId &&
+        match.state === 'READY' &&
+        Boolean(match.participantAId && match.participantBId),
+    );
+
+    if (next) assignMatchToField(state, next.id, fieldId, ctx, mut);
+  }
+
+  // The queue derives "whose match is this" from the participants' home field.
+  // A setup saved before field assignment often has no field on its roster at
+  // all, which leaves that heuristic spreading fixtures across every configured
+  // field. Give every participant a home field inside the chosen set.
+  for (const [index, participant] of Object.values(state.participants).entries()) {
+    participant.fieldId = allowed[index % allowed.length] ?? allowed[0]!;
+    mut.participants.add(participant.id);
+  }
+
+  for (const group of Object.values(state.radball?.groups ?? {})) {
+    if (group.fieldId && !allowed.includes(group.fieldId)) group.fieldId = allowed[0]!;
+  }
+
+  for (const group of Object.values(state.custom?.groups ?? {})) {
+    if (group.fieldId && !allowed.includes(group.fieldId)) group.fieldId = allowed[0]!;
+  }
+
+  if (state.radball) mut.radball = true;
+
+  if (state.custom) mut.custom = true;
 }
 
 export function createTournament(
@@ -796,6 +899,8 @@ export function createTournament(
 ): Tournament {
   const draft = structuredClone(state);
   const tournament = buildTournament(draft, input, ctx, mut);
+
+  if (input.fieldsToPlay?.length) placeTournamentOnFields(draft, input.fieldsToPlay, ctx, mut);
   Object.assign(state, draft);
 
   return tournament;
@@ -834,9 +939,13 @@ function buildTournament(
     startedAt: null,
     completedAt: null,
     championId: null,
+    fieldIds: input.fieldsToPlay?.length ? [...input.fieldsToPlay] : undefined,
   };
 
   state.tournament = tournament;
+  // SAFETY: the wire validator already accepted this as a record, and the shelf
+  // engine re-sanitises it before use; anything else is treated as no setup.
+  state.sourceSetup = (input.sourceSetup as SavedTournamentSetup | null) ?? null;
   mut.tournament = true;
 
   if (input.fieldNames) {

@@ -306,7 +306,7 @@ function buildMenu(dataDir) {
         { label: 'Results & statistics', click: () => openWindow('results', '/results') },
         { label: 'Settings', click: () => openWindow('settings', '/settings') },
         { type: 'separator' },
-        { label: 'New tournament…', click: () => openWindow('setup', '/setup') },
+        { label: 'Tournament…', click: () => openWindow('setup', '/setup') },
         { label: 'Quit', accelerator: 'CmdOrCtrl+Q', click: () => app.quit() },
       ],
     },

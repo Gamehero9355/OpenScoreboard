@@ -14,6 +14,60 @@ claimed to do, not as a list of regressions that were shipped and later patched.
 
 ### Added
 
+- **Custom tournaments can make the teams change sides at half-time.** The Fields step has a
+  *Teams change sides after the first half* option; when it is on, every match swaps its two teams
+  on the score cards as the second half starts. The scores stay with the teams that earned them,
+  the half-time score and bracket places are untouched, and the swap is written to the event log.
+  An arrow under the clock on the host and operator field cards changes sides by hand at any time.
+  The option is saved with the setup and older snapshots load with side changes off.
+- **The break clock can be held from the field operator panel.** At halftime the card's clock is
+  the break countdown; a *Timestopp / Zeitstopp* button beside *Start second half* now holds it
+  (the time left is stored and the countdown freezes) and resumes it on the next tap. The button
+  turns amber whenever the clock it controls is stopped, matching the clock on the wall. The held
+  time travels through the public mirror and survives a reload. Starting the second half still
+  clears the break.
+
+- **A field operator can assign queued matches to their own field.** Every ready, unassigned
+  fixture in an operator panel now carries an *Assign to <this field>* button, using the same
+  command as the host dashboard. Only that field's button appears — an operator on Field 1 cannot
+  send a game to Field 2. Field operators have the scheduling permission needed to use it;
+  spectators still cannot.
+
+- **Several tournaments can now run in parallel, each on its own fields.** Loading an event onto
+  a subset of fields no longer replaces the ones already running elsewhere: the outgoing event is
+  parked under every field it plays on, the new one is registered under its own fields, and a
+  shared `runId` keeps the copies of one event in step. Every field keeps its own current match
+  assignment too, so the host tabs, the operator pages and each `/display/<n>` screen show that
+  field's own tournament while another one is in focus. The Cloudflare mirror still follows the
+  focused field. `tournament.create` now also rejects `fieldNames` in a setup's settings, the
+  wizard's field step only offers a *Play this tournament on* choice, and a saved setup's old
+  fixture pins and participants' home fields are remapped onto the chosen fields.
+
+- **Loading a saved setup asks which fields to play it on.** Clicking *Load* on a saved tournament
+  (or a built-in example) now opens a *Choose the fields* dialog with a checkbox per host field;
+  the tournament is created only after the host confirms. The choice becomes the event's
+  `fieldIds`, and the usual replace confirmation still follows when a tournament is already open.
+
+- **Field labels now carry the tournament name.** The host's field tabs, the field list and the
+  field card header show a badge with the tournament played on that field, so two events on two
+  fields can be told apart at a glance.
+
+- **Background fields now advance independently (phase 2 of field assignment).** Commands carry
+  the field that owns their match; the store briefly swaps that field's parked tournament into
+  the live slices, runs the unchanged engine, parks it back and restores the focused tournament
+  without a visible flicker. The 500 ms clock sweep does the same for every field, so a match on
+  Field 2 can run out while the desk is watching Field 1. Whole-state commands (create, reset,
+  demo, import, run switching) stay direct. The host, operator and display pages now follow each
+  field's own run; the public mirror still follows the focused field. A field can host only one
+  tournament at a time.
+
+- **Fields can hold parked tournaments, with one-tap switching (phase 1 of field assignment).**
+  The host dashboard's *Fields & tournaments* panel lets you park the live tournament on a field,
+  park a second one on another field, and switch between them in one tap. Switching parks the
+  current event first, so no scores are lost; parked runs are deep copies stored in the snapshot,
+  broadcast in deltas and validated on restore. This was phase 1; phase 2 above added background
+  command routing and phase 3 added true parallel events with independent matches per field.
+
 - **Public Sync settings in the Host interface.** A new Settings tab enables or disables
   publishing, sets the Cloudflare Worker URL and tournament ID, stores or replaces the ingestion
   credential in `access.json`, and shows the mirror's connection state, last successful sync,
@@ -28,6 +82,13 @@ claimed to do, not as a list of regressions that were shipped and later patched.
   snapshots and agents. The public Display page now also draws the score boards itself for that
   choice; it previously rendered an empty box because the shared screen view only handles the
   non-board screens.
+
+- **The Tournament page has a Finished shelf and a shorter name.** The top-bar tab is now just
+  *Tournament*, and its three categories are *Create new*, *Load saved* and *Finished*. When an
+  event reaches COMPLETED, the host files the setup it was created from on the Finished shelf
+  automatically (dated, deduplicated and shared through the normal shelf delta), so a past
+  tournament can be loaded and run again instead of being retyped. The wizard now sends that
+  setup with `tournament.create`, and older events without one are left alone.
 
 - **Visitors can switch between standings and the schedule themselves.** The *Public website*
   selector now offers *Standings & Schedule (switchable)*: the host picks it once and the
@@ -399,7 +460,75 @@ third-party action is trusted with a token that can write to the repository.
   Below 720px the row stacks again rather than squeezing three buttons and two
   dropdowns onto a phone.
 
+### Added
+
+- **The field card's clock can be edited while the timer is stopped.** Tapping the time in the
+  host-style field panel (also on the operator page) opens the same `mm:ss` editor the operator
+  screen used to have, with a single tap to set the time left in the half. It is amber while
+  stopped, so it reads as editable.
+
+- **The queue marks the match after the one on the field as Up next / Als nächstes.** It gets an
+  amber badge and an amber row so the operator can see what to get ready for without counting
+  down the list. On a ready match the badge replaces the *Ready / Bereit* badge instead of
+  doubling up with it. Works on both the host dashboard and the operator page.
+
+- **A venue device can control without scanning a QR code.** Settings → Security has a new
+  *Control without QR* switch (off by default). When enabled, a tokenless browser on the venue
+  LAN gets host control on the WebSocket and the matching HTTP APIs, so the *read-only session*
+  banner on the operator page disappears and the scoring buttons work. Requests through the
+  public origin stay read-only regardless of the switch, and the host PC's loopback admin is
+  unchanged.
+
 ### Changed
+
+- **Fields are managed in the field list, and tournaments declare where they play.** The separate
+  *Fields & tournaments* side panel is gone. The existing *Spielflächen / Playing fields* panel now
+  has add/remove buttons, and the setup wizard's field step has a *Play this tournament on*
+  checklist. The chosen field ids are stored on the tournament, validated and sanitised, and the
+  host dashboard only shows tabs for those fields (falling back to all fields when none are set).
+
+- **Removed the caption under clocks.** The small *"Halbzeit 2/2 · Herunterzählen"* line under the
+  time on the host-style field panel and on the score board (local and public) was noise; the
+  clock itself and its editable state on the field panel remain.
+
+- **The field queue now sits directly under the control panel on the operator page.** It is its
+  own *Feld 1 · Queue (11)* panel below the host-style field card, with one-tap assignment. The
+  side rail keeps only the Display screen and Recent actions sections.
+
+- **The clock button always reads *Timestopp* / *Zeitstopp*.** It still switches between pausing
+  and resuming — the icon shows which action it will take — but its label no longer changes to
+  *Pause* while the clock is running. While the match is stopped it now carries the same amber
+  colour as the paused clock on the wall.
+
+- **The field operator page shows the host dashboard's exact field panel.** The main area now
+  renders the same `FieldCard` as `/host` — the *Feld 1 · Match 1 · Match 1* header, score block,
+  scoring buttons, clock and field action buttons — instead of a separate operator-only layout.
+  Its actions open the same assign / correct / override / unassign / finish dialogs. The queue and
+  display panels remain beside it, and the duplicate page header was removed.
+
+- **The field operator page now uses the host page's panels.** Its header is the same field
+  title bar (*Feld 1 · Match 1 · Match 1*), and its side rail holds a single panel named after
+  the field (*Feld 1* / *Field 1*) with three sections: the queue (*Queue (11)*, with one-tap
+  assignment), **Display screen** and **Recent actions**. It is visible on phones too instead of
+  hiding behind the shortcuts toggle. The operator's Display screen section never shows the
+  *Public website* setting, even for an admin; the host page still does.
+
+- **The operator's scoring buttons are wider raised rectangles.** They now use the same shape
+  and treatment as the field controls on the host desk, with a comfortable minimum width and
+  wrapping rows, so an increment is easier to find and hit on a phone.
+
+- **The pause screen no longer shows the display tools in the bottom corner.** The field
+  switcher, contrast and fullscreen cluster is only rendered on the score board; a pause
+  notice (or any other single-message screen) now keeps the whole frame to itself.
+
+- **Reaching the end of the first half no longer starts the break by itself.** The clock now
+  stops at zero and waits: the hall decides when the teams change over. The existing **End 1st
+  half** button is the only way into the break, and once it has been pressed the main control
+  becomes **Start second half**. The resume button is disabled while the clock is out of time.
+
+- **The clock's resume button is now called *Timestopp* / *Zeitstopp*.** Both translations of
+  `action.resume` were changed together, so the host dashboard and the operator screen use the
+  same wording in English and German.
 
 - **The display's schedule leads with the games being played now.** The running
   order used to be one long table, so a hall viewer had to hunt for the current
@@ -575,12 +704,134 @@ third-party action is trusted with a token that can write to the repository.
 
 ### Fixed
 
+- **A stale field QR no longer leaves a local device in a read-only session.** Loading a tournament
+  rotates the operator tokens, so a phone that scanned an earlier event's code was told its link
+  was invalid and stayed a spectator. The browser now drops that dead token and reconnects with
+  none, which on the venue LAN is full host control; through the public origin it stays read-only.
+- **A game on Field 2 no longer shows up in Field 1's queue.** A match already sitting on a field
+  belongs to that field alone. The queue had been falling back to the roster-based home-field
+  guess even for assigned matches, so a custom tournament's final-round game could be listed under
+  both fields when its teams were registered on Field 1.
+- **A manual schedule starts with its first fixture again.** Old field pins saved in a setup could
+  decide which game was loaded on the field (e.g. Game 3 instead of Game 1) and left every other
+  fixture pinned to Field 1, so the queue showed several *Scheduled* rows and the *Up next* marker
+  landed in the wrong place. Loading now drops the stale pins and deals the fixtures onto the
+  chosen fields in the host's order: the first game is on the field, the second is *Up next*, and
+  the rest wait as *Ready*.
+- **A manual schedule only offers the fields it plays on.** The per-fixture *Field* dropdown and
+  the *Participants* / *Draw* field tabs in the wizard now list just the fields selected in
+  *Play this tournament on*, instead of every field configured on the host. Unchecking a field
+  also clears any fixture pins that pointed at it. The host dashboard still shows all configured
+  fields.
+- **The button that edits a saved tournament now says *Modify* / *Bearbeiten*.** It opens the
+  wizard to change the setup; it never only renamed it, which is what the old *Rename* label
+  suggested. The separate pencil icon keeps the *Rename* label for the actual rename action.
+- **Fields with a parked tournament are no longer marked *Not used by this tournament*.** The badge
+  now resolves the event from that field's run, so a field playing a background event shows its
+  name instead of being mistaken for an unused one. The host tabs, the field list and every
+  `/display/<n>` screen read the parked run's own current match, so all fields keep showing their
+  games while a different event is in focus.
+- **Choosing one of three fields no longer hides the others or leaves old tournaments on them.**
+  The host dashboard always shows every configured field, with a *Not used by this tournament*
+  badge on the ones the current event does not play. Fixture pins and home fields saved in a
+  setup are moved onto the chosen fields when it loads, and the old per-field run bank is cleared
+  so a field cannot keep showing a replaced event. **Every participant now gets a home field**
+  inside the chosen set — previously one without a saved field was left unassigned, so the queue
+  only showed the one match sitting on the field and the rest appeared just in the schedule.
+- **Loading a tournament no longer rewrites the host's playing fields.** `tournament.create`
+  rejects `fieldNames` in its settings and never applies names from the setup; existing fields are
+  left exactly as the host made them. The wizard's field step is now read-only apart from the
+  *Play this tournament on* checkboxes, and its `fieldIds` must name fields that already exist.
+- **Field numbers follow the field list after adding or removing a field.** Names that are just
+  the built-in *Field / Feld / Platz N* labels are renumbered to their new positions, so removing
+  field 1 no longer leaves "Field 2" sitting on field 1. Names the host typed are kept as they are.
+
+### Changed
+
+- **Verlängerung and 4 Meterschießen are available in every game.** Both sit in the field card's
+  control row beside Zeitstopp / Start, and the match-end dialog offers them as optional panels too,
+  regardless of format: *Verlängerung* records extra-time goals in any
+  level match (stored on the match, with older custom-tournament snapshots migrated) and re-bases
+  the clock on one half, which counts down from there while whole-match time keeps accumulating.
+  It is only offered once the second half (or a one-half game's only half) reads 0:00 — the button
+  and the engine share the same rule, so it cannot be used early;
+  *4 Meterschießen* opens a shootout-winner pick. A tied game can also be finished straight away by
+  picking a winner — no Verlängerung or shootout is forced — but a tied place is never recorded as
+  a draw. Radball decision matches keep their official 4-metre attempt panel.
+- **The field boxes at the top of the host dashboard are proper score sheets now.** Each one reads
+  field, matchup, score and clock in one glance, with the operator and tournament below a divider.
+  A running box is tinted green, a paused one amber, an idle one dashed, and the selected one keeps
+  the brand edge; the state badge still spells out the state in words.
+- **No QR code is needed to control the scoreboard any more.** Every device on the venue LAN
+  gets full host control as soon as it opens a page; the *Control without QR* switch and the
+  `allowOpenControl` setting are gone. The field QR links still work, but they are optional.
+  Requests through the public link remain read-only spectators, and a `readOnly` hint on a
+  display still downgrades that screen. Treat the venue WLAN as trusted.
+
+### Fixed
+
+- **Controls on Field 2 work again when one custom tournament spans two fields.** Commands aimed
+  at a background field were executed but their match delta was suppressed, so the desk kept
+  showing the old score and the buttons looked dead. The background-field update now carries the
+  changed match (and related slices) in its delta.
+- **Loading a tournament onto one field now removes parked runs that needed it.** A custom
+  tournament spanning Fields 1 and 2 used to stay parked on Field 2 when a manual schedule took
+  over Field 1, where it could no longer function. All copies of that run are now cleared;
+  tournaments on disjoint fields keep running in parallel.
+- **The operator's scoring keys now fill their team's half of the field card.** The +/− buttons
+  kept their 44px minimum and sat bunched at the left, leaving most of the half empty. They now
+  share the column evenly, so two, three or four configured keys nearly fill the half and stay
+  easy to hit one-handed.
+- **The score display no longer has a control box in the bottom corner.** The floating cluster
+  with *All fields*, the field buttons, the contrast and fullscreen toggles covered part of the
+  board on a TV. The display is a read-only screen again: switch fields by opening `/display`,
+  `/display/1` or `/display/2` directly, and set brightness/invert from the host or the browser.
+- **A field operator can change the clock style again.** The *Clock style* selector in the
+  operator's Display panel sent the host-only `settings.update` command, so every choice was
+  refused with *Only the host interface can perform this action.* It now sends a dedicated
+  `display.setClockStyle` command with operator permission, like the screen switch beside it.
+  Spectators are still refused, and invalid styles are still rejected by validation.
+- **The wall clock no longer hangs a lone game off one side.** With only one field in use,
+  the game's standing sat on the left and left the right half of the wall empty, which read as
+  a broken board. It now moves under the clock face; with two fields in use the standings still
+  sit one on the left and one on the right. The narrow-wall fallback now really stacks the face
+  above the games instead of pushing it into an implicit side column.
+- **A restored match can no longer keep a short break clock.** Restoring or loading a snapshot
+  only cleared the running anchor at HALFTIME; it did not restore the invariant that the first
+  half is over and the match's elapsed time is one full half. A stale value could therefore
+  start the second half at 0:33. Load now repairs that (and a base ahead of the accumulator),
+  and `match.startSecondHalf` refuses a match already in its second half.
+- **The second half no longer starts with a random amount of time left.** Timers are anchors:
+  the server stamps `anchorAt` from the host PC's clock, but every browser interpolated with
+  its own `Date.now()`. A tablet whose clock was 2:48 ahead started a five-minute half at
+  2:12, and one 4:30 ahead at 0:30 — which is why it looked device-dependent. The `serverTime`
+  already carried on hello, timer, pong and delta messages is now turned into a clock offset
+  and used by every clock hook (including the wall clock and break countdown) on both the
+  local and public sites.
+- **`match.setTimer` no longer rewinds a running clock.** It replaced `anchorAt` with a fresh
+  timestamp without folding the already-played segment into `elapsedMs`, erasing that time and
+  delaying auto-expiry by the same amount. The elapsed segment is now folded in first, using
+  the engine's `now`.
+- **A stale running anchor cannot eat the break.** `startSecondHalf` now stops the timer before
+  taking the new half's base, so a leftover `running` flag can no longer fold the break into
+  the clock (2:48 of break → 2:12 left, 4:30 → 0:30).
+- **The public spectator clock reads the correct second half.** The projection dropped
+  `periodStartElapsedMs` and hydration hard-coded it to zero, so a public board showed 0:00
+  for the whole second half. The field is now published and used; older agents default to zero.
 - **The public site no longer gets stuck on "Public API unavailable / Connecting…".** The
   read-only client stored the browser's native `fetch` as an object method, so calling it bound
   the wrong receiver and threw *Illegal invocation* on the first request; the error was swallowed
   into a generic offline message. `fetch` is now wrapped in an arrow, transient failures are
   retried with a short backoff, the loading state keeps the navigation visible and offers a Retry
   button, and the Worker tolerates an older agent that has not published the new display setting.
+
+- **Editing a paused clock now lands on the number typed.** The operator box asks for the time
+  left in the current half, but `durationForTimeLeft()` added the time already played only once
+  to the *whole-match* total, which the engine then splits across two halves — so with 2:38
+  played, typing 5:0 came back as 3:41 and 4:00 as 2:41. The played time is now restored once per
+  half. The seconds field also stopped fighting the typist: the editor no longer appends a zero
+  mid-entry (which turned `5:05` into an invalid `5:005`); one digit after the colon keeps the
+  phone shorthand (`6:3` = 6:30), two digits are taken exactly.
 
 - **The public site now follows the host's language.** `useI18n()` read the language from the
   local `live` client only, which the spectator site does not have — so every public screen fell

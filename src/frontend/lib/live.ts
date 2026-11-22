@@ -23,6 +23,8 @@ import { PROTOCOL_VERSION } from '../../shared/types';
 import { type CommandPayload } from '../../shared/commands';
 import { tr } from './i18n';
 import { sentenceLine } from './eventText';
+import { observeServerTime } from './serverClock';
+import { forgetAccess } from './token';
 
 export type ConnectionState = 'connecting' | 'live' | 'reconnecting' | 'offline';
 
@@ -62,6 +64,10 @@ export function applyDeltaToState(previous: TournamentState, delta: Delta): Tour
   if (delta.teamLibrary !== undefined) state.teamLibrary = delta.teamLibrary;
 
   if (delta.savedTournaments !== undefined) state.savedTournaments = delta.savedTournaments;
+
+  if (delta.fieldRuns !== undefined) state.fieldRuns = delta.fieldRuns;
+
+  if (delta.activeFieldId !== undefined) state.activeFieldId = delta.activeFieldId;
 
   if (delta.fields) for (const field of delta.fields) state.fields[field.id] = field;
 
@@ -401,6 +407,7 @@ export class LiveClient {
 
     switch (message.t) {
       case 'hello': {
+        observeServerTime(message.serverTime);
         this.patch({
           role: message.role,
           tokenScope: fieldScope(message.tokenScope),
@@ -417,7 +424,6 @@ export class LiveClient {
           links: message.state.links,
           role: message.state.role,
           tokenScope: fieldScope(message.state.tokenScope),
-          serverTime: Date.now(),
           pinChallenge: false,
           authNotice: null,
         });
@@ -430,6 +436,7 @@ export class LiveClient {
       }
 
       case 'timer': {
+        observeServerTime(message.serverTime);
         const state = this.snapshot.state;
         const match = state?.matches[message.matchId];
 
@@ -478,7 +485,16 @@ export class LiveClient {
           this.patch({ pinChallenge: true, authNotice: message.message });
         }
 
-        if (message.code === 'TOKEN_INVALID') {
+        if (message.code === 'TOKEN_INVALID' && this.options.token) {
+          // A QR token is rotated whenever a tournament is loaded, so a phone
+          // that scanned an earlier event's code later becomes "invalid".
+          // Do not leave it read-only: drop the dead credential and reconnect
+          // as a plain device. On the venue LAN that is full host control;
+          // through the public origin the server still keeps it read-only.
+          forgetAccess();
+          this.patch({ authNotice: null, pinChallenge: false });
+          this.connect({ ...this.options, token: null, pin: null });
+        } else if (message.code === 'TOKEN_INVALID') {
           this.patch({ authNotice: message.message });
         }
 
@@ -488,6 +504,7 @@ export class LiveClient {
       }
 
       case 'pong': {
+        observeServerTime(message.serverTime);
         this.snapshot.serverTime = message.serverTime;
         break;
       }
@@ -498,6 +515,7 @@ export class LiveClient {
   }
 
   private applyDelta(delta: Delta): void {
+    observeServerTime(delta.updatedAt);
     const previous = this.snapshot.state;
 
     if (!previous) {

@@ -16,6 +16,7 @@ import {
   setTimer,
   startMatch,
   startSecondHalf,
+  toggleBreak,
 } from '../src/backend/tournament/matchops';
 import { correctScore, redoScore, undoScore, updateScore } from '../src/backend/tournament/scoring';
 import {
@@ -26,6 +27,8 @@ import {
   updateParticipant,
 } from '../src/backend/tournament/engine';
 import { rebuild } from '../src/backend/tournament/resolve';
+import { recordCustomPlacementOvertime } from '../src/backend/tournament/customRounds';
+import { customOvertimeSeconds } from '../src/shared/customTies';
 import { timerElapsed, timerRemaining } from '../src/backend/tournament/state';
 import {
   adminCtx,
@@ -662,6 +665,84 @@ describe('timer', () => {
     expect(timerRemaining(extended, 0)).toBe(317_655);
   });
 
+  it('folds the live segment into elapsed time when a running timer is adjusted', () => {
+    createQuickTournament(env.store, { participants: 4 });
+    const ctx = adminCtx(env.store);
+    const matchId = matchOrderFirst(env.store);
+    const now = 1_700_000_100_000;
+
+    run(env.store, ctx, (state, _c, mut) => {
+      const match = state.matches[matchId];
+
+      match.state = 'RUNNING';
+      match.timer.running = true;
+      match.timer.anchorAt = now - 168_000;
+      match.timer.elapsedMs = 300_000;
+      match.timer.periodStartElapsedMs = 300_000;
+      setTimer(state, matchId, { mode: 'up' }, mut, now);
+    });
+
+    const folded = env.store.state.matches[matchId].timer;
+
+    expect(folded.elapsedMs).toBe(468_000);
+    expect(folded.anchorAt).toBe(now);
+  });
+
+  it('starts the second half from a full clock even with a stale running anchor', () => {
+    createQuickTournament(env.store, { participants: 4 });
+    const ctx = adminCtx(env.store);
+    const matchId = matchOrderFirst(env.store);
+
+    run(env.store, ctx, (state, c, mut) => {
+      assignMatchToField(state, matchId, '1', c, mut);
+      startMatch(state, matchId, '1', c, mut);
+      endHalf(state, matchId, c, mut);
+      // A stale running flag with the old first-half anchor used to survive
+      // `startTimer`'s guard and fold the break into the second half.
+      state.matches[matchId].timer.running = true;
+      state.matches[matchId].timer.anchorAt = Date.now() - 270_000;
+    });
+
+    run(env.store, ctx, (state, c, mut) => {
+      startSecondHalf(state, matchId, c, mut);
+    });
+    const second = env.store.state.matches[matchId].timer;
+
+    expect(timerRemaining(second, second.anchorAt ?? Date.now())).toBe(second.periodDurationSec * 1000);
+  });
+
+  it('lets the operator hold and resume the halftime break clock', () => {
+    createQuickTournament(env.store, { participants: 4 });
+    const ctx = adminCtx(env.store);
+    const matchId = matchOrderFirst(env.store);
+
+    run(env.store, ctx, (state, c, mut) => {
+      assignMatchToField(state, matchId, '1', c, mut);
+      startMatch(state, matchId, '1', c, mut);
+      endHalf(state, matchId, c, mut);
+    });
+
+    const runningBreak = env.store.state.matches[matchId].timer.breakEndsAt;
+    expect(runningBreak).not.toBeNull();
+
+    run(env.store, ctx, (state, c, mut) => {
+      toggleBreak(state, matchId, c, mut);
+    });
+
+    const held = env.store.state.matches[matchId].timer;
+    expect(held.breakEndsAt).toBeNull();
+    expect(held.breakRemainingMs).toBeGreaterThan(0);
+    expect(env.store.state.matches[matchId].state).toBe('HALFTIME');
+
+    run(env.store, ctx, (state, c, mut) => {
+      toggleBreak(state, matchId, c, mut);
+    });
+
+    const resumed = env.store.state.matches[matchId].timer;
+    expect(resumed.breakEndsAt).not.toBeNull();
+    expect(resumed.breakRemainingMs).toBeNull();
+  });
+
   it('ends the first half on demand and leaves the match to be played out', () => {
     createQuickTournament(env.store, { participants: 4 });
     const ctx = adminCtx(env.store);
@@ -792,7 +873,7 @@ describe('timer', () => {
     );
   });
 
-  it('stops at halftime and starts the second half with a fresh clock', () => {
+  it('waits for End 1st half to start the break, then starts the second half fresh', () => {
     createQuickTournament(env.store, { participants: 4 });
     const ctx = adminCtx(env.store);
     const matchId = matchOrderFirst(env.store);
@@ -804,13 +885,23 @@ describe('timer', () => {
     const firstBoundary = (env.store.state.matches[matchId].timer.anchorAt ?? Date.now()) + firstHalfMs;
     env.store.advanceTimers(firstBoundary);
 
+    // Time-up only stops the clock. The pause does not start on its own.
+    const timeUp = env.store.state.matches[matchId];
+    expect(timeUp.state).toBe('PAUSED');
+    expect(timeUp.timer.period).toBe(1);
+    expect(timeUp.timer.running).toBe(false);
+    expect(timeUp.timer.expired).toBe(true);
+    expect(timeUp.timer.elapsedMs).toBe(firstHalfMs);
+    expect(timerRemaining(timeUp.timer, firstBoundary)).toBe(0);
+    expect(timeUp.timer.breakEndsAt).toBeNull();
+
+    // The operator's End 1st half starts the break; the same control then offers
+    // to start the second half.
+    run(env.store, ctx, (state, c, mut) => {
+      endHalf(state, matchId, c, mut);
+    });
     const halftime = env.store.state.matches[matchId];
     expect(halftime.state).toBe('HALFTIME');
-    expect(halftime.timer.period).toBe(1);
-    expect(halftime.timer.running).toBe(false);
-    expect(halftime.timer.elapsedMs).toBe(firstHalfMs);
-    expect(timerRemaining(halftime.timer, firstBoundary)).toBe(0);
-    // The break counts itself down, so the hall can see how long it has run.
     expect(halftime.timer.breakEndsAt).not.toBeNull();
     expect(halftime.timer.breakEndsAt ?? 0).toBeGreaterThan(firstBoundary);
 
@@ -963,6 +1054,60 @@ describe('delta broadcasting', () => {
     unsubscribe();
     expect(deltas).toHaveLength(1);
     expect(deltas[0]).toContain('matches');
+  });
+
+  it('refuses a Verlängerung before full time', () => {
+    createQuickTournament(env.store, { participants: 4 });
+    const ctx = adminCtx(env.store);
+    const matchId = matchOrderFirst(env.store);
+
+    run(env.store, ctx, (state, c, mut) => {
+      assignMatchToField(state, matchId, '1', c, mut);
+      startMatch(state, matchId, '1', c, mut);
+      updateScore(state, state.matches[matchId], 'A', 1, c, mut);
+      updateScore(state, state.matches[matchId], 'B', 1, c, mut);
+      expect(() =>
+        recordCustomPlacementOvertime(state, { matchId, extraA: 1, extraB: 0 }, c, mut),
+      ).toThrow(/0:00/);
+    });
+
+    expect(env.store.state.matches[matchId].overtime).toBeNull();
+  });
+
+  it('records a Verlängerung on a level knockout match', () => {
+    createQuickTournament(env.store, { participants: 4 });
+    const ctx = adminCtx(env.store);
+    const matchId = matchOrderFirst(env.store);
+
+    run(env.store, ctx, (state, c, mut) => {
+      assignMatchToField(state, matchId, '1', c, mut);
+      startMatch(state, matchId, '1', c, mut);
+      updateScore(state, state.matches[matchId], 'A', 2, c, mut);
+      updateScore(state, state.matches[matchId], 'B', 2, c, mut);
+      const timer = state.matches[matchId].timer;
+      timer.period = 2;
+      timer.elapsedMs = timer.durationSec * 1000;
+      timer.periodStartElapsedMs = timer.elapsedMs - timer.periodDurationSec * 1000;
+      timer.running = false;
+      timer.anchorAt = null;
+      timer.expired = true;
+      recordCustomPlacementOvertime(state, { matchId, extraA: 1, extraB: 0 }, c, mut);
+    });
+
+    const match = env.store.state.matches[matchId];
+
+    expect(match.overtime).toEqual({
+      regulationA: 2,
+      regulationB: 2,
+      durationSec: match.timer.periodDurationSec,
+    });
+    expect(match.scoreA).toBe(3);
+    expect(match.scoreB).toBe(2);
+    // The clock is re-based on one half and runs on from there.
+    expect(match.timer.running).toBe(true);
+    expect(match.timer.expired).toBe(false);
+    expect(match.timer.periodDurationSec).toBe(customOvertimeSeconds(match));
+    expect(match.timer.periodStartElapsedMs).toBe(match.timer.elapsedMs);
   });
 });
 

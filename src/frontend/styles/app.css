@@ -336,28 +336,6 @@
   font-weight: 650;
   transition: border-color 120ms var(--ease), background 120ms var(--ease), color 120ms var(--ease);
 }
-.shell .field-tabs__tab {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  min-width: 10.5rem;
-  gap: 2px;
-  padding: 4px var(--space-2);
-}
-.field-tabs__tab:hover {
-  color: var(--text);
-  border-color: var(--brand);
-}
-.field-tabs__tab--active {
-  background: color-mix(in srgb, var(--brand) 18%, var(--surface));
-  border-color: var(--brand);
-  color: var(--text);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
-}
-.field-tabs__tab:focus-visible {
-  outline: 2px solid var(--info);
-  outline-offset: 2px;
-}
 .field-tabs__name {
   font-size: var(--step--1);
   white-space: nowrap;
@@ -370,27 +348,180 @@
   font-size: var(--step--1);
   font-weight: 500;
 }
-.shell .field-tabs__meta .badge {
-  gap: 4px;
-  min-height: 20px;
-  padding: 1px 5px;
-  font-size: 0.625rem;
+.field-tabs__tab:hover {
+  color: var(--text);
+  border-color: var(--brand);
 }
-.field-tabs__operator {
+.field-tabs__tab:focus-visible {
+  outline: 2px solid var(--info);
+  outline-offset: 2px;
+}
+
+/* The host's field boxes are small score sheets, not chips. Each reads top to
+   bottom: which field, who is playing, the score and clock, then the context.
+   State tints the whole border, never just one edge. */
+.shell .field-tabs {
+  gap: var(--space-3);
+}
+.shell .field-tabs__tab {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  min-width: 13.5rem;
+  gap: 6px;
+  padding: var(--space-3);
+  border-radius: var(--radius-lg);
+  background: linear-gradient(180deg, var(--surface) 0%, color-mix(in srgb, var(--surface) 92%, #000 8%) 100%);
+  box-shadow: var(--shadow-1);
+  color: var(--text-dim);
+  transition: border-color 140ms var(--ease), background 140ms var(--ease), box-shadow 140ms var(--ease), transform 140ms var(--ease);
+}
+.shell .field-tabs__tab:hover {
+  color: var(--text);
+  border-color: var(--brand);
+  box-shadow: var(--shadow-lift);
+  transform: translateY(-1px);
+}
+.shell .field-tabs__head {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: var(--space-2);
-  max-width: 100%;
-  overflow: hidden;
-  white-space: nowrap;
-  font-size: var(--step--1);
-  color: var(--live);
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--line);
 }
-.field-tabs__operator-name {
+.shell .field-tabs__name {
+  font-size: var(--step--1);
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text);
+}
+.shell .field-tabs__head .badge {
+  gap: 4px;
+  min-height: 20px;
+  padding: 1px 6px;
+  font-size: 0.625rem;
+  flex: none;
+}
+.shell .field-tabs__match {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  font-size: var(--step-0);
+  font-weight: 700;
+  color: var(--text);
+  white-space: nowrap;
+}
+.shell .field-tabs__team {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.shell .field-tabs__team--empty {
+  color: var(--text-faint);
+  font-weight: 500;
+}
+.shell .field-tabs__vs {
+  flex: none;
+  color: var(--text-faint);
+  font-size: var(--step--1);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.shell .field-tabs__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+.shell .field-tabs__score {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  font-size: var(--step-2);
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  color: var(--score-ink);
+  line-height: 1;
+}
+.shell .field-tabs__sep {
+  color: var(--text-faint);
+  font-weight: 600;
+}
+.shell .field-tabs__clock {
+  flex: none;
+  font-size: var(--step-0);
+  font-weight: 800;
+  color: var(--warn);
+  background: var(--bg-elevated);
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  padding: 1px var(--space-2);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.3);
+}
+.shell .field-tabs__context {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px var(--space-2);
+  min-width: 0;
+  padding-top: 4px;
+  border-top: 1px solid var(--line);
+}
+.shell .field-tabs__context .badge {
+  gap: 4px;
+  min-height: 18px;
+  padding: 1px 5px;
+  font-size: 0.625rem;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.shell .field-tabs__operator {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+  white-space: nowrap;
+  font-size: var(--step--1);
+  color: var(--live);
+}
+.shell .field-tabs__operator-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Whole-box state, paired with the badge's label so colour is never alone. */
+.shell .field-tabs__tab--running {
+  border-color: color-mix(in srgb, var(--live) 55%, var(--line-strong));
+  background: color-mix(in srgb, var(--live) 7%, var(--surface));
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35), 0 8px 20px color-mix(in srgb, var(--live) 12%, transparent);
+}
+.shell .field-tabs__tab--paused {
+  border-color: color-mix(in srgb, var(--warn) 55%, var(--line-strong));
+  background: color-mix(in srgb, var(--warn) 7%, var(--surface));
+}
+.shell .field-tabs__tab--done {
+  opacity: 0.88;
+}
+.shell .field-tabs__tab--idle {
+  border-style: dashed;
+}
+.shell .field-tabs__tab--active {
+  border-color: var(--brand);
+  background: color-mix(in srgb, var(--brand) 16%, var(--surface));
+  box-shadow: var(--shadow-1);
+}
+.shell .field-tabs__tab:hover:not(.field-tabs__tab--active) {
+  border-color: var(--brand);
 }
 
 /* Host field rows separate identity from the match so the matchup can stay
@@ -823,6 +954,19 @@
   background: color-mix(in srgb, var(--danger) 14%, transparent);
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
 }
+/* The clock's amber "stopped" signal, carried onto the Timestopp button so a
+   paused match reads the same at the button and on the wall. */
+.btn--paused {
+  background: color-mix(in srgb, var(--warn) 14%, var(--surface));
+  border-color: color-mix(in srgb, var(--warn) 60%, var(--line-strong));
+  color: var(--warn);
+  box-shadow: none;
+}
+.btn--paused:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--warn) 24%, var(--surface));
+  border-color: var(--warn);
+  color: var(--warn);
+}
 .btn--ghost {
   background: transparent;
   border-color: transparent;
@@ -1115,6 +1259,53 @@
   color: var(--danger);
   border-color: color-mix(in srgb, var(--danger) 55%, var(--line-strong));
 }
+/* Under the clock: change ends without changing either team's score. */
+.score__swap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--touch);
+  height: var(--touch);
+  padding: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  color: var(--text-dim);
+  cursor: pointer;
+  transition: color 140ms var(--ease), border-color 140ms var(--ease), background 140ms var(--ease);
+}
+.score__swap:hover {
+  background: var(--brand);
+  border-color: var(--brand);
+  color: var(--brand-ink);
+}
+.score__swap:focus-visible {
+  outline: 2px solid var(--info);
+  outline-offset: 2px;
+}
+/* A stopped clock on the field card is a button: the caret and the amber hint
+   say it can be set without leaving the operator's panel. */
+.score__clock--editable {
+  cursor: pointer;
+  border-color: color-mix(in srgb, var(--warn) 55%, var(--line-strong));
+  color: var(--warn);
+  font: inherit;
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums lining-nums;
+  font-size: var(--step-3);
+  font-weight: 800;
+}
+.score__clock--editable:hover {
+  background: color-mix(in srgb, var(--warn) 14%, var(--bg-elevated));
+}
+.score__clock-input {
+  width: 96px;
+  text-align: center;
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums lining-nums;
+  font-size: var(--step-2);
+  font-weight: 800;
+}
 
 /* The caption under the clock ("Halbzeit 1/2 · Herunterzählen") is wider than
    the 96px middle column, so without containment it bleeds into the team
@@ -1244,6 +1435,13 @@
   background: color-mix(in srgb, var(--live) 10%, transparent);
   border-color: var(--queue-ring);
 }
+/* The fixture behind the one on the field: amber, the same signal the paused
+   clock uses, so the hall can spot what to get ready for next. */
+.queue__item--next {
+  --queue-ring: color-mix(in srgb, var(--warn) 55%, transparent);
+  background: color-mix(in srgb, var(--warn) 10%, transparent);
+  border-color: var(--queue-ring);
+}
 /* Zoomed below 100% a CSS pixel is smaller than a device pixel, so this 1px ring is
    drawn on a grid it cannot fill: its bottom run can round away to a fraction of its
    ink (down to a quarter of it on the unlucky rows) and reads as a piece of the
@@ -1252,7 +1450,8 @@
    100% and above the query is false and the ring stays the plain 1px border. */
 @media (max-resolution: 0.99dppx) {
   .queue__item--ready,
-  .queue__item--current {
+  .queue__item--current,
+  .queue__item--next {
     box-shadow: inset 0 0 0 1px var(--queue-ring, transparent);
   }
 }

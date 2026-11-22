@@ -51,6 +51,8 @@ export interface Mutation {
   teamLibrary: boolean;
   /** The shelf of saved tournament setups changed. */
   savedTournaments: boolean;
+  /** The per-field bank of parked tournaments changed. */
+  fieldRuns: boolean;
   notify: { level: 'info' | 'warn' | 'error'; message: string; text?: EventText } | null;
   /** Score changes must hit the database immediately, UI tweaks need not. */
   urgency: 'immediate' | 'debounced';
@@ -72,6 +74,7 @@ export function createMutation(): Mutation {
     custom: false,
     teamLibrary: false,
     savedTournaments: false,
+    fieldRuns: false,
     notify: null,
     urgency: 'debounced',
   };
@@ -153,6 +156,7 @@ export function createTimerState(
     anchorAt: null,
     expired: false,
     breakEndsAt: null,
+    breakRemainingMs: null,
   };
 }
 
@@ -184,8 +188,11 @@ export function normaliseTimerState(
 
   const rawPeriodStartElapsedMs = input?.periodStartElapsedMs;
 
+  // Period 1 normally starts at zero, but recorded extra time re-bases the
+  // clock on a one-half period even in a single-half game, so keep an explicit
+  // base whenever the snapshot carries one.
   const periodStartElapsedMs =
-    period === 2 && rawPeriodStartElapsedMs !== undefined && Number.isFinite(rawPeriodStartElapsedMs)
+    rawPeriodStartElapsedMs !== undefined && Number.isFinite(rawPeriodStartElapsedMs)
       ? Math.max(0, rawPeriodStartElapsedMs)
       : 0;
 
@@ -207,13 +214,17 @@ export function normaliseTimerState(
     // unrecognised one is treated the same way rather than reaching a screen
     // that would count down from nothing.
     breakEndsAt: isNumber(breakEndsAt) && Number.isFinite(breakEndsAt) ? breakEndsAt : null,
+    breakRemainingMs:
+      isNumber(input?.breakRemainingMs) && Number.isFinite(input.breakRemainingMs)
+        ? Math.max(0, input.breakRemainingMs)
+        : null,
   };
 }
 
 export function timerElapsed(timer: TimerState, now: number): number {
   if (!timer.running || timer.anchorAt === null) return Math.max(0, timer.elapsedMs);
 
-  return Math.max(0, timer.elapsedMs + (now - timer.anchorAt));
+  return Math.max(0, timer.elapsedMs + Math.max(0, now - timer.anchorAt));
 }
 
 export function timerPeriodElapsed(timer: TimerState, now: number): number {
@@ -243,11 +254,13 @@ export function startTimer(timer: TimerState, now: number): void {
  */
 export function startBreak(timer: TimerState, now: number, durationSec: number): void {
   timer.breakEndsAt = now + Math.max(0, durationSec) * 1000;
+  timer.breakRemainingMs = null;
 }
 
 /** The break clock is over: nothing is counting down any more. */
 export function clearBreak(timer: TimerState): void {
   timer.breakEndsAt = null;
+  timer.breakRemainingMs = null;
 }
 
 export function stopTimer(timer: TimerState, now: number): void {

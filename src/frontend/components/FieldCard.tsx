@@ -8,20 +8,30 @@
  */
 import { useState } from 'react';
 import type { FieldId, JoinLink, Match, TournamentState } from '../../shared/types';
-import { fieldDisplayName, homeFieldOf, nameOf, openMatches, waitingReason } from '../../shared/matchUtils';
+import {
+  fieldDisplayName,
+  fieldInTournament,
+  homeFieldOf,
+  nameOf,
+  openMatches,
+  tournamentNameForField,
+  waitingReason,
+} from '../../shared/matchUtils';
 import { asTranslate, useI18n } from '../lib/useI18n';
+import { useNow } from '../lib/hooks';
+import { canRecordOvertime } from '../../shared/customTies';
 import { live } from '../lib/live';
 import { formatTime, keyOf } from '../lib/util';
 import { Badge, Button, CopyableUrl } from './primitives';
 import { QrCode } from './QrPanel';
 import { FieldTitleBar, ScoreBlock } from './scoreboard';
-import { IconLock, IconQr, IconRedo, IconSwap, IconUndo } from './icons';
+import { IconLock, IconPause, IconPlay, IconQr, IconRedo, IconSwap, IconUndo } from './icons';
 
 export interface FieldCardProps {
   state: TournamentState;
   fieldId: FieldId;
   onAssign: (fieldId: FieldId) => void;
-  onEndMatch: (match: Match) => void;
+  onEndMatch: (match: Match, panel?: 'overtime' | 'shootout') => void;
   onCorrect: (match: Match) => void;
   onOverride: (match: Match) => void;
   onUnassign: (fieldId: FieldId, matchTitle: string) => void;
@@ -45,6 +55,19 @@ export function FieldCard(props: FieldCardProps) {
         match={match}
         right={
           <>
+            {(() => {
+              const tournament = tournamentNameForField(state, fieldId);
+
+              if (tournament) {
+                return (
+                  <Badge tone="info" title={t('host.fieldTournamentHint')}>
+                    {tournament}
+                  </Badge>
+                );
+              }
+
+              return fieldInTournament(state, fieldId) ? null : <Badge tone="neutral">{t('host.fieldNotUsed')}</Badge>;
+            })()}
             {field.controlledBy ? (
               <Badge tone="accent" title={t('fc.controlSince', { time: formatTime(field.controlledSince ?? Date.now()) })}>
                 <IconLock size={11} />
@@ -225,6 +248,7 @@ function LiveMatch({
   onUnassign,
 }: FieldCardProps & { match: Match }) {
   const [showHistory, setShowHistory] = useState(false);
+  const now = useNow(1000);
   const { t } = useI18n();
   const increments = state.settings.scoringIncrements;
   const running = match.state === 'RUNNING';
@@ -253,7 +277,13 @@ function LiveMatch({
 
   return (
     <>
-      <ScoreBlock state={state} match={match} />
+      <ScoreBlock
+        state={state}
+        match={match}
+        onEditDuration={(durationSec) =>
+          void live.command('match.setTimer', { durationSec, matchId: match.id, fieldId })
+        }
+      />
 
       <div className="score__controls" role="group" aria-label={t('a11y.score')}>
         {sides.map((entry) => (
@@ -282,13 +312,26 @@ function LiveMatch({
 
       <div className="row g2 wrap">
         {halftime ? (
-          <Button
-            tone="primary"
-            disabled={!playable || finished}
-            onClick={() => live.command('match.startSecondHalf', { matchId: match.id, fieldId })}
-          >
-            {t('op.startSecondHalf')}
-          </Button>
+          <>
+            <Button
+              tone="primary"
+              disabled={!playable || finished}
+              onClick={() => live.command('match.startSecondHalf', { matchId: match.id, fieldId })}
+            >
+              {t('op.startSecondHalf')}
+            </Button>
+            {/* The clock on the card is the break countdown at halftime. The
+                operator can still hold it while the teams are not back yet. */}
+            <Button
+              className={match.timer.breakRemainingMs !== null ? 'btn--paused' : undefined}
+              title={t(match.timer.breakRemainingMs !== null ? 'fc.resumeBreak' : 'fc.holdBreak')}
+              onClick={() =>
+                live.command('break.toggle', { matchId: match.id, fieldId })
+              }
+            >
+              {t('action.resume')}
+            </Button>
+          </>
         ) : !running && !paused ? (
           <Button
             tone="primary"
@@ -299,12 +342,14 @@ function LiveMatch({
           </Button>
         ) : (
           <Button
-            disabled={finished}
+            className={!match.timer.running ? 'btn--paused' : undefined}
+            disabled={finished || match.timer.expired}
             onClick={() =>
               live.command(paused ? 'match.resume' : 'match.pause', { matchId: match.id, fieldId })
             }
           >
-            {paused ? t('action.resume') : t('action.pause')}
+            {paused ? <IconPlay size={14} /> : <IconPause size={14} />}
+            {t('action.resume')}
           </Button>
         )}
         <Button
@@ -338,6 +383,24 @@ function LiveMatch({
             {t('action.endHalf')}
           </Button>
         ) : null}
+        <Button
+          disabled={!canRecordOvertime(match, now)}
+          onClick={() => onEndMatch(match, 'overtime')}
+          title={
+            match.timer.expired || (match.scoreA === match.scoreB && !match.overtime)
+              ? t('custom.overtimeShort')
+              : t('custom.overtimeFullTimeHint')
+          }
+        >
+          {t('custom.overtimeShort')}
+        </Button>
+        <Button
+          disabled={finished || !playable}
+          onClick={() => onEndMatch(match, 'shootout')}
+          title={t('custom.shootoutShort')}
+        >
+          {t('custom.shootoutShort')}
+        </Button>
         <Button tone="danger" disabled={finished || !playable} onClick={() => onEndMatch(match)}>
           {t('action.chooseWinnerFinish')}
         </Button>

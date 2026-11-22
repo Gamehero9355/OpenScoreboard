@@ -25,7 +25,15 @@ import {
   setManualMatchRoundName,
 } from '../src/backend/tournament/engine';
 import { generateManualSchedule } from '../src/backend/tournament/bracket';
-import { assignMatchToField, startMatch, unassignField } from '../src/backend/tournament/matchops';
+import {
+  assignMatchToField,
+  endHalf,
+  setTimer,
+  startMatch,
+  startSecondHalf,
+  unassignField,
+} from '../src/backend/tournament/matchops';
+import { timerRemaining } from '../src/backend/tournament/state';
 import { saveTournamentSetup, sanitiseSavedTournamentSetup } from '../src/backend/tournament/saved';
 import { computeResults } from '../src/shared/stats';
 import { draftToSetup, setupToDraft, type SetupDraftFields } from '../src/frontend/lib/saved';
@@ -147,6 +155,50 @@ function expectEngineError(operation: () => void, code: string): void {
 }
 
 /* ------------------------------------------------------------------ */
+
+describe('the manual schedule clock', () => {
+  it('starts the second half with a full clock, the same as a bracket match', () => {
+    const state = createManual([{ a: 0, b: 1, fieldId: '1' }]);
+    const match = allMatches(state)[0]!;
+    const ctx = adminCtx(env.store);
+
+    run(env.store, ctx, (s, c, mut) => {
+      setTimer(s, match.id, { durationSec: 600 }, mut);
+      assignMatchToField(s, match.id, '1', c, mut);
+      startMatch(s, match.id, '1', c, mut);
+      endHalf(s, match.id, c, mut);
+    });
+    expect(env.store.state.matches[match.id]?.state).toBe('HALFTIME');
+
+    run(env.store, ctx, (s, c, mut) => {
+      startSecondHalf(s, match.id, c, mut);
+    });
+    const timer = env.store.state.matches[match.id]!.timer;
+
+    expect(timer.periodCount).toBe(2);
+    expect(timer.periodStartElapsedMs).toBe(300_000);
+    expect(timerRemaining(timer, timer.anchorAt ?? Date.now())).toBe(300_000);
+  });
+
+  it('repairs a restored break whose clock was left short', async () => {
+    const state = createManual([{ a: 0, b: 1, fieldId: '1' }]);
+    const match = allMatches(state)[0]!;
+
+    // A hand-edited or older snapshot can reach HALFTIME with the first half's
+    // remaining time still in elapsedMs. That used to give a 0:33 second half.
+    const matchState = state.matches[match.id]!;
+
+    matchState.state = 'HALFTIME';
+    matchState.timer.periodDurationSec = 300;
+    matchState.timer.elapsedMs = 33_000;
+    matchState.timer.periodStartElapsedMs = 0;
+    matchState.timer.running = false;
+    matchState.timer.anchorAt = null;
+    await env.store.restore(state);
+
+    expect(env.store.state.matches[match.id]?.timer.elapsedMs).toBe(300_000);
+  });
+});
 
 describe('the manual schedule generator', () => {
   it('gives every fixture its own id, in the host’s order', () => {

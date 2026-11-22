@@ -378,9 +378,16 @@ export function openMatches(state: TournamentState): Match[] {
  * moment the draw is made.
  */
 export function fieldQueue(state: TournamentState, fieldId: FieldId): Match[] {
-  return openMatches(state).filter(
-    (match) => isOnField(state, match, fieldId) || homeFieldOf(state, match) === fieldId,
-  );
+  return openMatches(state).filter((match) => {
+    if (isOnField(state, match, fieldId)) return true;
+
+    // Once a match is sitting on a field, that field owns it. The home-field
+    // heuristic is only a guess for fixtures waiting in the queue; letting it
+    // run for an assigned match would list the same game in two fields' queues.
+    if (isOnField(state, match)) return false;
+
+    return homeFieldOf(state, match) === fieldId;
+  });
 }
 
 /**
@@ -606,6 +613,50 @@ export function fieldDisplayName(stored: JsonValue | undefined, fieldId: string,
   }
 
   return say('field.label', { n: fieldId });
+}
+
+/** Whether the loaded tournament is played on this field. */
+export function fieldInTournament(state: TournamentState, fieldId: FieldId): boolean {
+  const live = state.tournament;
+
+  return Boolean(live && (!live.fieldIds?.length || live.fieldIds.includes(fieldId)));
+}
+
+/** A state-shaped view of the tournament playing on one field. */
+export function stateForField(state: TournamentState, fieldId: FieldId): TournamentState {
+  if (fieldInTournament(state, fieldId)) return state;
+  const run = state.fieldRuns?.[fieldId];
+
+  if (!run) return state;
+
+  const fields = Object.fromEntries(
+    Object.entries(state.fields).map(([id, field]) => [
+      id,
+      { ...field, matchId: run.fieldMatchIds?.[id] ?? null },
+    ]),
+  );
+
+  return {
+    ...state,
+    tournament: run.tournament,
+    participants: run.participants,
+    participantOrder: run.participantOrder,
+    matches: run.matches,
+    matchOrder: run.matchOrder,
+    radball: run.radball,
+    custom: run.custom,
+    sourceSetup: run.sourceSetup,
+    fields,
+  };
+}
+
+/** The tournament played on a field, for the label beside the field number. */
+export function tournamentNameForField(state: TournamentState, fieldId: FieldId): string | null {
+  const live = state.tournament;
+
+  if (live && (!live.fieldIds?.length || live.fieldIds.includes(fieldId))) return live.name;
+
+  return state.fieldRuns?.[fieldId]?.name ?? null;
 }
 
 /** Human readable "next up" description for a match that is still waiting. */

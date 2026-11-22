@@ -224,9 +224,17 @@ export function parseDurationInput(value: string): number | null {
   if (!trimmed) return null;
 
   if (/^\d+$/.test(trimmed)) return Number(trimmed) * 60;
-  const match = /^(\d{1,2}):(\d{2})$/.exec(trimmed);
+  // One or two digits after the colon. A single digit means tens of seconds
+  // (the phone-keypad shorthand "6:3" = 6:30); two digits are taken exactly, so
+  // "5:05" can be typed digit by digit without an editor rewriting it mid-type.
+  const match = /^(\d{1,2}):(\d{1,2})$/.exec(trimmed);
 
-  if (match) return Number(match[1]) * 60 + Number(match[2]);
+  if (match) {
+    const raw = match[2] ?? '';
+    const seconds = raw.length === 1 ? Number(raw) * 10 : Number(raw);
+
+    return Number(match[1]) * 60 + seconds;
+  }
 
   return null;
 }
@@ -249,14 +257,18 @@ export const MATCH_MAX_SEC = 24 * 60 * 60;
  * half that has already been played is added back, because it has already been
  * played and cannot be un-played.
  *
- * The total is rounded *up*, which is what makes the promise hold to the second:
- * the board prints whole seconds by truncation, so a total that fell a fraction
- * short would leave the clock reading 3:59 after someone asked for 4:00. The
- * surplus is under half a second per half and never shows.
+ * The played part is added back *for every half*: the engine divides the total
+ * by the number of halves, so adding it once to the total only restores half of
+ * it to the clock and the board comes back short (5:00 typed with 2:38 played
+ * used to read 3:41). The total is then rounded *up*, which is what makes the
+ * promise hold to the second: the board prints whole seconds by truncation, so
+ * a total that fell a fraction short would leave the clock reading 3:59 after
+ * someone asked for 4:00. The surplus is under half a second per half and never
+ * shows.
  */
 export function durationForTimeLeft(leftSec: number, periodCount: number, elapsedSec: number): number {
   const halves = periodCount === 1 ? 1 : 2;
-  const wanted = Math.round(leftSec) * halves + Math.max(0, elapsedSec);
+  const wanted = (Math.round(leftSec) + Math.max(0, elapsedSec)) * halves;
 
   return clampNumber(Math.ceil(wanted), MATCH_MIN_SEC, MATCH_MAX_SEC);
 }

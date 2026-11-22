@@ -12,7 +12,9 @@ import type {
   DisplayScreen,
   FieldId,
   FieldState,
+  FieldRun,
   JsonValue,
+  Match,
   SystemStatus,
   TournamentState,
 } from '../../shared/types';
@@ -20,6 +22,7 @@ import {
   DEFAULT_BREAK_DURATION_SEC,
   isClockStyle,
   isDisplayScreen,
+  isBoolean,
   isFieldId,
   isPublicDisplayScreen,
   isNumber,
@@ -42,9 +45,9 @@ import {
 } from '../database';
 import { reconcileSetupFiles } from './setupFiles';
 import { MAX_EVENTS, createEmptyState } from '../tournament/defaults';
-import { enterHalftime } from '../tournament/matchops';
 import { sanitiseCustomTournament } from '../tournament/customRounds';
-import { sanitiseSavedTournamentLibrary } from '../tournament/saved';
+import { sanitiseSavedTournamentLibrary, sanitiseSavedTournamentSetup } from '../tournament/saved';
+import { loadRun, parkLiveEverywhere } from '../tournament/fieldRuns';
 import { sanitiseTeamLibrary } from '../tournament/teams';
 import {
   type Ctx,
@@ -194,7 +197,11 @@ export class TournamentStore {
    * returned. Holding the current array by reference is therefore exact, and
    * measured 30-61% off `apply()` on a realistic mid-event state.
    */
-  apply(operation: (state: TournamentState, ctx: Ctx, mut: Mutation) => void, ctx: Ctx): Mutation {
+  apply(
+    operation: (state: TournamentState, ctx: Ctx, mut: Mutation) => void,
+    ctx: Ctx,
+    options?: { quiet?: boolean },
+  ): Mutation {
     const mut = createMutation();
     const rollback = snapshotForRollback(this.state);
 
@@ -242,27 +249,96 @@ export class TournamentStore {
     this.state.updatedAt = now;
 
     const delta = this.buildDelta(mut, seq, now, created);
-    this.emit(delta, mut);
-    this.persist(mut, delta, ctx);
+
+    if (!options?.quiet) {
+      this.emit(delta, mut);
+      this.persist(mut, delta, ctx);
+    }
 
     if (mut.savedTournaments) this.mirrorSetups();
 
     return mut;
   }
 
+  /**
+   * Run an engine operation against a field's tournament, whether or not it is
+   * the focused one. Background fields are swapped in quietly, updated and
+   * swapped back, so the visible tournament never flickers.
+   */
+  applyForField(
+    fieldId: FieldId,
+    operation: (state: TournamentState, ctx: Ctx, mut: Mutation) => void,
+    ctx: Ctx,
+  ): Mutation {
+    const active = this.state.activeFieldId;
+    const switched = Boolean(active) && active !== fieldId;
+    const now = Date.now();
+
+    if (switched && active) parkLiveEverywhere(this.state, active, now);
+
+    if (switched) loadRun(this.state, fieldId);
+    const eventsBefore = this.state.events.length;
+
+    try {
+      const mut = this.apply(operation, ctx, { quiet: switched });
+
+      if (this.state.tournament) parkLiveEverywhere(this.state, fieldId, Date.now());
+
+      if (switched && active) loadRun(this.state, active);
+
+      this.counter += 1;
+      const fieldMut = createMutation();
+
+      fieldMut.fieldRuns = true;
+      fieldMut.urgency = 'immediate';
+      // `apply` ran quietly so the focused tournament would not flicker while
+      // the other run was swapped in. Mirror what it changed into this delta:
+      // when the same tournament is parked on several fields the client renders
+      // a background field from the global matches, so a fieldRuns-only delta
+      // would leave its controls apparently dead. With separate runs the ids
+      // are absent from the reloaded active state and are simply skipped here.
+      fieldMut.matches = new Set(mut.matches);
+      fieldMut.fields = new Set(mut.fields);
+      fieldMut.participants = new Set(mut.participants);
+      fieldMut.removedMatchIds = [...mut.removedMatchIds];
+      fieldMut.removedParticipantIds = [...mut.removedParticipantIds];
+      fieldMut.tournament = mut.tournament;
+      fieldMut.radball = mut.radball;
+      fieldMut.custom = mut.custom;
+      fieldMut.matchOrder = mut.matchOrder;
+      fieldMut.participantOrder = mut.participantOrder;
+      const created = switched ? this.state.events.slice(eventsBefore) : [];
+      const delta = this.buildDelta(fieldMut, this.counter, Date.now(), created);
+
+      this.emit(delta, fieldMut);
+      this.persist(fieldMut, delta, ctx);
+
+      return mut;
+    } catch (error) {
+      if (switched && active) loadRun(this.state, active);
+      throw error;
+    }
+  }
+
   advanceTimers(now = Date.now()): void {
     const transitionAt = Math.max(now, Date.now());
 
-    const due = Object.values(this.state.matches).some((match) => {
-      if (!match.timer.running || match.timer.mode !== 'down') return false;
+    const due = (matches: Record<string, Match>) =>
+      Object.values(matches).some(
+        (match) =>
+          match.timer.running &&
+          match.timer.mode === 'down' &&
+          timerPeriodElapsed(match.timer, transitionAt) >= match.timer.periodDurationSec * 1000,
+      );
 
-      return timerPeriodElapsed(match.timer, transitionAt) >= match.timer.periodDurationSec * 1000;
-    });
+    const fields = new Set<FieldId>(
+      [...Object.keys(this.state.fieldRuns ?? {}), ...(this.state.activeFieldId ? [this.state.activeFieldId] : [])],
+    );
 
-    if (!due) return;
-    this.apply(
-      (state, _ctx, mut) => {
-        for (const match of Object.values(state.matches)) {
+    if (fields.size === 0) fields.add('1');
+
+    const sweep = (state: TournamentState, _ctx: Ctx, mut: Mutation) => {
+      for (const match of Object.values(state.matches)) {
           if (!match.timer.running || match.timer.mode !== 'down') continue;
 
           if (timerPeriodElapsed(match.timer, transitionAt) < match.timer.periodDurationSec * 1000) continue;
@@ -272,24 +348,30 @@ export class TournamentStore {
           stopTimer(match.timer, transitionAt);
           match.timer.elapsedMs = boundary;
 
-          if (match.timer.period === 1 && match.timer.periodCount === 2) {
-            // The same place the host's "End 1st half" goes through, so the
-            // break looks the same whichever way it came.
-            enterHalftime(state, match, mut, transitionAt);
-          } else {
-            match.timer.expired = true;
-            match.state = 'PAUSED';
-            pushEvent(mut, 'TIMER_UPDATED', { key: 'event.matchTimeUp', params: { round: match.roundName } }, {
-              matchId: match.id,
-              fieldId: match.fieldId,
-            });
-          }
+          // The clock reaching zero only ends the playing time. It must not
+          // start the break on its own: the hall decides when the teams change
+          // over. End 1st half goes through enterHalftime, and the same control
+          // then offers Start 2nd half.
+          match.timer.expired = true;
+          match.state = 'PAUSED';
+          pushEvent(mut, 'TIMER_UPDATED', { key: 'event.matchTimeUp', params: { round: match.roundName } }, {
+            matchId: match.id,
+            fieldId: match.fieldId,
+          });
 
-          touchMatch(mut, match.id);
-        }
-      },
-      this.createContext('system', 'admin', null),
-    );
+        touchMatch(mut, match.id);
+      }
+    };
+
+    const ctx = this.createContext('system', 'admin', null);
+
+    for (const fieldId of fields) {
+      const run = this.state.fieldRuns?.[fieldId];
+      const matches = fieldId === this.state.activeFieldId || !run ? this.state.matches : run.matches;
+
+      if (!due(matches)) continue;
+      this.applyForField(fieldId, sweep, ctx);
+    }
   }
 
   private buildDelta(mut: Mutation, seq: number, now: number, created: AppEvent[]): Delta {
@@ -346,6 +428,11 @@ export class TournamentStore {
     if (mut.teamLibrary) delta.teamLibrary = this.state.teamLibrary;
 
     if (mut.savedTournaments) delta.savedTournaments = this.state.savedTournaments;
+
+    if (mut.fieldRuns) {
+      delta.fieldRuns = this.state.fieldRuns;
+      delta.activeFieldId = this.state.activeFieldId;
+    }
 
     if (mut.matchOrder) delta.matchOrder = mut.matchOrder;
 
@@ -631,6 +718,8 @@ export class TournamentStore {
       custom: this.state.custom,
       teamLibrary: this.state.teamLibrary,
       savedTournaments: this.state.savedTournaments,
+      fieldRuns: this.state.fieldRuns,
+      activeFieldId: this.state.activeFieldId,
       events: this.state.events.slice(-20),
     };
 
@@ -800,6 +889,101 @@ function idArray(input: JsonValue | undefined): string[] {
  * Defensive normalisation of anything coming from disk: a corrupt or
  * hand-edited file must never crash the server.
  */
+/**
+ * Parked field runs are whole tournaments, so they go through the same
+ * normalisation as a live snapshot. Reusing `sanitiseState` keeps timers,
+ * rosters and competition slices identical between a parked and a live run.
+ */
+type FieldMatchIds = NonNullable<FieldRun['fieldMatchIds']>;
+
+function sanitiseFieldMatchIds(
+  input: JsonValue | undefined,
+  fields: TournamentState['fields'],
+): FieldMatchIds {
+  const out: FieldMatchIds = {};
+
+  if (!isRecord(input)) return out;
+
+  for (const [id, matchId] of Object.entries(input)) {
+    if (fields[id] && (matchId === null || isString(matchId))) out[id] = matchId;
+  }
+
+  return out;
+}
+
+function sanitiseFieldRuns(input: JsonValue | undefined, state: TournamentState) {
+  if (!isRecord(input)) return {};
+  const runs: Record<string, FieldRun | null> = {};
+
+  for (const [fieldId, value] of Object.entries(input)) {
+    if (!state.fields[fieldId] || !isRecord(value)) continue;
+    // SAFETY: `value` came from JSON; sanitiseState re-checks every slice it uses.
+    const raw: Partial<TournamentState> = JSON.parse(JSON.stringify(value));
+
+    const clean = sanitiseState({
+      ...raw,
+      settings: state.settings,
+      teamLibrary: state.teamLibrary,
+      savedTournaments: state.savedTournaments,
+    });
+
+    if (!clean.tournament) continue;
+    runs[fieldId] = {
+      runId: isString(value.runId) ? value.runId : clean.tournament.id,
+      fieldId,
+      name: isString(value.name) ? value.name.slice(0, 80) : clean.tournament.name,
+      tournament: clean.tournament,
+      participants: clean.participants,
+      participantOrder: clean.participantOrder,
+      matches: clean.matches,
+      matchOrder: clean.matchOrder,
+      radball: clean.radball,
+      custom: clean.custom,
+      sourceSetup: clean.sourceSetup,
+      fieldMatchIds: sanitiseFieldMatchIds(value.fieldMatchIds, state.fields),
+      savedAt: isNumber(value.savedAt) ? value.savedAt : Date.now(),
+    };
+  }
+
+  // A snapshot written before the load-time cleanup can still hold a run that
+  // needed a field another event now owns. Reconcile here as well so restoring
+  // or restarting cannot resurrect the broken pair. A healthy multi-field run
+  // owns every field it names, so only the conflicting copies are dropped.
+  const owners = new Map<string, string>();
+
+  for (const [id, run] of Object.entries(runs)) {
+    if (run) owners.set(id, run.runId);
+  }
+
+  if (state.tournament) {
+    const liveFields = state.tournament.fieldIds?.length
+      ? state.tournament.fieldIds
+      : Object.keys(state.fields);
+
+    for (const id of liveFields) {
+      if (!owners.has(id)) owners.set(id, state.tournament.id);
+    }
+  }
+
+  const stale = new Set<string>();
+
+  for (const run of Object.values(runs)) {
+    if (!run) continue;
+
+    const used = run.tournament.fieldIds?.length
+      ? run.tournament.fieldIds
+      : Object.keys(run.fieldMatchIds ?? {});
+
+    if (used.some((id) => owners.has(id) && owners.get(id) !== run.runId)) stale.add(run.runId);
+  }
+
+  for (const [id, run] of Object.entries(runs)) {
+    if (run && stale.has(run.runId)) delete runs[id];
+  }
+
+  return runs;
+}
+
 function sanitiseState(input: Partial<TournamentState>): TournamentState {
   const base = createEmptyState(input.settings ?? undefined);
 
@@ -872,22 +1056,37 @@ function sanitiseState(input: Partial<TournamentState>): TournamentState {
     }
 
     // A Verlängerung is host input carried on the match, so a truncated or
-    // hand-edited snapshot must not hand the UI a half-shaped one.
+    // hand-edited snapshot must not hand the UI a half-shaped one. Older
+    // snapshots stored it under `custom`; lift that value onto the match.
+
+    const rawOvertime = isRecord(match.overtime)
+      ? match.overtime
+      : isRecord(match.custom?.overtime)
+        ? match.custom.overtime
+        : null;
+
+    if (
+      rawOvertime &&
+      isNumber(rawOvertime.regulationA) &&
+      isNumber(rawOvertime.regulationB) &&
+      isNumber(rawOvertime.durationSec) &&
+      rawOvertime.durationSec > 0
+    ) {
+      match.overtime = {
+        regulationA: Number(rawOvertime.regulationA),
+        regulationB: Number(rawOvertime.regulationB),
+        durationSec: Number(rawOvertime.durationSec),
+      };
+    } else {
+      match.overtime = null;
+    }
+
     if (isRecord(match.custom)) {
-      if (match.custom.overtime === undefined) match.custom.overtime = null;
+      // Snapshots written before side changes existed carry neither flag. A
+      // restored match must not start with an undefined orientation.
+      if (!isBoolean(match.custom.sideChange)) match.custom.sideChange = false;
 
-      if (isRecord(match.custom.overtime)) {
-        const overtime = match.custom.overtime;
-
-        if (
-          !isNumber(overtime.regulationA) ||
-          !isNumber(overtime.regulationB) ||
-          !isNumber(overtime.durationSec) ||
-          overtime.durationSec <= 0
-        ) {
-          match.custom.overtime = null;
-        }
-      }
+      if (!isBoolean(match.custom.sidesSwapped)) match.custom.sidesSwapped = false;
     }
 
     match.timer = normaliseTimerState(match.timer, state.settings.timerMode, state.settings.defaultMatchDurationSec);
@@ -898,6 +1097,25 @@ function sanitiseState(input: Partial<TournamentState>): TournamentState {
     }
 
     if (match.state === 'HALFTIME') {
+      match.timer.running = false;
+      match.timer.anchorAt = null;
+      match.timer.expired = false;
+      // A restored snapshot must satisfy the same invariant as a fresh break:
+      // the first half is over, so the base is exactly one full half. A stale
+      // or hand-edited value otherwise starts the second half with whatever
+      // time was left on the first one (0:33 instead of a full 5:00).
+      match.timer.elapsedMs = match.timer.periodStartElapsedMs + match.timer.periodDurationSec * 1000;
+    }
+
+    // `elapsedMs` is the whole-match accumulator, so it can never be behind the
+    // start of the current half. A snapshot written between two commands can
+    // violate that; re-basing on the smaller value gives a full half instead of
+    // clamping the clock to zero.
+    if (match.timer.elapsedMs < match.timer.periodStartElapsedMs) {
+      match.timer.periodStartElapsedMs = match.timer.elapsedMs;
+    }
+
+    if (match.timer.expired && match.timer.running) {
       match.timer.running = false;
       match.timer.anchorAt = null;
     }
@@ -991,6 +1209,22 @@ function sanitiseState(input: Partial<TournamentState>): TournamentState {
   // rather than state belonging to one competition, so a restore brings them
   // back exactly as the exported file had them.
   state.savedTournaments = sanitiseSavedTournamentLibrary(input.savedTournaments);
+  // The setup a running tournament came from; older snapshots have none.
+  state.sourceSetup =
+    input.sourceSetup === null || input.sourceSetup === undefined
+      ? null
+      : sanitiseSavedTournamentSetup(input.sourceSetup);
+
+  if (state.tournament?.fieldIds) {
+    state.tournament.fieldIds = state.tournament.fieldIds.filter((id) => Boolean(state.fields[id]));
+
+    if (state.tournament.fieldIds.length === 0) delete state.tournament.fieldIds;
+  }
+
+  // SAFETY: the bank is plain JSON on disk; the helper validates every field id.
+  state.fieldRuns = sanitiseFieldRuns(input.fieldRuns as JsonValue | undefined, state);
+  state.activeFieldId =
+    isString(input.activeFieldId) && Boolean(state.fields[input.activeFieldId]) ? input.activeFieldId : null;
 
   return state;
 }

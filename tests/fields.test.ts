@@ -620,6 +620,41 @@ describe('variable playing fields', () => {
     expect(env.store.state.fields['2'].matchId).toBeNull();
   });
 
+  it('renumbers default field names when fields are added or removed', () => {
+    const ctx = adminCtx(env.store);
+
+    run(env.store, ctx, (state, c, mut) => {
+      createTournament(
+        state,
+        {
+          name: 'Numbered fields',
+          format: 'single-elimination',
+          participants: participants(4),
+          thirdPlaceMatch: false,
+          seeded: true,
+          seedValue: null,
+          settings: null,
+          generateBracketNow: true,
+          fieldNames: ['Field 1', 'Field 2'],
+        },
+        c,
+        mut,
+      );
+    });
+    run(env.store, ctx, (state, _c, mut) => {
+      setFieldNames(state, ['Field 1', 'Field 2', 'Field 3'], mut);
+    });
+    expect(env.store.state.settings.fieldNames).toEqual(['Field 1', 'Field 2', 'Field 3']);
+
+    // Remove the first field: the remaining ones must become 1 and 2, not 2 and 3.
+    run(env.store, ctx, (state, _c, mut) => {
+      setFieldNames(state, ['Field 2', 'Field 3'], mut);
+    });
+    expect(env.store.state.settings.fieldNames).toEqual(['Field 1', 'Field 2']);
+    expect(env.store.state.fields['1'].name).toBe('Field 1');
+    expect(env.store.state.fields['2'].name).toBe('Field 2');
+  });
+
   it('adds a field later and refuses to remove an occupied one', () => {
     const ctx = adminCtx(env.store);
     run(env.store, ctx, (state, c, mut) => {

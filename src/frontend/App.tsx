@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { FieldId, Role } from '../shared/types';
 import { installConnectivityHandlers, live } from './lib/live';
 import { resolveAccess, rememberScope } from './lib/token';
@@ -54,6 +54,24 @@ export function App() {
     return installConnectivityHandlers();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  /* --- file a finished event on the Finished shelf ------------------------- */
+  // The host is the only device that can do this, and the server refuses a
+  // duplicate, so a second tab or a reload cannot create a second card.
+  const filedRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    const tournament = snapshot.state?.tournament;
+
+    if (snapshot.role !== 'admin' || !tournament || tournament.status !== 'COMPLETED') return;
+    const key = `${tournament.id}:${tournament.completedAt ?? ''}`;
+
+    if (filedRef.current === key) return;
+    filedRef.current = key;
+    void live.command('setup.finish', {}).then((result) => {
+      if (result.ok) live.pushToast('success', t('saved.finishedToast', { name: tournament.name }));
+    });
+  }, [snapshot.role, snapshot.state?.tournament, t]);
 
   /* --- remember which role the token turned out to be ---------------------- */
   useEffect(() => {

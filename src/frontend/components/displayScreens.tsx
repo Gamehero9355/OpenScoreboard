@@ -198,7 +198,8 @@ function LogoScreen({ state, message }: { state: TournamentState; message?: stri
  * The hall clock (the original) shows the wall time with the running games
  * under it. The digital and the wall clock are the same wall time in two other
  * dresses, and both carry the running games as well: listed under the digital
- * readout, flanking the analog face on its left and right.
+ * readout, and on the wall clock either flanking the face (two games) or under
+ * it (one game) -- a lone game never hangs off one side of an empty wall.
  */
 function ClockScreen({ state }: { state: TournamentState }) {
   const now = useNow(1000);
@@ -320,9 +321,10 @@ function DigitalClock({ state, now }: { state: TournamentState; now: number }) {
 }
 
 /**
- * The analog wall clock: numerals, a minute track and three hands, flanked by
- * the running games -- the first field's game on the left, the second's on the
- * right, whatever the host has running.
+ * The analog wall clock: numerals, a minute track and three hands. With two
+ * games running the first field's game sits on the left and the second's on
+ * the right, the face dead centre; with just one game, that game's standing
+ * sits under the clock rather than leaving half the wall empty.
  *
  * Drawn rather than photographed so it scales to any projector, but composed
  * like a real hall clock: the hours read as numbers, a thin tick per minute
@@ -359,11 +361,14 @@ function AnalogClock({ state, now }: { state: TournamentState; now: number }) {
   const secondEnd = point(second * 6, 76);
   const secondTail = point(second * 6, -18);
   const running = runningMatches(state);
+  // Two games flank the face; a lone one moves under it so a half-empty row
+  // does not read as a broken wall.
+  const flanked = running.length >= 2;
 
   return (
     <div className="dsp dsp--analog">
-      <div className="dsp__analog-row">
-        {running[0] ? <AnalogSideMatch state={state} match={running[0]} side="left" /> : null}
+      <div className={`dsp__analog-row${flanked ? '' : ' dsp__analog-row--stacked'}`}>
+        {flanked ? <AnalogSideMatch state={state} match={running[0]} side="left" /> : null}
         <div className="dsp__analog-face-col">
           <svg
             className="dsp__analog"
@@ -426,15 +431,20 @@ function AnalogClock({ state, now }: { state: TournamentState; now: number }) {
           </svg>
           <span className="dsp__clock-date">{date}</span>
         </div>
-        {running[1] ? <AnalogSideMatch state={state} match={running[1]} side="right" /> : null}
+        {flanked ? (
+          <AnalogSideMatch state={state} match={running[1]} side="right" />
+        ) : running[0] ? (
+          <AnalogSideMatch state={state} match={running[0]} side="under" />
+        ) : null}
       </div>
     </div>
   );
 }
 
 /**
- * One running game beside the wall clock: the field named over its duel box --
- * the same standing the row styles show, sized for the wall.
+ * One running game on the wall clock: the field named over its duel box -- the
+ * same standing the row styles show, sized for the wall. It sits beside the
+ * face when two games run, or under it when there is only one.
  */
 function AnalogSideMatch({
   state,
@@ -443,7 +453,7 @@ function AnalogSideMatch({
 }: {
   state: TournamentState;
   match: Match;
-  side: 'left' | 'right';
+  side: 'left' | 'right' | 'under';
 }) {
   const { t } = useI18n();
 

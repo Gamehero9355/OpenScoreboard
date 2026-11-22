@@ -101,18 +101,20 @@ function matchFromPublic(value: PublicMatch): Match {
     startedAt: value.startedAt,
     finishedAt: value.finishedAt,
     halftimeScore: value.halftimeScore,
+    overtime: null,
     timer: {
       mode: timer.mode,
       durationSec: timer.periodDurationSec * timer.periodCount,
       periodCount: timer.periodCount,
       period: timer.period,
       periodDurationSec: timer.periodDurationSec,
-      periodStartElapsedMs: 0,
+      periodStartElapsedMs: timer.periodStartElapsedMs,
       elapsedMs: timer.elapsedMs,
       running: timer.running,
       anchorAt: timer.anchorAt,
       expired: timer.expired,
       breakEndsAt: timer.breakEndsAt,
+      breakRemainingMs: timer.breakRemainingMs,
     },
     nextWinMatchId: null,
     nextWinSlot: null,
@@ -167,7 +169,12 @@ function matchFromPublic(value: PublicMatch): Match {
         }
       : null,
     custom: value.custom
-      ? { groupId: value.custom.groupId, places: value.custom.places, overtime: null }
+      ? {
+          groupId: value.custom.groupId,
+          places: value.custom.places,
+          sideChange: false,
+          sidesSwapped: false,
+        }
       : null,
   };
 }
@@ -391,6 +398,9 @@ export function stateFromPublic(snapshot: PublicSnapshotState): TournamentState 
     ...competitionFromPublic(snapshot),
     teamLibrary,
     savedTournaments,
+    sourceSetup: null,
+    fieldRuns: {},
+    activeFieldId: null,
     events: [],
     seq: snapshot.publishedAt,
     updatedAt: snapshot.publishedAt,

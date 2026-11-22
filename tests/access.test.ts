@@ -19,6 +19,7 @@ import {
   type ServerMessage,
 } from '../src/shared/types';
 import type { CommandPayload } from '../src/shared/commands';
+import { AccessControl, scopeForDevice } from '../src/backend/auth/access';
 import { startServer, type RunningServer } from '../src/backend/index';
 import { buildDemoTournament } from '../src/backend/tournament/demo';
 import { readFrame, readJson } from './helpers';
@@ -464,6 +465,34 @@ describe('http surface', () => {
  * operator must not flip another field's TV, and a spectator session must not
  * be able to change what any screen shows.
  */
+describe('control without a QR code', () => {
+  // `dataDir` is created in beforeAll, so this suite needs its own throwaway
+  // directory at collection time; the scope helpers never touch the file.
+  const access = new AccessControl(mkdtempSync(join(tmpdir(), 'tsb-access-scope-')));
+  const lan = '192.168.178.42';
+
+  it('grants a venue-LAN device full control with no token and no QR scan', () => {
+    const scope = scopeForDevice(access, { remote: lan, publicRequest: false });
+
+    expect(scope.role).toBe('admin');
+    expect(scope.label).toContain('venue LAN');
+  });
+
+  it('still grants the host PC admin on loopback', () => {
+    const scope = scopeForDevice(access, { remote: '127.0.0.1', publicRequest: false });
+
+    expect(scope.role).toBe('admin');
+  });
+
+  it('never grants it through the public origin, even from loopback', () => {
+    for (const remote of [lan, '127.0.0.1']) {
+      const scope = scopeForDevice(access, { remote, publicRequest: true });
+
+      expect(scope.role, remote).toBe('spectator');
+    }
+  });
+});
+
 describe('display screen switching', () => {
   it('lets a field operator switch the hall display and refuses a spectator', async () => {
     const operator = await open(await operatorToken('field-1'));
@@ -555,6 +584,34 @@ describe('display screen switching', () => {
     expect(server.store.state.settings.displayScreens?.['2']).toBe('scores');
 
     await Promise.all([host.close(), field1.close(), field2.close(), spectator.close()]);
+  }, 20000);
+
+  it('lets a field operator change the clock style but refuses a spectator', async () => {
+    const operator = await open(await operatorToken('field-1'));
+    const original = server.store.state.settings.clockStyle ?? 'classic';
+
+    const changed = await operator.command('display.setClockStyle', { style: 'analog' });
+    expect(changed.ok).toBe(true);
+    expect(server.store.state.settings.clockStyle).toBe('analog');
+
+    const rejected = await operator.command('display.setClockStyle', { style: 'sundial' });
+    expect(rejected.ok).toBe(false);
+    expect(rejected.code).toBe('BAD_REQUEST');
+    expect(server.store.state.settings.clockStyle).toBe('analog');
+
+    const spectator = await open('not-a-real-token');
+    const refused = await spectator.command('display.setClockStyle', { style: 'digital' });
+    expect(refused.ok).toBe(false);
+    expect(refused.code).toBe('FORBIDDEN');
+    expect(server.store.state.settings.clockStyle).toBe('analog');
+
+    // Leave the shared server as the other tests found it.
+    const host = await open(await hostToken());
+    const reset = await host.command('display.setClockStyle', { style: original });
+    expect(reset.ok).toBe(true);
+    expect(server.store.state.settings.clockStyle).toBe(original);
+
+    await Promise.all([operator.close(), host.close(), spectator.close()]);
   }, 20000);
 
   it('keeps the public website display separate from the hall displays', async () => {

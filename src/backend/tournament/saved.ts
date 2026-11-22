@@ -23,6 +23,7 @@ import {
   emptySavedTournamentLibrary,
   emptySavedTournamentSetup,
   type SavedManualMatch,
+  type SavedTournamentCategory,
   type SavedTournamentEntry,
   type SavedTournamentLibrary,
   type SavedTournamentSetup,
@@ -73,6 +74,11 @@ export interface SaveTournamentSetupInput {
   /** The shelf label. Falls back to the tournament name when blank. */
   name?: string | null;
   setup: SavedTournamentSetup;
+  /** Which shelf to file it on. Absent means the ordinary saved shelf. */
+  category?: SavedTournamentCategory | null;
+  /** Identity of the event an auto-filed finished entry belongs to. */
+  finishedTournamentId?: string | null;
+  finishedAt?: number | null;
 }
 
 /**
@@ -471,6 +477,8 @@ export function saveTournamentSetup(
     throw new EngineError('BAD_REQUEST', `The shelf holds at most ${MAX_SAVED_TOURNAMENTS} saved setups.`);
   }
 
+  const category: SavedTournamentCategory = input.category === 'finished' ? 'finished' : 'saved';
+
   const entry: SavedTournamentEntry = existing
     ? { ...existing, name, setup, updatedAt: ctx.now }
     : {
@@ -480,6 +488,16 @@ export function saveTournamentSetup(
         createdAt: ctx.now,
         updatedAt: ctx.now,
       };
+
+  // Only write the optional category fields when they carry information, so an
+  // ordinary save keeps the exact shape older shelves already have on disk.
+  if (input.category || category === 'finished') entry.category = category;
+
+  if (input.finishedTournamentId !== undefined && input.finishedTournamentId !== null) {
+    entry.finishedTournamentId = input.finishedTournamentId;
+  }
+
+  if (input.finishedAt !== undefined && input.finishedAt !== null) entry.finishedAt = input.finishedAt;
 
   assertUsable(entry);
   library.entries[entry.id] = entry;
@@ -494,6 +512,65 @@ export function saveTournamentSetup(
   );
 
   return entry;
+}
+
+/**
+ * File the setup a completed tournament was created from on the Finished shelf.
+ *
+ * Called once by the host when it sees the event reach COMPLETED. The source
+ * setup travels in the state from creation time, so a browser reload or a
+ * different device filing it makes no difference. A repeat call is a no-op:
+ * the entry carries the tournament id, so the same event can never be filed
+ * twice even if two tabs notice the completion at once.
+ */
+export function fileFinishedTournament(
+  state: TournamentState,
+  ctx: Ctx,
+  mut: Mutation,
+): SavedTournamentEntry {
+  const tournament = state.tournament;
+
+  if (!tournament || tournament.status !== 'COMPLETED') {
+    throw new EngineError('BAD_REQUEST', 'Only a completed tournament can be filed as finished.');
+  }
+
+  if (!state.sourceSetup) {
+    throw new EngineError('BAD_REQUEST', 'This tournament has no setup to file on the finished shelf.');
+  }
+
+  const already = Object.values(state.savedTournaments.entries).find(
+    (entry) => entry.finishedTournamentId === tournament.id,
+  );
+
+  if (already) return already;
+
+  const completedAt = tournament.completedAt ?? ctx.now;
+  const day = new Date(completedAt).toISOString().slice(0, 10);
+  const base = `${tournament.name || 'Tournament'} · ${day}`;
+  let label = base;
+  let suffix = 2;
+
+  while (
+    Object.values(state.savedTournaments.entries).some(
+      (entry) => entry.name.toLowerCase() === label.toLowerCase(),
+    )
+  ) {
+    label = `${base} (${suffix})`;
+    suffix += 1;
+  }
+
+  return saveTournamentSetup(
+    state,
+    {
+      name: label.slice(0, MAX_LABEL),
+      setup: state.sourceSetup,
+      category: 'finished',
+      finishedTournamentId: tournament.id,
+      finishedAt: completedAt,
+    },
+    ctx,
+    mut,
+  );
 }
 
 /** Rename a shelf entry without touching the setup it points at. */
@@ -696,13 +773,21 @@ export function sanitiseSavedTournamentLibrary(
     }
 
     const createdAt = isNumber(value.createdAt) ? value.createdAt : Date.now();
-    entries[id] = {
+
+    const entry: SavedTournamentEntry = {
       id,
       name,
       setup,
       createdAt,
       updatedAt: isNumber(value.updatedAt) ? value.updatedAt : createdAt,
     };
+
+    if (value.category === 'finished') entry.category = 'finished';
+
+    if (isString(value.finishedTournamentId)) entry.finishedTournamentId = value.finishedTournamentId;
+
+    if (isNumber(value.finishedAt)) entry.finishedAt = value.finishedAt;
+    entries[id] = entry;
   }
 
   // The first name to claim a spelling keeps it, so two cards that say the same

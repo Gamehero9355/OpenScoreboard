@@ -57,6 +57,7 @@ import { useI18n } from '../lib/useI18n';
 import {
   Button,
   ConfirmDialog,
+  Modal,
   Panel,
   Segmented,
   Steps,
@@ -212,8 +213,8 @@ function worldCupRosterProblem(teams: ParsedRadballTeam[], fieldNames: string[])
   return null;
 }
 
-/** The two ways into a tournament: build one, or open one the host filed. */
-type SetupMode = 'create' | 'load';
+/** The three ways in: build one, open a saved setup, or revisit a finished event. */
+type SetupMode = 'create' | 'load' | 'finished';
 
 export interface ParsedRadballTeam {
   name: string;
@@ -248,6 +249,8 @@ interface SetupDraft extends SetupDraftFields {
   version: 1;
   step: number;
   savedAt: number;
+  /** Which configured fields this tournament is actually played on. */
+  playFields?: string[];
 }
 
 interface RosterIssue {
@@ -269,7 +272,7 @@ type TournamentCreatePayload = {
   seedValue: number | null;
   settings: NullableSettings;
   generateBracket: boolean;
-  fieldNames: string[];
+  fieldNames?: string[];
   manualOrder?: (number | null)[];
   manualMatches?: ManualMatchPayload[];
   radball?: RadballCreateInput | null;
@@ -295,6 +298,7 @@ export function createDraft(settings?: Settings): SetupDraft {
   return {
     version: 1,
     step: 0,
+    playFields: fieldNames.map((_, index) => String(index + 1)),
     name: '',
     format: 'single-elimination',
     fieldNames,
@@ -308,6 +312,7 @@ export function createDraft(settings?: Settings): SetupDraft {
     manualMatches: [],
     durationInput: formatDurationInput(settings?.defaultMatchDurationSec ?? 600),
     incrementsInput: (settings?.scoringIncrements ?? [1, 2, 3]).join(','),
+    sideChange: false,
     autoLoadNext: settings?.autoLoadNext ?? true,
     autoAssignNext: settings?.autoAssignNext ?? true,
     ageCategory: 'ELITE',
@@ -400,6 +405,11 @@ export function normaliseDraft(value: JsonValue | undefined, settings?: Settings
     name: isString(value.name) ? value.name.slice(0, 80) : '',
     format,
     fieldNames,
+    playFields: Array.isArray(value.playFields)
+      ? value.playFields
+          .filter((entry): entry is string => isString(entry) && /^[1-8]$/.test(entry))
+          .filter((entry, index, all) => all.indexOf(entry) === index)
+      : fieldNames.map((_, index) => String(index + 1)),
     fieldBulk: stringList(value.fieldBulk, base.fieldBulk),
     radballBulk: stringList(value.radballBulk, base.radballBulk),
     thirdPlace: isBoolean(value.thirdPlace) ? value.thirdPlace : base.thirdPlace,
@@ -412,6 +422,7 @@ export function normaliseDraft(value: JsonValue | undefined, settings?: Settings
       isString(value.durationInput) ? value.durationInput.slice(0, 12) : base.durationInput,
     incrementsInput:
       isString(value.incrementsInput) ? value.incrementsInput.slice(0, 40) : base.incrementsInput,
+    sideChange: isBoolean(value.sideChange) ? value.sideChange : base.sideChange,
     autoLoadNext: isBoolean(value.autoLoadNext) ? value.autoLoadNext : base.autoLoadNext,
     autoAssignNext: isBoolean(value.autoAssignNext) ? value.autoAssignNext : base.autoAssignNext,
     ageCategory: isString(value.ageCategory) && isOneOf(RADBALL_AGE_CATEGORIES, value.ageCategory)
@@ -1067,12 +1078,10 @@ seed: null,
         seedValue: null,
         settings: null,
         generateBracket: true,
-        fieldNames: trimmedFields,
         radball: radballInput,
       },
       settings: {
         tournamentName: name,
-        fieldNames: trimmedFields,
         defaultMatchDurationSec: parsedDuration ?? 600,
         scoringIncrements: increments,
         autoLoadNext: draft.autoLoadNext,
@@ -1272,6 +1281,7 @@ seed: null,
       })),
       groupGames,
       rounds,
+      sideChange: draft.sideChange,
     };
 
     return {
@@ -1284,12 +1294,10 @@ seed: null,
         seedValue: null,
         settings: null,
         generateBracket: true,
-        fieldNames: trimmedFields,
         custom,
       },
       settings: {
         tournamentName: name,
-        fieldNames: trimmedFields,
         defaultMatchDurationSec: durationSec,
         scoringIncrements: increments,
         autoLoadNext: draft.autoLoadNext,
@@ -1372,7 +1380,6 @@ seed: null,
         seedValue: null,
         settings: null,
         generateBracket: true,
-        fieldNames: trimmedFields,
         manualMatches: fixtures.map((fixture) => {
           const row: ManualMatchPayload = {
             // `fixtures` only holds complete pairs; the null branches keep the
@@ -1392,7 +1399,6 @@ seed: null,
       },
       settings: {
         tournamentName: name,
-        fieldNames: trimmedFields,
         defaultMatchDurationSec: durationSec,
         scoringIncrements: increments,
         autoLoadNext: draft.autoLoadNext,
@@ -1447,7 +1453,6 @@ seed: null,
     seedValue,
     settings: null,
     generateBracket: true,
-    fieldNames: trimmedFields,
   };
 
   if (manualOrder) payload.manualOrder = manualOrder;
@@ -1477,6 +1482,9 @@ export function SetupPage() {
   const snapshot = useLive();
   const { t } = useI18n();
   const settings = snapshot.state?.settings;
+  // Fields are host-owned. A saved setup may suggest names, but loading it can
+  // only use the fields that already exist on this PC.
+  const hostFieldNames = settings?.fieldNames?.length ? [...settings.fieldNames] : defaultFieldNames(2);
   const isAdmin = snapshot.role === 'admin';
   const initial = useRef<{ draft: SetupDraft; recovered: boolean } | null>(null);
 
@@ -1486,6 +1494,15 @@ export function SetupPage() {
   const [stepError, setStepError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [replaceOpen, setReplaceOpen] = useState(false);
+
+  /** A saved setup waiting for the host to choose the fields to play it on. */
+  const [pendingLoad, setPendingLoad] = useState<{
+    label: string;
+    setup: SavedTournamentSetup;
+    setupId: string | null;
+    fields: string[];
+  } | null>(null);
+
   /** A prepared create waiting on the replace confirmation, when one is needed. */
   const [pendingSetup, setPendingSetup] = useState<EffectiveSetup | null>(null);
   const [mode, setMode] = useState<SetupMode>('create');
@@ -1599,8 +1616,33 @@ const [editing, setEditing] = useState<SavedTournamentEntry | null>(null);
   }, [draft.format, t]);
 
   const fieldCount = draft.fieldNames.length;
-  const activeRosterField = Math.min(rosterField, fieldCount - 1);
-  const effectiveDrawField = Number(drawField) <= fieldCount ? drawField : '1';
+  const playFields = draft.playFields ?? draft.fieldNames.map((_, index) => String(index + 1));
+
+  // Only the chosen fields are offered as roster/draw tabs below. Keep the
+  // host's original index so those tabs still read the right bulk roster.
+  const playFieldIndexes = draft.fieldNames
+    .map((_, index) => index)
+    .filter((index) => playFields.includes(String(index + 1)));
+
+  // Unchecking a field also drops any fixture pins that pointed at it, so no
+  // match keeps claiming a field the tournament no longer plays on.
+  const updatePlayFields = (next: string[]) => {
+    const patch: Partial<SetupDraft> = { playFields: next };
+
+    if (draft.format === 'manual-schedule') {
+      patch.manualMatches = draft.manualMatches.map((match) =>
+        match.fieldIndex !== null && !next.includes(String(match.fieldIndex + 1))
+          ? { ...match, fieldIndex: null }
+          : match,
+      );
+    }
+
+    update(patch);
+  };
+
+  const activeRosterField = playFieldIndexes.includes(rosterField) ? rosterField : (playFieldIndexes[0] ?? 0);
+
+  const effectiveDrawField = playFields.includes(drawField) ? drawField : (playFields[0] ?? '1');
 
   const radballTeams = useMemo(
     () => mergeRoster(draft.radballBulk.slice(0, draft.fieldNames.length), parseRadballTeams),
@@ -1780,18 +1822,6 @@ const [editing, setEditing] = useState<SavedTournamentEntry | null>(null);
     );
   };
 
-  const setFieldCount = (count: number) => {
-    const clamped = Math.max(1, Math.min(MAX_FIELDS, Math.trunc(count) || 1));
-    const next = draft.fieldNames.slice(0, clamped);
-
-    for (let index = next.length; index < clamped; index += 1) {
-      next.push(tr('field.label', { n: index + 1 }));
-    }
-
-    update({ fieldNames: next });
-    setRosterField((current) => Math.min(current, clamped - 1));
-  };
-
   const setRoster = (bulk: string[], index: number, value: string) => {
     const next = [...bulk];
 
@@ -1918,8 +1948,12 @@ const [editing, setEditing] = useState<SavedTournamentEntry | null>(null);
     const result = await live.command('tournament.create', {
       ...prepared.payload,
       settings: prepared.settings,
+      fieldIds: playFields.length ? playFields : undefined,
       confirmReplace: pending,
       expectedTournamentId: current?.id ?? null,
+      // Kept in server state so the Finished shelf can file this event later,
+      // even after a reload or from another device.
+      sourceSetup: setupForWire(draftToSetup(draft)),
     });
 
     setBusy(false);
@@ -1963,9 +1997,19 @@ const [editing, setEditing] = useState<SavedTournamentEntry | null>(null);
   // at step 1, where the host renames the event for this year and walks the
   // same review as anything they typed themselves.
 
-  const shelfEntries = useMemo(
+  const allEntries = useMemo(
     () => savedSetups(snapshot.state?.savedTournaments),
     [snapshot.state?.savedTournaments],
+  );
+
+  const shelfEntries = useMemo(
+    () => allEntries.filter((entry) => (entry.category ?? 'saved') === 'saved'),
+    [allEntries],
+  );
+
+  const finishedEntries = useMemo(
+    () => allEntries.filter((entry) => entry.category === 'finished'),
+    [allEntries],
   );
 
   const chooseMode = (next: SetupMode) => {
@@ -1987,10 +2031,17 @@ const [editing, setEditing] = useState<SavedTournamentEntry | null>(null);
    * changed rule -- the host is dropped into the wizard at the offending step with
    * the reason, instead of getting a failed command and an empty page.
    */
-  const startFromSetup = async (label: string, setup: SavedTournamentSetup, fromShelf: boolean) => {
+  const startFromSetup = async (
+    label: string,
+    setup: SavedTournamentSetup,
+    fromShelf: boolean,
+    fields: string[] = hostFieldNames.map((_, index) => String(index + 1)),
+  ) => {
     const loaded: SetupDraft = {
       version: 1,
       ...setupToDraft(setup, createDraft(settings)),
+      fieldNames: hostFieldNames,
+      playFields: fields,
       step: 0,
       savedAt: Date.now(),
     };
@@ -2026,8 +2077,13 @@ const [editing, setEditing] = useState<SavedTournamentEntry | null>(null);
 
   const loadSetup = (entry: SavedTournamentEntry) => {
     setEditing(null);
-    setLoadedSetupId(entry.id);
-    void startFromSetup(entry.name, entry.setup, true);
+    setEditingExample(null);
+    setPendingLoad({
+      label: entry.name,
+      setup: entry.setup,
+      setupId: entry.id,
+      fields: hostFieldNames.map((_, index) => String(index + 1)),
+    });
   };
 
   /**
@@ -2064,6 +2120,8 @@ const beginEdit = (entry: SavedTournamentEntry) => {
     setDraft({
       version: 1,
       ...setupToDraft(setup, createDraft(settings)),
+      fieldNames: hostFieldNames,
+      playFields: hostFieldNames.map((_, index) => String(index + 1)),
       step: 0,
       savedAt: Date.now(),
     });
@@ -2138,8 +2196,12 @@ const beginEdit = (entry: SavedTournamentEntry) => {
   const loadExample = (example: ExampleSetup) => {
     setEditing(null);
     setEditingExample(null);
-    setLoadedSetupId(null);
-    void startFromSetup(example.name, example.setup, false);
+    setPendingLoad({
+      label: example.name,
+      setup: example.setup,
+      setupId: null,
+      fields: hostFieldNames.map((_, index) => String(index + 1)),
+    });
   };
 
   const startFresh = () => {
@@ -2157,7 +2219,7 @@ const beginEdit = (entry: SavedTournamentEntry) => {
 
     if (!label) return null;
 
-    return shelfEntries.find((entry) => entry.name.toLowerCase() === label) ?? null;
+    return allEntries.find((entry) => entry.name.toLowerCase() === label) ?? null;
   }, [draft.name, shelfEntries]);
 
   const saveSetup = async (name: string, overwriteId: string | null) => {
@@ -2202,7 +2264,11 @@ const beginEdit = (entry: SavedTournamentEntry) => {
   };
 
   const moveRosterTab = (direction: 1 | -1) => {
-    const nextIndex = (activeRosterField + direction + fieldCount) % fieldCount;
+    const position = playFieldIndexes.indexOf(activeRosterField);
+
+    const nextIndex =
+      playFieldIndexes[(position + direction + playFieldIndexes.length) % playFieldIndexes.length] ?? 0;
+
     chooseRosterTab(nextIndex, true);
   };
 
@@ -2216,8 +2282,10 @@ const beginEdit = (entry: SavedTournamentEntry) => {
   };
 
   const moveDrawTab = (direction: 1 | -1) => {
-    const index = (Number(effectiveDrawField) - 1 + direction + fieldCount) % fieldCount;
-    chooseDrawTab(String(index + 1), true);
+    const position = playFields.indexOf(effectiveDrawField);
+    const next = playFields[(position + direction + playFields.length) % playFields.length] ?? '1';
+
+    chooseDrawTab(next, true);
   };
 
   const autoFillManual = () => {
@@ -2302,7 +2370,9 @@ const beginEdit = (entry: SavedTournamentEntry) => {
                 ? t('setup.editExample')
                 : mode === 'load'
                   ? t('setup.title')
-                  : t('setup.createTitle')}
+                  : mode === 'finished'
+                    ? t('setup.finishedTitle')
+                    : t('setup.createTitle')}
           </h1>
           <p className="hint">
             {editing
@@ -2311,11 +2381,13 @@ const beginEdit = (entry: SavedTournamentEntry) => {
                 ? t('setup.changingExample', { name: editingExample.name })
                 : mode === 'load'
                   ? t('setup.loadHint')
-                  : t('setup.createHint')}
+                  : mode === 'finished'
+                    ? t('setup.finishedHint')
+                    : t('setup.createHint')}
           </p>
         </div>
         <div className="setup-page__status">
-          <div className="setup-page__mode" role="group" aria-label={t('setup.createOrLoad')} ref={modeRailRef}>
+          <div className="setup-page__mode" role="group" aria-label={t('setup.modeLabel')} ref={modeRailRef}>
             <span
               aria-hidden="true"
               className={cx('setup-page__mode-pill', modePillSettled && 'setup-page__mode-pill--settled')}
@@ -2339,6 +2411,17 @@ const beginEdit = (entry: SavedTournamentEntry) => {
             >
               {t('setup.loadSaved')}
               {shelfEntries.length > 0 ? <span className="setup-page__mode-count tnum">{shelfEntries.length}</span> : null}
+            </button>
+            <button
+              type="button"
+              aria-pressed={mode === 'finished'}
+              className={cx('setup-page__mode-btn', mode === 'finished' && 'setup-page__mode-btn--on')}
+              onClick={() => chooseMode('finished')}
+            >
+              {t('setup.finished')}
+              {finishedEntries.length > 0 ? (
+                <span className="setup-page__mode-count tnum">{finishedEntries.length}</span>
+              ) : null}
             </button>
           </div>
 {mode === 'create' ? (
@@ -2427,9 +2510,10 @@ const beginEdit = (entry: SavedTournamentEntry) => {
         </div>
       ) : null}
 
-      {mode === 'load' ? (
+      {mode === 'load' || mode === 'finished' ? (
         <SavedTournamentsPanel
           library={snapshot.state?.savedTournaments}
+          category={mode === 'finished' ? 'finished' : 'saved'}
           activeId={loadedSetupId}
 onLoad={loadSetup}
           onEdit={beginEdit}
@@ -2534,32 +2618,41 @@ onLoad={loadSetup}
           {draft.step === 2 ? (
             <Panel title={t('setup.fieldsPanel')}>
               <div className="setup-question stack g4">
-                <Segmented
-                  className="setup-segmented"
-                  ariaLabel={t('setup.fieldCountAria')}
-                  value={String(fieldCount)}
-                  onChange={(value) => setFieldCount(Number(value))}
-                  options={Array.from({ length: MAX_FIELDS }, (_, index) => ({
-                    value: String(index + 1),
-                    label: String(index + 1),
-                  }))}
-                />
-                <div className="grid-2">
-                  {draft.fieldNames.map((fieldName, index) => (
-                    <TextField
-                      key={index}
-                      id={`field-name-${index + 1}`}
-                      label={t('settings.fieldNameLabel', { n: index + 1 })}
-                      value={fieldName}
-                      onChange={(event) =>
-                        update({ fieldNames: draft.fieldNames.map((entry, i) => (i === index ? event.target.value : entry)) })
-                      }
-                      maxLength={24}
-                      placeholder={t('field.label', { n: index + 1 })}
-                    />
-                  ))}
+                <p className="hint">{t('setup.fieldsFromHost')}</p>
+                <div className="stack g2">
+                  <p className="display-zone__label">{t('setup.playOn')}</p>
+                  <div className="row g2 wrap">
+                    {draft.fieldNames.map((name, index) => {
+                      const id = String(index + 1);
+
+                      return (
+                        <label key={id} className="row g2" style={{ cursor: 'pointer' }}>
+                          <input
+                            type="checkbox"
+                            checked={playFields.includes(id)}
+                            onChange={(event) =>
+                              updatePlayFields(
+                                event.target.checked
+                                  ? [...playFields, id].sort()
+                                  : playFields.filter((field) => field !== id),
+                              )
+                            }
+                          />
+                          <span>{name.trim() || t('field.label', { n: index + 1 })}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
                 </div>
                 <p className="hint">{t('setup.fieldsHint')}</p>
+                {draft.format === 'custom-tournament' ? (
+                  <Switch
+                    checked={draft.sideChange}
+                    onChange={(value) => update({ sideChange: value })}
+                    label={t('setup.sideChangeLabel')}
+                    hint={t('setup.sideChangeHint')}
+                  />
+                ) : null}
               </div>
             </Panel>
           ) : null}
@@ -2716,14 +2809,14 @@ onLoad={loadSetup}
                       moveRosterTab(-1);
                     } else if (event.key === 'Home') {
                       event.preventDefault();
-                      chooseRosterTab(0, true);
+                      chooseRosterTab(playFieldIndexes[0] ?? 0, true);
                     } else if (event.key === 'End') {
                       event.preventDefault();
-                      chooseRosterTab(fieldCount - 1, true);
+                      chooseRosterTab(playFieldIndexes[playFieldIndexes.length - 1] ?? 0, true);
                     }
                   }}
                 >
-                  {draft.fieldNames.map((_, index) => {
+                  {playFieldIndexes.map((index) => {
                     const count = rosterRowsPerField[index]?.length ?? 0;
                     const selected = index === activeRosterField;
 
@@ -3079,14 +3172,14 @@ onLoad={loadSetup}
                           moveDrawTab(-1);
                         } else if (event.key === 'Home') {
                           event.preventDefault();
-                          chooseDrawTab('1', true);
+                          chooseDrawTab(playFields[0] ?? '1', true);
                         } else if (event.key === 'End') {
                           event.preventDefault();
-                          chooseDrawTab(String(fieldCount), true);
+                          chooseDrawTab(playFields[playFields.length - 1] ?? '1', true);
                         }
                       }}
                     >
-                      {draft.fieldNames.map((_, index) => {
+                      {playFieldIndexes.map((index) => {
                         const fieldId = String(index + 1);
                         const roster = participants.filter((participant) => participant.fieldId === fieldId);
                         const placed = roster.filter((participant) => manualAssigned.includes(participantKey(participant))).length;
@@ -3230,6 +3323,7 @@ onLoad={loadSetup}
                   participants={participants}
                   fieldCount={fieldCount}
                   fieldNames={draft.fieldNames}
+                  playFields={playFields}
                   error={stepError}
                   onChange={(manualMatches) => update({ manualMatches })}
                 />
@@ -3589,6 +3683,61 @@ onLoad={loadSetup}
         />
       ) : null}
 
+      {pendingLoad ? (
+        <Modal title={t('setup.loadOnFieldsTitle')} onClose={() => setPendingLoad(null)}>
+          <div className="stack g3">
+            <p className="hint">{t('setup.loadOnFieldsHint', { name: pendingLoad.label })}</p>
+            <div className="row g2 wrap">
+              {hostFieldNames.map((name, index) => {
+                const id = String(index + 1);
+
+                return (
+                  <label key={id} className="row g2" style={{ cursor: 'pointer' }}>
+                    <input
+                      type="checkbox"
+                      checked={pendingLoad.fields.includes(id)}
+                      onChange={(event) =>
+                        setPendingLoad((current) =>
+                          current
+                            ? {
+                                ...current,
+                                fields: event.target.checked
+                                  ? [...current.fields, id].sort()
+                                  : current.fields.filter((field) => field !== id),
+                              }
+                            : null,
+                        )
+                      }
+                    />
+                    <span>{name}</span>
+                  </label>
+                );
+              })}
+            </div>
+            <div className="row g2">
+              <Button
+                tone="primary"
+                disabled={pendingLoad.fields.length === 0}
+                onClick={() => {
+                  const chosen = pendingLoad;
+
+                  setPendingLoad(null);
+                  setEditing(null);
+                  setEditingExample(null);
+                  setLoadedSetupId(chosen.setupId);
+                  void startFromSetup(chosen.label, chosen.setup, chosen.setupId !== null, chosen.fields);
+                }}
+              >
+                {t('setup.load')}
+              </Button>
+              <Button tone="ghost" onClick={() => setPendingLoad(null)}>
+                {t('action.cancel')}
+              </Button>
+            </div>
+          </div>
+        </Modal>
+      ) : null}
+
       {replaceOpen && snapshot.state?.tournament ? (
         <ConfirmDialog
           title={t('dialog.replaceTitle')}
@@ -3840,6 +3989,7 @@ function ScheduleBuilder({
   participants,
   fieldCount,
   fieldNames,
+  playFields,
   error,
   onChange,
 }: {
@@ -3847,6 +3997,8 @@ function ScheduleBuilder({
   participants: ParsedParticipant[];
   fieldCount: number;
   fieldNames: string[];
+  /** Only these fields can carry a fixture of this tournament. */
+  playFields: string[];
   /** The step's refusal, rendered beside the button that lifts it. */
   error?: string | null;
   onChange: (matches: DraftManualMatch[]) => void;
@@ -3899,7 +4051,13 @@ function ScheduleBuilder({
     firstSelect.current?.focus();
   };
 
-  const fieldOptions = fieldNames.slice(0, fieldCount);
+  // Keep the host's index as the option value: `fieldIndex` is 0-based into the
+  // host's field list, and the payload maps it back to a 1-based field id.
+  const fieldOptions = fieldNames
+    .slice(0, fieldCount)
+    .map((name, index) => ({ name, index }))
+    .filter(({ index }) => playFields.includes(String(index + 1)));
+
   const pairReady = Boolean(pairA && pairB && pairA !== pairB);
 
   return (
@@ -4022,8 +4180,8 @@ function ScheduleBuilder({
                     }
                   >
                     <option value="">{t('setup.scheduleFieldAny')}</option>
-                    {fieldOptions.map((name, position) => (
-                      <option key={position} value={position}>
+                    {fieldOptions.map(({ name, index }) => (
+                      <option key={index} value={index}>
                         {name}
                       </option>
                     ))}

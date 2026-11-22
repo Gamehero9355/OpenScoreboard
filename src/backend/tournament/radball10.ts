@@ -406,6 +406,7 @@ function makeRadball10Match(spec: Radball10MatchSpec): Match {
     startedAt: null,
     finishedAt: null,
     halftimeScore: null,
+    overtime: null,
     timer: createTimerState('down', spec.durationSec, spec.periodCount),
     nextWinMatchId: null,
     nextWinSlot: null,

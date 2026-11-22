@@ -19,11 +19,20 @@ import type {
   FieldId,
   JsonValue,
   Match,
+  Participant,
   RadballFinalKey,
   TournamentFormat,
   TournamentState,
 } from '../../shared/types';
-import { isBoolean, isDisplayScreen, isNumber, isPublicDisplayScreen, isRecord, isString } from '../../shared/types';
+import {
+  isBoolean,
+  isClockStyle,
+  isDisplayScreen,
+  isNumber,
+  isPublicDisplayScreen,
+  isRecord,
+  isString,
+} from '../../shared/types';
 import type { AccessControl, SessionScope } from '../auth/access';
 import type { TournamentStore } from '../store/store';
 import { EngineError } from '../util/errors';
@@ -62,6 +71,8 @@ import {
   startMatch,
   startSecondHalf,
   swapFields,
+  swapSides,
+  toggleBreak,
   unassignField,
 } from '../tournament/matchops';
 import { correctScore, redoScore, requireMatch, undoScore, updateScore } from '../tournament/scoring';
@@ -77,6 +88,14 @@ import {
   setFinalPhaseOrder,
 } from '../tournament/radball10';
 import {
+  activateFieldRun,
+  clearFieldRun,
+  parkFieldRun,
+  parkLiveEverywhere,
+  removeRunsNeedingFields,
+} from '../tournament/fieldRuns';
+import {
+  fileFinishedTournament,
   importTournamentSetups,
   removeTournamentSetup,
   renameTournamentSetup,
@@ -305,11 +324,61 @@ export async function dispatchCommand(
   }
 
   const { store } = deps;
-  const state = store.state;
   const ctx = store.createContext(identity.actor, scope.role, fieldScopeOf(scope));
+  // Validation must see matches in parked runs too; the engine still receives
+  // the focused (or routed) state from `execute`.
+  const parkedMatches: Record<string, Match> = {};
+  const parkedParticipants: Record<string, Participant> = {};
 
-  const execute = (operation: (s: TournamentState, c: Ctx, m: Mutation) => void): void => {
-    store.apply(operation, ctx);
+  for (const run of Object.values(store.state.fieldRuns ?? {})) {
+    if (!run) continue;
+    Object.assign(parkedMatches, run.matches);
+    Object.assign(parkedParticipants, run.participants);
+  }
+
+  const state: TournamentState = {
+    ...store.state,
+    matches: { ...parkedMatches, ...store.state.matches },
+    participants: { ...parkedParticipants, ...store.state.participants },
+  };
+
+  // Whole-state commands must not be swapped into a background run.
+  const DIRECT_COMMANDS = new Set([
+    'tournament.create', 'tournament.reset', 'system.demo', 'system.backup', 'system.restore',
+    'setup.import', 'setup.importFolder', 'run.assignToField', 'run.activateField', 'run.clearField',
+  ]);
+
+  const fieldForCommand = (matchId: string | null): FieldId | null => {
+    if (DIRECT_COMMANDS.has(name)) return null;
+    const fallback = store.state.activeFieldId;
+    let candidate: FieldId | null = null;
+
+    if (scope.fieldId) candidate = scope.fieldId;
+    else if (isString(payload.fieldId) && store.state.fields[payload.fieldId]) candidate = payload.fieldId;
+    else if (matchId) {
+      if (store.state.matches[matchId]) candidate = fallback;
+      else {
+        for (const [fieldId, run] of Object.entries(store.state.fieldRuns ?? {})) {
+          if (run?.matches[matchId]) {
+            candidate = fieldId;
+            break;
+          }
+        }
+      }
+    } else candidate = fallback;
+
+    // A field only has its own tournament when a run is parked there. Without
+    // one, the command belongs to the live/focused state.
+    if (candidate && store.state.fieldRuns?.[candidate]) return candidate;
+
+    return fallback;
+  };
+
+  const execute = (operation: (s: TournamentState, c: Ctx, m: Mutation) => void, matchId: string | null = null): void => {
+    const fieldId = fieldForCommand(matchId ?? (isString(payload.matchId) ? payload.matchId : null));
+
+    if (!fieldId) store.apply(operation, ctx);
+    else store.applyForField(fieldId, operation, ctx);
   };
 
   try {
@@ -369,14 +438,14 @@ export async function dispatchCommand(
       case 'match.setTimer': {
         const match = requireMatch(state, str(payload, 'matchId'));
         assertOperatorField(scope, match.fieldId);
-        execute((s, _c, m) => {
+        execute((s, c, m) => {
           const timer: TimerPatch = {};
           const mode = payload.mode;
 
           if (mode === 'down' || mode === 'up') timer.mode = mode;
 
           if (payload.durationSec !== undefined) timer.durationSec = num(payload, 'durationSec');
-          setTimer(s, match.id, timer, m);
+          setTimer(s, match.id, timer, m, c.now);
         });
         break;
       }
@@ -422,6 +491,24 @@ export async function dispatchCommand(
         assertOperatorField(scope, match.fieldId);
         execute((s, c, m) => {
           endHalf(s, match.id, c, m);
+        });
+        break;
+      }
+
+      case 'match.swapSides': {
+        const match = requireMatch(state, resolveMatchId(state, payload));
+        assertOperatorField(scope, match.fieldId);
+        execute((s, _c, m) => {
+          swapSides(s, match.id, m);
+        });
+        break;
+      }
+
+      case 'break.toggle': {
+        const match = requireMatch(state, resolveMatchId(state, payload));
+        assertOperatorField(scope, match.fieldId);
+        execute((s, c, m) => {
+          toggleBreak(s, match.id, c, m);
         });
         break;
       }
@@ -577,6 +664,7 @@ export async function dispatchCommand(
         break;
       }
 
+      case 'match.recordOvertime':
       case 'custom.placementOvertime': {
         const match = requireMatch(state, resolveMatchId(state, payload));
 
@@ -746,10 +834,45 @@ export async function dispatchCommand(
           id: strOrNull(payload, 'id'),
           name: strOrNull(payload, 'name'),
           setup: structured<SaveTournamentSetupInput['setup']>(payload.setup),
+          category: payload.category === 'finished' ? 'finished' : 'saved',
         };
 
         execute((s, c, m) => {
           saveTournamentSetup(s, input, c, m);
+        });
+        break;
+      }
+
+      case 'setup.finish': {
+        execute((s, c, m) => {
+          fileFinishedTournament(s, c, m);
+        });
+        break;
+      }
+
+      case 'run.assignToField': {
+        const fieldId = str(payload, 'fieldId');
+
+        execute((s, _c, m) => {
+          parkFieldRun(s, fieldId, m, Date.now());
+        });
+        break;
+      }
+
+      case 'run.activateField': {
+        const fieldId = str(payload, 'fieldId');
+
+        execute((s, _c, m) => {
+          activateFieldRun(s, fieldId, m, Date.now());
+        });
+        break;
+      }
+
+      case 'run.clearField': {
+        const fieldId = str(payload, 'fieldId');
+
+        execute((s, _c, m) => {
+          clearFieldRun(s, fieldId, m);
         });
         break;
       }
@@ -879,13 +1002,33 @@ export async function dispatchCommand(
           };
         }
 
+        // Fields belong to the host, not to the tournament being loaded. A
+        // setup may only name existing fields; it can never redefine them.
+        const chosenFields = Array.isArray(payload.fieldIds) ? strArray(payload, 'fieldIds') : [];
+        const missingField = chosenFields.find((id) => !state.fields[id]);
+
+        if (missingField) {
+          return {
+            ok: false,
+            code: 'FIELD_NOT_FOUND',
+            error: `Field ${missingField} does not exist. Add it on the host dashboard first.`,
+          };
+        }
+
+        const fieldsToPlay = chosenFields.length ? chosenFields : Object.keys(state.fields);
+
+        const previousTournament = state.tournament;
+
+        const previousFields = previousTournament?.fieldIds?.length
+          ? previousTournament.fieldIds
+          : Object.keys(state.fields);
+
         const requestedSettings = payload.settings;
         let settings: Record<string, JsonValue> | null = null;
 
         if (isRecord(requestedSettings)) {
           const allowed = new Set([
             'tournamentName',
-            'fieldNames',
             'defaultMatchDurationSec',
             'scoringIncrements',
             'autoLoadNext',
@@ -906,6 +1049,14 @@ export async function dispatchCommand(
         }
 
         execute((s, c, m) => {
+          // Loading onto some fields must not stop the tournaments already
+          // running on the others. Park the live one under all of its fields.
+          if (previousTournament && previousFields.length > 0) {
+            const parked = parkLiveEverywhere(s, previousFields[0] ?? '1', c.now);
+
+            for (const fieldId of previousFields) s.fieldRuns[fieldId] = parked;
+          }
+
           createTournament(
             s,
             {
@@ -919,15 +1070,26 @@ export async function dispatchCommand(
               seedValue: numOrNull(payload, 'seedValue'),
               settings,
               generateBracketNow: bool(payload, 'generateBracket', true),
-              fieldNames: Array.isArray(payload.fieldNames) ? strArray(payload, 'fieldNames') : undefined,
+              fieldsToPlay: Array.isArray(payload.fieldIds) ? strArray(payload, 'fieldIds') : undefined,
               manualOrder: structured<(number | null)[] | undefined>(payload.manualOrder),
               manualMatches: structured<CreateTournamentInput['manualMatches']>(payload.manualMatches) ?? null,
               radball: structured<CreateTournamentInput['radball']>(payload.radball) ?? null,
               custom: structured<CreateTournamentInput['custom']>(payload.custom) ?? null,
+              sourceSetup: structured<CreateTournamentInput['sourceSetup']>(payload.sourceSetup) ?? null,
             },
             c,
             m,
           );
+          // Register the new event under every field it plays on, so commands
+          // from any of those fields reach this run.
+          const newRun = parkLiveEverywhere(s, fieldsToPlay[0] ?? '1', c.now);
+
+          for (const fieldId of fieldsToPlay) s.fieldRuns[fieldId] = newRun;
+          // A parked run that needed one of these fields cannot function any
+          // more once a different event owns it -- remove all of its copies.
+          removeRunsNeedingFields(s, fieldsToPlay, m);
+          s.activeFieldId = fieldsToPlay[0] ?? '1';
+          m.fieldRuns = true;
         });
         deps.access.rotateOperatorTokens(Object.keys(store.state.fields));
         deps.invalidateOperatorSessions?.();
@@ -1202,6 +1364,22 @@ export async function dispatchCommand(
             }
           }
 
+          m.settings = true;
+          m.urgency = 'immediate';
+        });
+        break;
+      }
+
+      /**
+       * Switch the look of the hall's clock screens. A hall-wide setting, but
+       * an operator may change it just like the screen it belongs to; the
+       * permission lives in the command catalogue.
+       */
+      case 'display.setClockStyle': {
+        const style = isClockStyle(payload.style) ? payload.style : 'classic';
+
+        execute((s, _c, m) => {
+          s.settings.clockStyle = style;
           m.settings = true;
           m.urgency = 'immediate';
         });

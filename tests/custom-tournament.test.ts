@@ -22,7 +22,14 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { TournamentState } from '../src/shared/types';
 import { adminCtx, createTestStore, playMatch, run, type TestStore } from './helpers';
 import { createTournament, resetTournament, type CreateTournamentInput } from '../src/backend/tournament/engine';
-import { assignMatchToField, finishMatch } from '../src/backend/tournament/matchops';
+import {
+  assignMatchToField,
+  endHalf,
+  finishMatch,
+  startMatch,
+  startSecondHalf,
+  swapSides,
+} from '../src/backend/tournament/matchops';
 import { correctScore, updateScore } from '../src/backend/tournament/scoring';
 import { recordCustomPlacementOvertime, removeCustomGame, resolveCustomTieBreak } from '../src/backend/tournament/customRounds';
 import {
@@ -34,6 +41,7 @@ import {
 } from '../src/shared/customTies';
 import { EngineError } from '../src/backend/util/errors';
 import { TournamentStore } from '../src/backend/store/store';
+import { COMMANDS } from '../src/shared/commands';
 
 const stores: TestStore[] = [];
 
@@ -672,6 +680,12 @@ describe('final-place ties', () => {
       assignMatchToField(s, finalId, '1', c, m);
       updateScore(s, match, 'A', 2, c, m);
       updateScore(s, match, 'B', bScore, c, m);
+      // Full time: the second half is over and the board reads 0:00.
+      match.timer.period = 2;
+      match.timer.elapsedMs = match.timer.durationSec * 1000;
+      match.timer.periodStartElapsedMs = match.timer.elapsedMs - match.timer.periodDurationSec * 1000;
+      match.timer.running = false;
+      match.timer.anchorAt = null;
       match.timer.expired = true;
       m.matches.add(finalId);
     });
@@ -681,25 +695,29 @@ describe('final-place ties', () => {
     return { test, finalId, ctx };
   }
 
-  it('refuses to finish a level final-place game until the Verlängerung is recorded', async () => {
+  it('lets the host decide a level final-place game without extra time', async () => {
     const { test, finalId, ctx } = await levelFinal(2);
     const match = test.store.state.matches[finalId];
 
     expect(customOvertimeSeconds(match!)).toBe(match!.timer.periodDurationSec);
     expect(pendingCustomPlaceTies(test.store.state).map((tie) => [tie.matchId, tie.stage])).toEqual([[finalId, 'overtime']]);
 
+    // No silent draw: a winner is still required, but no extra time is forced.
     expect(() =>
       run(test.store, ctx, (s, c, m) => {
         finishMatch(s, { matchId: finalId, winner: null, force: false }, c, m);
       }),
-    ).toThrow(/Verlängerung/);
+    ).toThrow(/winner/i);
 
-    // Even an explicit winner cannot skip the extra time.
-    expect(() =>
-      run(test.store, ctx, (s, c, m) => {
-        finishMatch(s, { matchId: finalId, winner: 'A', force: true }, c, m);
-      }),
-    ).toThrow(/Verlängerung/);
+    run(test.store, ctx, (s, c, m) => {
+      finishMatch(s, { matchId: finalId, winner: 'A', force: false }, c, m);
+    });
+
+    expect(test.store.state.matches[finalId]?.state).toBe('FINISHED');
+    expect(test.store.state.matches[finalId]?.overtime).toBeNull();
+    expect(test.store.state.custom?.places.find((place) => place.place === 1)?.teamId).toBe(
+      match?.participantAId,
+    );
   });
 
   it('adds the extra-time goals to the score and awards the place once decided', async () => {
@@ -713,11 +731,15 @@ describe('final-place ties', () => {
 
     expect(after?.scoreA).toBe(3);
     expect(after?.scoreB).toBe(2);
-    expect(after?.custom?.overtime).toEqual({
+    expect(after?.overtime).toEqual({
       regulationA: 2,
       regulationB: 2,
       durationSec: customOvertimeSeconds(after!),
     });
+    expect(after?.timer.running).toBe(true);
+    expect(after?.timer.expired).toBe(false);
+    expect(after?.timer.periodDurationSec).toBe(customOvertimeSeconds(after!));
+    expect(after?.timer.periodStartElapsedMs).toBe(after?.timer.elapsedMs);
     expect(pendingCustomPlaceTies(test.store.state)).toEqual([]);
 
     run(test.store, ctx, (s, c, m) => {
@@ -729,7 +751,7 @@ describe('final-place ties', () => {
     );
   });
 
-  it('requires a shootout when the Verlängerung is level too', async () => {
+  it('still lets the host pick a winner when the Verlängerung is level too', async () => {
     const { test, finalId, ctx } = await levelFinal(2);
 
     run(test.store, ctx, (s, c, m) => {
@@ -747,7 +769,7 @@ describe('final-place ties', () => {
       run(test.store, ctx, (s, c, m) => {
         finishMatch(s, { matchId: finalId, winner: null, force: false }, c, m);
       }),
-    ).toThrow(/shootout/i);
+    ).toThrow(/winner/i);
 
     run(test.store, ctx, (s, c, m) => {
       finishMatch(s, { matchId: finalId, winner: 'A', force: false }, c, m);
@@ -771,6 +793,69 @@ describe('final-place ties', () => {
     run(test.store, ctx, (s, c, m) => {
       finishMatch(s, { matchId: finalId, winner: null, force: false }, c, m);
     });
-    expect(test.store.state.matches[finalId]?.custom?.overtime).toBeNull();
+    expect(test.store.state.matches[finalId]?.overtime).toBeNull();
+  });
+});
+
+describe('custom tournament side changes', () => {
+  it('is an operator command scoped to a field', () => {
+    expect(COMMANDS['match.swapSides'].permission).toBe('operator');
+    expect(COMMANDS['match.swapSides'].fieldScoped).toBe(true);
+  });
+
+  it('changes ends at half-time without moving scores between teams', async () => {
+    const test = await makeStore();
+    const input = customInput(['Alpha', 'Bravo', 'Charlie', 'Delta', 'Echo', 'Foxtrot']);
+
+    if (!input.custom) throw new Error('The fixture has no custom structure');
+    input.custom.sideChange = true;
+    createCustom(test.store, input);
+
+    const matchId = test.store.state.matchOrder[0];
+    const ctx = adminCtx(test.store);
+
+    run(test.store, ctx, (state, c, mut) => {
+      assignMatchToField(state, matchId, '1', c, mut);
+      startMatch(state, matchId, '1', c, mut);
+      updateScore(state, state.matches[matchId], 'A', 3, c, mut);
+    });
+
+    const before = test.store.state.matches[matchId];
+
+    expect(before.custom?.sideChange).toBe(true);
+    expect(before.custom?.sidesSwapped).toBe(false);
+
+    run(test.store, ctx, (state, c, mut) => {
+      endHalf(state, matchId, c, mut);
+      startSecondHalf(state, matchId, c, mut);
+    });
+
+    const after = test.store.state.matches[matchId];
+
+    expect(after.custom?.sidesSwapped).toBe(true);
+    expect(after.scoreA).toBe(before.scoreA);
+    expect(after.scoreB).toBe(before.scoreB);
+    expect(after.participantAId).toBe(before.participantAId);
+    expect(after.participantBId).toBe(before.participantBId);
+    expect(after.halftimeScore).toEqual({ a: 3, b: 0 });
+  });
+
+  it('lets the host change sides by hand and toggles back', async () => {
+    const test = await makeStore();
+    createCustom(test.store, customInput(['Alpha', 'Bravo', 'Charlie', 'Delta', 'Echo', 'Foxtrot']));
+    const matchId = test.store.state.matchOrder[0];
+    const ctx = adminCtx(test.store);
+
+    expect(test.store.state.matches[matchId].custom?.sidesSwapped).toBe(false);
+
+    run(test.store, ctx, (state, _c, mut) => {
+      swapSides(state, matchId, mut);
+    });
+    expect(test.store.state.matches[matchId].custom?.sidesSwapped).toBe(true);
+
+    run(test.store, ctx, (state, _c, mut) => {
+      swapSides(state, matchId, mut);
+    });
+    expect(test.store.state.matches[matchId].custom?.sidesSwapped).toBe(false);
   });
 });

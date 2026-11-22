@@ -417,10 +417,36 @@ export class AccessControl {
   adminFromLoopback(): SessionScope {
     return { role: 'admin', fieldId: null, label: 'Host (local)', source: 'loopback' };
   }
+
+  /** A device on the venue LAN, with no control token and no QR scan needed. */
+  hostFromLan(): SessionScope {
+    return { role: 'admin', fieldId: null, label: 'Host (venue LAN)', source: 'loopback' };
+  }
 }
 
 export function isLoopback(address: string | undefined | null): boolean {
   const normalised = normaliseRemoteAddress(address ?? null);
 
   return normalised === '127.0.0.1' || normalised === '::1' || normalised === 'localhost';
+}
+
+/**
+ * Scope of a connection that carries no control token. Pure so the rule can be
+ * tested without opening a socket: a public-origin request is always a
+ * spectator (even when the tunnel process itself connects from loopback), and
+ * every other device -- the host PC or a phone on the venue WLAN -- gets full
+ * host control without needing to scan a QR code.
+ */
+export function scopeForDevice(
+  access: AccessControl,
+  device: {
+    remote: string | undefined | null;
+    publicRequest: boolean;
+  },
+): SessionScope {
+  if (device.publicRequest) return access.spectator();
+
+  if (isLoopback(device.remote)) return access.adminFromLoopback();
+
+  return access.hostFromLan();
 }

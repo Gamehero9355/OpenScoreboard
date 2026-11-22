@@ -11,7 +11,13 @@
  * future. These tests pin the direction in both languages.
  */
 import { describe, expect, it } from 'vitest';
-import { durationForTimeLeft, MATCH_MAX_SEC, MATCH_MIN_SEC, relativeTime } from '../src/frontend/lib/util';
+import {
+  durationForTimeLeft,
+  MATCH_MAX_SEC,
+  MATCH_MIN_SEC,
+  parseDurationInput,
+  relativeTime,
+} from '../src/frontend/lib/util';
 
 const NOW = 1_700_000_000_000;
 
@@ -52,9 +58,24 @@ describe('durationForTimeLeft', () => {
     expect(durationForTimeLeft(240, 1, 0)).toBe(240);
   });
 
-  it('keeps the part of the half that has already run', () => {
-    // 4:00 left with 35 seconds played in this half is a 8:35 match.
-    expect(durationForTimeLeft(240, 2, 35)).toBe(515);
+  it('keeps the part of the half that has already run, in every half', () => {
+    // 4:00 left with 35 seconds played in this half is a 9:10 match: the engine
+    // halves the total, so 35 seconds have to be restored to each half.
+    expect(durationForTimeLeft(240, 2, 35)).toBe(550);
+    expect(durationForTimeLeft(240, 1, 35)).toBe(275);
+  });
+
+  it('lands on the number the operator typed even deep into a half', () => {
+    // The reported bug: pausing after 2:38 and typing 5:00 used to read 3:41,
+    // and 4:00 used to read 2:41, because only half of the played time came back.
+    const played = 158;
+
+    for (const left of [300, 240]) {
+      const total = durationForTimeLeft(left, 2, played);
+      const half = total / 2;
+
+      expect(half - played, `${left} seconds left`).toBe(left);
+    }
   });
 
   it('never produces a number the command would refuse', () => {
@@ -73,5 +94,30 @@ describe('durationForTimeLeft', () => {
     // 8:00, or the clock truncates to 3:59 after someone asked for 4:00.
     expect(durationForTimeLeft(240, 2, 0.039)).toBe(481);
     expect(durationForTimeLeft(240, 2, 0)).toBe(480);
+  });
+});
+
+describe('parseDurationInput', () => {
+  it('reads plain minutes and padded mm:ss', () => {
+    expect(parseDurationInput('6')).toBe(360);
+    expect(parseDurationInput('6:30')).toBe(390);
+    expect(parseDurationInput(' 5:00 ')).toBe(300);
+  });
+
+  it('lets the seconds be typed digit by digit', () => {
+    // The editor used to append a zero on the first digit, so "5:05" became
+    // "5:005" and was refused -- the seconds could not be entered at all.
+    expect(parseDurationInput('5:0')).toBe(300);
+    expect(parseDurationInput('5:05')).toBe(305);
+    expect(parseDurationInput('4:12')).toBe(252);
+    // The phone shorthand stays: one digit means tens of seconds.
+    expect(parseDurationInput('6:3')).toBe(390);
+  });
+
+  it('refuses text it cannot read', () => {
+    expect(parseDurationInput('')).toBeNull();
+    expect(parseDurationInput('5:')).toBeNull();
+    expect(parseDurationInput('five')).toBeNull();
+    expect(parseDurationInput('5:005')).toBeNull();
   });
 });

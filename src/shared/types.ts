@@ -122,6 +122,8 @@ export interface Tournament {
   startedAt: number | null;
   completedAt: number | null;
   championId: string | null;
+  /** Fields this event is played on. Empty/absent means every configured field. */
+  fieldIds?: FieldId[];
 }
 
 /* ------------------------------------------------------------------ */
@@ -202,6 +204,12 @@ export interface TimerState {
    * for itself, so a hundred projectors cost one message.
    */
   breakEndsAt: number | null;
+  /**
+   * The break countdown while it is held: milliseconds still to run. Null when
+   * the break is either running or over. The operator can hold the break from
+   * the field panel, which swaps this for `breakEndsAt` and back.
+   */
+  breakRemainingMs: number | null;
 }
 
 export type ScoreActionKind =
@@ -260,6 +268,8 @@ export interface Match {
    * has not reached its break, and for a match played in one half.
    */
   halftimeScore: HalftimeScore | null;
+  /** Verlängerung recorded from the match-end dialog, on any match format. */
+  overtime: CustomPlacementOvertime | null;
   timer: TimerState;
   nextWinMatchId: string | null;
   nextWinSlot: 'A' | 'B' | null;
@@ -647,11 +657,15 @@ export interface CustomPlacementOvertime {
 }
 
 export interface CustomMatchMeta {
+  /** Deprecated: extra time now lives on `Match.overtime` for every format. */
+  overtime?: CustomPlacementOvertime | null;
   groupId: string | null;
   /** [winnerPlace, loserPlace]. Null unless this game decides final places. */
   places: [number, number] | null;
-  /** Set once a level final-place game has had its Verlängerung. */
-  overtime: CustomPlacementOvertime | null;
+  /** The host asked the teams to change ends after the first half. */
+  sideChange: boolean;
+  /** Current display orientation; scores stay with their teams either way. */
+  sidesSwapped: boolean;
 }
 
 /**
@@ -877,6 +891,8 @@ export interface SavedTournamentSetup {
   customGroups?: SavedCustomGroup[];
   customGroupGames?: SavedCustomGroupGame[];
   customRounds?: SavedCustomRound[];
+  /** Change ends after the first half. Optional for setups saved before it existed. */
+  sideChange?: boolean;
 }
 
 /**
@@ -921,6 +937,9 @@ export type SavedCustomRound = {
   games: SavedCustomGame[];
 };
 
+/** Which shelf an entry belongs to on the Tournament page. */
+export type SavedTournamentCategory = 'saved' | 'finished';
+
 export interface SavedTournamentEntry {
   id: string;
   /**
@@ -931,6 +950,11 @@ export interface SavedTournamentEntry {
   setup: SavedTournamentSetup;
   createdAt: number;
   updatedAt: number;
+  /** Absent on older entries, which all belong to the ordinary saved shelf. */
+  category?: SavedTournamentCategory;
+  /** Set on auto-filed finished entries so the same event is never filed twice. */
+  finishedTournamentId?: string | null;
+  finishedAt?: number | null;
 }
 
 export interface SavedTournamentLibrary {
@@ -1332,6 +1356,7 @@ export type AppEventType =
   | 'MATCH_RESUMED'
   | 'MATCH_HALFTIME'
   | 'MATCH_SECOND_HALF_STARTED'
+  | 'MATCH_SIDES_SWAPPED'
   | 'MATCH_FINISHED'
   | 'MATCH_CANCELLED'
   | 'MATCH_ASSIGNED'
@@ -1408,6 +1433,29 @@ export interface AppEvent {
 /* Live state                                                         */
 /* ------------------------------------------------------------------ */
 
+/**
+ * A whole live tournament parked for one playing field. The app still runs a
+ * single tournament at a time; switching swaps one of these into the active
+ * slices, so all existing engines keep working unchanged.
+ */
+export interface FieldRun {
+  /** Shared by every field that plays the same tournament. */
+  runId: string;
+  fieldId: FieldId;
+  name: string;
+  tournament: Tournament;
+  participants: Record<string, Participant>;
+  participantOrder: string[];
+  matches: Record<string, Match>;
+  matchOrder: string[];
+  radball: RadballCompetition | null;
+  custom: CustomTournamentState | null;
+  sourceSetup: SavedTournamentSetup | null;
+  /** Which match sat on each of this run's fields when it was parked. */
+  fieldMatchIds: Record<string, string | null>;
+  savedAt: number;
+}
+
 export interface TournamentState {
   tournament: Tournament | null;
   participants: Record<string, Participant>;
@@ -1434,6 +1482,14 @@ export interface TournamentState {
    * of the same kind should not have to be typed again.
    */
   savedTournaments: SavedTournamentLibrary;
+  /**
+   * The setup this tournament was created from. Kept so a completed event can
+   * be filed on the Finished shelf without asking the host to type it again.
+   */
+  sourceSetup: SavedTournamentSetup | null;
+  /** Live tournaments parked per field, plus the one currently swapped in. */
+  fieldRuns: Record<string, FieldRun | null>;
+  activeFieldId: FieldId | null;
   events: AppEvent[];
   seq: number;
   updatedAt: number;
@@ -1548,6 +1604,8 @@ export interface Delta {
   custom?: CustomTournamentState | null;
   teamLibrary?: TeamLibrary;
   savedTournaments?: SavedTournamentLibrary;
+  fieldRuns?: Record<string, FieldRun | null>;
+  activeFieldId?: FieldId | null;
 }
 
 export type ServerMessage =

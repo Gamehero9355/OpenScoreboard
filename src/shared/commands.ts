@@ -4,14 +4,16 @@
  * own payload shape. Semantic validation (does the match exist, is the field
  * free, ...) happens inside the tournament engine.
  */
-import type { JsonValue, RadballAgeCategory, TournamentFormat } from './types';
+import type { FieldId, JsonValue, RadballAgeCategory, TournamentFormat } from './types';
 import {
+  CLOCK_STYLES,
   DISPLAY_SCREENS,
   PUBLIC_DISPLAY_SCREENS,
   MAX_FIELDS,
   MAX_MANUAL_MATCHES,
   MAX_PARTICIPANTS,
   MIN_FIELDS,
+  isClockStyle,
   isDisplayScreen,
   isFieldId,
   isPublicDisplayScreen,
@@ -88,6 +90,10 @@ export type CreateTournamentInput = {
   fieldNames?: string[];
   confirmReplace?: boolean;
   expectedTournamentId?: string | null;
+  /** Fields the new event is played on; omitted means all configured fields. */
+  fieldIds?: FieldId[];
+  /** The wizard's setup, kept so a finished event can be filed on the shelf. */
+  sourceSetup?: JsonValue | null;
   /**
    * Manual bracket placement: one entry per bracket slot, each either an index
    * into `participants` or null for a bye. When omitted the bracket is drawn
@@ -168,6 +174,8 @@ export type CustomCreateInput = {
   groups: CustomGroupInput[];
   groupGames: { a: number; b: number }[];
   rounds: CustomRoundInput[];
+  /** Swap the two teams after the first half, for every match in this event. */
+  sideChange?: boolean;
 };
 
 export type CustomGroupInput = {
@@ -932,7 +940,16 @@ function parseCustomTournament(
     return invalid(`A custom tournament holds at most ${MAX_MANUAL_MATCHES} games`);
   }
 
-  return valid({ groups, groupGames, rounds });
+  let sideChange = false;
+
+  if (raw.sideChange !== undefined) {
+    const parsedSideChange = asBool(raw.sideChange);
+
+    if (parsedSideChange === null) return invalid('custom.sideChange must be a boolean');
+    sideChange = parsedSideChange;
+  }
+
+  return valid({ groups, groupGames, rounds, sideChange });
 }
 
 /* ------------------------------------------------------------------ */
@@ -1062,6 +1079,40 @@ export const COMMANDS = {
       return valid({ matchId, fieldId });
     },
   },
+  /**
+   * Change the two teams' on-screen sides without touching their scores. Only
+   * custom-tournament matches carry the side-change metadata this toggles.
+   */
+  'match.swapSides': {
+    permission: 'operator',
+    fieldScoped: true,
+    validate: (payload) => {
+      const p = obj(payload);
+      const matchId = reqId(p, 'matchId');
+
+      if (!matchId) return invalid('matchId is required');
+      const fieldId = p.fieldId === undefined ? undefined : asFieldId(p.fieldId);
+
+      if (p.fieldId !== undefined && fieldId === undefined) return invalid('fieldId must be a playing field ("1".."8")');
+
+      return valid({ matchId, fieldId });
+    },
+  },
+  'break.toggle': {
+    permission: 'operator',
+    fieldScoped: true,
+    validate: (payload) => {
+      const p = obj(payload);
+      const matchId = reqId(p, 'matchId');
+
+      if (!matchId) return invalid('matchId is required');
+      const fieldId = p.fieldId === undefined ? undefined : asFieldId(p.fieldId);
+
+      if (p.fieldId !== undefined && fieldId === undefined) return invalid('fieldId must be a playing field ("1".."8")');
+
+      return valid({ matchId, fieldId });
+    },
+  },
   'match.reset': {
     permission: 'operator',
     fieldScoped: true,
@@ -1152,7 +1203,9 @@ export const COMMANDS = {
     },
   },
   'match.assign': {
-    permission: 'admin',
+    // A field operator may move a queued match onto any field from their panel;
+    // only spectators are kept out. The desk still has the same buttons.
+    permission: 'operator',
     fieldScoped: false,
     validate: (payload) => {
       const p = obj(payload);
@@ -1331,9 +1384,26 @@ export const COMMANDS = {
     },
   },
   /**
-   * Record the Verlängerung of a level final-place game. The engine checks the
-   * game is level, still in play and has not had one already.
+   * Record a Verlängerung on a level match. Available on every game, not just
+   * custom placement games; the engine checks the level score and single use.
    */
+  'match.recordOvertime': {
+    permission: 'operator',
+    fieldScoped: true,
+    validate: (payload) => {
+      const p = obj(payload);
+      const matchId = reqId(p, 'matchId');
+
+      if (!matchId) return invalid('matchId is required');
+      const extraA = asInt(p.extraA, 0, 99);
+      const extraB = asInt(p.extraB, 0, 99);
+
+      if (extraA === null || extraB === null) return invalid('Extra-time goals must be whole numbers from 0 to 99');
+
+      return valid({ matchId, extraA, extraB });
+    },
+  },
+  /** Older name for the same Verlängerung command, kept for saved control links. */
   'custom.placementOvertime': {
     permission: 'operator',
     fieldScoped: true,
@@ -1828,6 +1898,28 @@ export const COMMANDS = {
 
       if (custom.value) created.custom = custom.value;
 
+      if (p.sourceSetup !== undefined && p.sourceSetup !== null) {
+        if (!isRecord(p.sourceSetup)) return invalid('sourceSetup must be an object');
+        created.sourceSetup = p.sourceSetup;
+      }
+
+      if (p.fieldIds !== undefined && p.fieldIds !== null) {
+        if (!Array.isArray(p.fieldIds) || p.fieldIds.length < 1 || p.fieldIds.length > MAX_FIELDS) {
+          return invalid(`fieldIds must list 1..${MAX_FIELDS} playing fields`);
+        }
+
+        const fields: FieldId[] = [];
+
+        for (const raw of p.fieldIds) {
+          const fieldId = asFieldId(raw);
+
+          if (!fieldId || fields.includes(fieldId)) return invalid('fieldIds must be distinct playing fields ("1".."8")');
+          fields.push(fieldId);
+        }
+
+        created.fieldIds = fields;
+      }
+
       return valid(created);
     },
   },
@@ -1936,8 +2028,50 @@ export const COMMANDS = {
       // once, in one place, by `sanitiseSavedTournamentSetup` on the server.
       if (!isRecord(p.setup)) return invalid('setup must be an object');
 
-      return valid({ id, name, setup: p.setup });
+      let category: 'saved' | 'finished' | null = null;
+
+      if (p.category === 'finished' || p.category === 'saved') category = p.category;
+      else if (p.category !== undefined && p.category !== null) return invalid('category must be saved or finished');
+
+      return valid({ id, name, setup: p.setup, category });
     },
+  },
+  /**
+   * File the setup the current tournament was created from on the Finished
+   * shelf. No payload: the tournament id, completion time and source setup all
+   * come from server state, so a spectator or a stale tab cannot file anything.
+   */
+  'run.assignToField': {
+    permission: 'admin',
+    fieldScoped: false,
+    validate: (payload) => {
+      const fieldId = asFieldId(obj(payload).fieldId);
+
+      return fieldId ? valid({ fieldId }) : invalid('fieldId must be a playing field ("1".."8")');
+    },
+  },
+  'run.activateField': {
+    permission: 'admin',
+    fieldScoped: false,
+    validate: (payload) => {
+      const fieldId = asFieldId(obj(payload).fieldId);
+
+      return fieldId ? valid({ fieldId }) : invalid('fieldId must be a playing field ("1".."8")');
+    },
+  },
+  'run.clearField': {
+    permission: 'admin',
+    fieldScoped: false,
+    validate: (payload) => {
+      const fieldId = asFieldId(obj(payload).fieldId);
+
+      return fieldId ? valid({ fieldId }) : invalid('fieldId must be a playing field ("1".."8")');
+    },
+  },
+  'setup.finish': {
+    permission: 'admin',
+    fieldScoped: false,
+    validate: () => valid({}),
   },
   'setup.rename': {
     permission: 'admin',
@@ -2296,6 +2430,29 @@ export const COMMANDS = {
       }
 
       return valid(out);
+    },
+  },
+  /**
+   * Choose the look of the clock screen.
+   *
+   * Operator on purpose, like the screen switch beside it: the person at the
+   * field knows what the hall can read, and a walk to the desk for a display
+   * setting is friction with no safety gain. The style is hall-wide (both
+   * fields' clock screens read it), but it changes nothing outside the room --
+   * unlike publishing to the public site, which stays an admin decision.
+   * Spectators are still refused.
+   */
+  'display.setClockStyle': {
+    permission: 'operator',
+    fieldScoped: false,
+    validate: (payload) => {
+      const p = obj(payload);
+
+      if (!isClockStyle(p.style)) {
+        return invalid(`style must be one of ${CLOCK_STYLES.join(', ')}`);
+      }
+
+      return valid({ style: p.style });
     },
   },
   /**

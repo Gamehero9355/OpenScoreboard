@@ -3,17 +3,26 @@
  * the operator's phone and the projector. Rendering the same markup everywhere
  * keeps the numbers identical on every screen.
  */
+import { useEffect, useRef, useState } from 'react';
 import type { FieldId, Match, TournamentState } from '../../shared/types';
-import { fieldDisplayName, isRealMatch, logoOf, nameOf, teamOf, waitingReason } from '../../shared/matchUtils';
+import {
+  fieldDisplayName,
+  isRealMatch,
+  logoOf,
+  nameOf,
+  periodElapsedSec,
+  periodLeftSec,
+  teamOf,
+  timerMs,
+  waitingReason,
+} from '../../shared/matchUtils';
 import { useMatchClock } from '../lib/hooks';
-import type { MessageKey } from '../lib/i18n';
+import { live } from '../lib/live';
 import { asTranslate, useI18n } from '../lib/useI18n';
-import { cx, formatClock } from '../lib/util';
+import { cx, durationForTimeLeft, formatClock, formatDurationInput, parseDurationInput } from '../lib/util';
 import { Badge, MatchStateBadge } from './primitives';
+import { IconSwap } from './icons';
 import { TeamCrest } from './TeamCrest';
-
-/** The two words `t()` hands to a module-level helper. */
-type Translate = (key: MessageKey, params?: Record<string, string | number>) => string;
 
 export interface ScoreSide {
   participantId: string | null;
@@ -25,22 +34,25 @@ export interface ScoreSide {
 }
 
 export function sidesOf(state: TournamentState, match: Match): [ScoreSide, ScoreSide] {
-  return [
-    {
-      participantId: match.participantAId,
-      name: nameOf(state, match.participantAId),
-      team: teamOf(state, match.participantAId),
-      logo: logoOf(state, match.participantAId),
-      points: match.scoreA,
-    },
-    {
-      participantId: match.participantBId,
-      name: nameOf(state, match.participantBId),
-      team: teamOf(state, match.participantBId),
-      logo: logoOf(state, match.participantBId),
-      points: match.scoreB,
-    },
-  ];
+  const a: ScoreSide = {
+    participantId: match.participantAId,
+    name: nameOf(state, match.participantAId),
+    team: teamOf(state, match.participantAId),
+    logo: logoOf(state, match.participantAId),
+    points: match.scoreA,
+  };
+
+  const b: ScoreSide = {
+    participantId: match.participantBId,
+    name: nameOf(state, match.participantBId),
+    team: teamOf(state, match.participantBId),
+    logo: logoOf(state, match.participantBId),
+    points: match.scoreB,
+  };
+
+  // Changing ends moves the teams, not their points: each score stays attached
+  // to the side that earned it, only the two cards trade places.
+  return match.custom?.sidesSwapped ? [b, a] : [a, b];
 }
 
 export function leaderOf(match: Match): 'A' | 'B' | null {
@@ -86,29 +98,20 @@ export function MatchClock({
   );
 }
 
-/**
- * The caption under a clock: which half is running and which way it counts.
- *
- * Takes the caller's `t()` rather than calling the hook itself, because
- * `DisplayPage` calls it while rendering a list of fields.
- */
-export function clockCaption(match: Match, t: Translate): string {
-  const period = match.timer.periodCount > 1 ? `${t('match.halftime')} ${match.timer.period}/2 · ` : '';
-
-  return `${period}${t(match.timer.mode === 'down' ? 'clock.down' : 'clock.up')}`;
-}
-
 /** Compact score block for the host dashboard and the operator screen. */
 export function ScoreBlock({
   state,
   match,
   size = 'md',
   showClock = true,
+  onEditDuration,
 }: {
   state: TournamentState;
   match: Match;
   size?: 'sm' | 'md';
   showClock?: boolean;
+  /** When given, a stopped clock becomes a button that opens the length editor. */
+  onEditDuration?: (durationSec: number) => void;
 }) {
   const [a, b] = sidesOf(state, match);
   const leader = leaderOf(match);
@@ -124,11 +127,30 @@ export function ScoreBlock({
       </div>
       <div className="score__mid">
         {showClock ? (
-          <MatchClock match={match} className="score__clock" />
+          onEditDuration && !match.timer.running ? (
+            <EditableClock match={match} onEditDuration={onEditDuration} />
+          ) : (
+            <MatchClock match={match} className="score__clock" />
+          )
         ) : (
           <span className="score__sep">vs</span>
         )}
-        <span className="tiny faint score__caption">{clockCaption(match, t)}</span>
+        {match.custom ? (
+          <button
+            type="button"
+            className="score__swap"
+            title={t('score.swapSides')}
+            aria-label={t('score.swapSides')}
+            onClick={() =>
+              void live.command('match.swapSides', {
+                matchId: match.id,
+                fieldId: match.fieldId ?? undefined,
+              })
+            }
+          >
+            <IconSwap size={14} />
+          </button>
+        ) : null}
       </div>
       <div className={cx('score__side', 'score__side--b', leader === 'B' && 'score__side--leading')}>
         <TeamCrest logo={b.logo} size="sm" />
@@ -137,6 +159,109 @@ export function ScoreBlock({
         <span className="score__points tnum">{b.points}</span>
       </div>
     </div>
+  );
+}
+
+/**
+ * The field card's clock when the timer is stopped: tap the number to type a
+ * new length for the half. The editor works on the time the board shows (time
+ * left in this half), so the typed number and the clock agree to the second.
+ */
+function EditableClock({
+  match,
+  onEditDuration,
+}: {
+  match: Match;
+  onEditDuration: (durationSec: number) => void;
+}) {
+  const { t } = useI18n();
+  const timer = match.timer;
+  const halves = timer.periodCount === 1 ? 1 : 2;
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState('');
+  const [invalid, setInvalid] = useState(false);
+  const openedRef = useRef(0);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    setEditing(false);
+  }, [match.id, timer.running]);
+
+  useEffect(() => {
+    if (!editing) return;
+    inputRef.current?.focus();
+    inputRef.current?.select();
+  }, [editing]);
+
+  const open = () => {
+    const left =
+      match.state === 'HALFTIME'
+        ? Math.floor(timer.periodDurationSec)
+        : Math.floor(periodLeftSec(timer, Date.now()));
+
+    openedRef.current = left;
+    setDraft(formatDurationInput(left));
+    setInvalid(false);
+    setEditing(true);
+  };
+
+  const close = (commit: boolean) => {
+    if (!editing) return;
+    const typed = parseDurationInput(draft);
+
+    if (commit && typed === null) {
+      setInvalid(true);
+
+      return;
+    }
+
+    setEditing(false);
+
+    if (!commit || typed === null || typed === openedRef.current) return;
+    const played = match.state === 'HALFTIME' ? 0 : periodElapsedSec(timer, Date.now());
+    onEditDuration(durationForTimeLeft(typed, halves, played));
+  };
+
+  if (editing) {
+    return (
+      <input
+        ref={inputRef}
+        className={cx('input', 'input--sm', 'score__clock-input', invalid && 'input--invalid')}
+        value={draft}
+        size={5}
+        inputMode="numeric"
+        autoComplete="off"
+        aria-label={t('op.editClock')}
+        aria-invalid={invalid || undefined}
+        onChange={(event) => {
+          setDraft(event.target.value);
+
+          if (parseDurationInput(event.target.value) !== null) setInvalid(false);
+        }}
+        onBlur={() => close(true)}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') {
+            event.preventDefault();
+            close(true);
+          } else if (event.key === 'Escape') {
+            event.preventDefault();
+            close(false);
+          }
+        }}
+      />
+    );
+  }
+
+  return (
+    <button
+      type="button"
+      className="score__clock score__clock--editable"
+      onClick={open}
+      title={t('op.editClock')}
+      aria-label={`${t('op.editClock')} — ${formatClock(timerMs(timer, Date.now()))}`}
+    >
+      <MatchClock match={match} />
+    </button>
   );
 }
 
@@ -277,7 +402,6 @@ export function DisplayArena({ state, match }: { state: TournamentState; match: 
     <div className="arena">
       <DisplayTeam side="A" data={a} leading={leader === 'A'} />
       <div className="arena__center">
-        <span className="arena__clock-label">{clockCaption(match, t)}</span>
         <DisplayClock match={match} />
         {match.state === 'FINISHED' ? (
           <span className="arena__result">
