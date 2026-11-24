@@ -9,7 +9,7 @@ import { useRoute, navigate, Link } from './lib/router';
 import { isTenTeamFormat } from './lib/radball10';
 import { cx } from './lib/util';
 import { Badge, Button, Toasts, useTournamentStatusLabel } from './components/primitives';
-import { IconBracket, IconClock, IconHome, IconList, IconSettings, IconStandings, IconTeams, IconTrophy, IconUsers, IconLock } from './components/icons';
+import { IconClock, IconHome, IconList, IconSettings, IconStandings, IconTeams, IconTrophy, IconUsers, IconLock } from './components/icons';
 import { HomePage } from './pages/HomePage';
 import { HostPage } from './pages/HostPage';
 import { OperatorPage } from './pages/OperatorPage';
@@ -288,11 +288,11 @@ export function App() {
           />
           <NavItem to="/" label={t('nav.home')} icon={<IconHome size={14} />} current={route.path} />
           <NavItem to="/host" label={t('nav.host')} icon={<IconList size={14} />} current={route.path} />
+          {/* The bracket is no longer a tab of its own: Results carries it as a
+              switchable panel, so the bar only needs the Radball competition. */}
           {snapshot.state?.tournament?.format === 'radball' ? (
             <NavItem to="/radball" label={t('nav.radball')} icon={<IconTrophy size={14} />} current={route.path} />
-          ) : (
-            <NavItem to="/bracket" label={t('nav.bracket')} icon={<IconBracket size={14} />} current={route.path} />
-          )}
+          ) : null}
           <NavItem to="/results" label={t('nav.results')} icon={<IconTrophy size={14} />} current={route.path} />
           <NavItem to="/games" label={t('nav.games')} icon={<IconClock size={14} />} current={route.path} />
           {/* Only Radball and the custom tournament have standings: a knockout is

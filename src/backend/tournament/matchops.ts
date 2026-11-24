@@ -4,6 +4,7 @@
  */
 import type { FieldId, Match, TournamentState } from '../../shared/types';
 import { fieldIds, homeFieldOf, isLiveMatchState } from '../../shared/matchUtils';
+import { canPlayOvertime, customOvertimeSeconds } from '../../shared/customTies';
 import { EngineError } from '../util/errors';
 import { recalculateRadball, schedulableOn, teamLiveMatches } from './radball';
 import { recalculateCustomTournament } from './customRounds';
@@ -541,6 +542,75 @@ export function toggleBreak(
     matchId,
     fieldId: match.fieldId,
   });
+}
+
+/**
+ * Play a Verlängerung from a finished draw.
+ *
+ * The end dialog can record extra goals without playing them, but a host may
+ * rather replay the tie as an extra half: remember the regulation score, reopen
+ * the match and run one fresh period. The clock already reads "Verlängerung"
+ * while `overtime` is set, and the final score minus the regulation score is
+ * the result of that half.
+ */
+export function startOvertime(
+  state: TournamentState,
+  matchId: string,
+  ctx: Ctx,
+  mut: Mutation,
+): void {
+  const match = requirePlayable(state, matchId);
+
+  // Reached from the end dialog at full time, or from the finish overlay after
+  // a draw was recorded. Both are the same decision: play one more half.
+  if (!canPlayOvertime(match, ctx.now)) {
+    throw new EngineError('INVALID_STATE', 'Extra time can only start at full time of a level match.');
+  }
+
+  if (match.scoreA !== match.scoreB) {
+    throw new EngineError('INVALID_STATE', 'Extra time only applies to a level match.');
+  }
+
+  if (match.overtime) {
+    throw new EngineError('INVALID_STATE', 'This match has already had its Verlängerung.');
+  }
+
+  const durationSec = customOvertimeSeconds(match, state.settings.defaultMatchDurationSec);
+
+  match.overtime = { regulationA: match.scoreA, regulationB: match.scoreB, durationSec };
+
+  const timer = match.timer;
+
+  // Reuse the current period as the extra half: set its length to the
+  // configured half and rebase it, without touching `durationSec` or
+  // `periodCount` so a reset still restores the normal two-half clock. The
+  // clock may have been retyped short mid-game -- the extra half must not
+  // inherit that.
+  stopTimer(timer, ctx.now);
+  clearBreak(timer);
+  timer.periodDurationSec = durationSec;
+  timer.periodStartElapsedMs = timer.elapsedMs;
+  timer.expired = false;
+  match.state = 'RUNNING';
+  startTimer(timer, ctx.now);
+
+  // Finishing released the field. Put the replayed match back on it so the
+  // operator panel and the display still have something to show.
+  if (match.fieldId) {
+    const field = state.fields[match.fieldId];
+
+    if (field && !field.matchId) {
+      field.matchId = match.id;
+      mut.fields.add(match.fieldId);
+    }
+  }
+
+  touchMatch(mut, match.id);
+  pushEvent(mut, 'SCORE_UPDATED', { key: 'event.overtimeStarted', params: { round: match.roundName } }, {
+    matchId: match.id,
+    fieldId: match.fieldId,
+  });
+  mut.urgency = 'immediate';
 }
 
 /**

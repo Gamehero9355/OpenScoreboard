@@ -362,6 +362,8 @@ export function resetScores(
   // decided shootout either -- `recordShootoutAttempt` refuses a decided one,
   // and a level `finishMatch` would silently re-apply the stale winner.
   match.halftimeScore = null;
+  // Extra time belongs to the result being rolled back, not to the fresh match.
+  match.overtime = null;
 
   if (match.radball?.shootout) match.radball.shootout = null;
   resetTimer(match.timer, ctx.now);
@@ -384,23 +386,33 @@ export function resetScores(
 }
 
 /**
- * Put a Radball match back on its configured length.
+ * Put a match back on its configured length.
  *
- * The ±1m steppers rewrite a match's durations mid-game, and Reset used to
- * keep those drifted values while zeroing everything else -- five hurried
- * taps turned a 2x7min ELITE match into 4:30 halves, and the reset clock then
- * showed the full shortened half as if it were correct. Radball durations
- * come from the competition config (age class / reduced time), never typed
- * per match, so Reset restores them: decision matches get their single half
- * back, every other Radball match its two halves. Generic knockout matches
- * keep their durations, which a host may have customized deliberately and
- * which have no config to restore from.
+ * The editable clock and the ±1m steppers rewrite a match's durations
+ * mid-game. Reset used to keep those drifted values while zeroing everything
+ * else: a clock edited to 0:14, or a Verlängerung that re-based the period on
+ * one half, came back after Reset as a "full" 14-second half. The next second
+ * half then started with the same short clock. Radball takes its length from
+ * the competition config; every other match takes the host's configured
+ * default match duration, which is what the wizard used when it created it.
  */
 function restoreConfiguredDuration(state: TournamentState, match: Match): void {
-  const competition = state.radball;
+  if (match.radball && state.radball) {
+    const expected =
+      match.radball.kind === 'decision'
+        ? radballDecisionSec(state.radball.config)
+        : radballMatchSec(state.radball.config);
 
-  if (!competition || !match.radball) return;
-  const expected = match.radball.kind === 'decision' ? radballDecisionSec(competition.config) : radballMatchSec(competition.config);
-  match.timer.durationSec = expected;
-  match.timer.periodDurationSec = expected / match.timer.periodCount;
+    match.timer.durationSec = expected;
+    match.timer.periodDurationSec = expected / match.timer.periodCount;
+
+    return;
+  }
+
+  const configured = state.settings.defaultMatchDurationSec;
+
+  if (Number.isFinite(configured) && configured > 0) {
+    match.timer.durationSec = configured;
+    match.timer.periodDurationSec = configured / match.timer.periodCount;
+  }
 }

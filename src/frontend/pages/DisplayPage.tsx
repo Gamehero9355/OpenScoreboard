@@ -12,7 +12,7 @@ import { useLive, useLocalStorage, useWakeLock } from '../lib/hooks';
 import { asTranslate, useI18n } from '../lib/useI18n';
 import { cx } from '../lib/util';
 import { useMatchStateLabel } from '../components/primitives';
-import { DisplayArena, DisplayRows, MatchClock } from '../components/scoreboard';
+import { ClockPhaseLabel, DisplayArena, DisplayRows, MatchClock } from '../components/scoreboard';
 import { DisplayScreenView } from '../components/displayScreens';
 
 export function DisplayPage({ view }: { view: string }) {
@@ -135,6 +135,7 @@ export function DisplayPage({ view }: { view: string }) {
                   <>
                     <DisplayRows state={boardState} match={match} />
                     <div className="disp-clock">
+                      <ClockPhaseLabel match={match} />
                       <MatchClock match={match} className="disp-clock__value" />
                       {match.state === 'FINISHED' ? (
                         <span className="disp-clock__label">

@@ -11,20 +11,20 @@
 import { useMemo, useState } from 'react';
 import type { Match } from '../../shared/types';
 import { isRealMatch, isReopenedByCorrection } from '../../shared/matchUtils';
-import { useLive } from '../lib/hooks';
+import { useTournamentChoice } from '../lib/tournamentChoice';
 import { useI18n } from '../lib/useI18n';
 import { gamesForResults, isOnNow } from '../lib/radball';
 import { navigate } from '../lib/router';
 import { Badge, Button, Empty, PageHeader, Panel } from '../components/primitives';
 import { GamesTable } from '../components/GamesTable';
 import { CustomTieBanner } from '../components/CustomTieBanner';
+import { TournamentPicker } from '../components/TournamentPicker';
 import { CustomPlaceTieBanner } from '../components/CustomPlaceTieBanner';
 import { EndMatchDialog, ScoreCorrectionDialog } from '../components/dialogs';
 
 export function GamesPage() {
-  const snapshot = useLive();
+  const { snapshot, state, options, choice, setChoice } = useTournamentChoice();
   const { t } = useI18n();
-  const state = snapshot.state;
   const [editing, setEditing] = useState<Match | null>(null);
 
   // All hooks stay above the two early returns: a connection loss or a freshly
@@ -79,6 +79,7 @@ export function GamesPage() {
           </Badge>
         }
         progress={{ done: played.length, total, label: t('results.played') }}
+        actions={<TournamentPicker options={options} value={choice} onChange={setChoice} />}
       />
 
       <Panel title={`${t('games.now')} (${now.length})`} flush>

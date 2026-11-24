@@ -69,6 +69,7 @@ import {
   setMatchReady,
   setTimer,
   startMatch,
+  startOvertime,
   startSecondHalf,
   swapFields,
   swapSides,
@@ -660,6 +661,16 @@ export async function dispatchCommand(
             c,
             m,
           );
+        });
+        break;
+      }
+
+      case 'match.startOvertime': {
+        const match = requireMatch(state, resolveMatchId(state, payload));
+
+        assertOperatorField(scope, match.fieldId);
+        execute((s, c, m) => {
+          startOvertime(s, match.id, c, m);
         });
         break;
       }

@@ -838,7 +838,7 @@ export function recordCustomPlacementOvertime(
     throw new EngineError('BAD_REQUEST', 'Extra-time goals must be non-negative whole numbers.');
   }
 
-  const durationSec = customOvertimeSeconds(match);
+  const durationSec = customOvertimeSeconds(match, state.settings.defaultMatchDurationSec);
 
   match.overtime = { regulationA: match.scoreA, regulationB: match.scoreB, durationSec };
 

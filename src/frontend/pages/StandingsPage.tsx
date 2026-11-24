@@ -18,18 +18,18 @@
  */
 import { useMemo } from 'react';
 import { computeResults } from '../../shared/stats';
-import { useLive } from '../lib/hooks';
+import { useTournamentChoice } from '../lib/tournamentChoice';
 import { useI18n } from '../lib/useI18n';
 import { competitionProgress } from '../lib/radball';
 import { navigate } from '../lib/router';
 import { Badge, Button, Empty, PageHeader } from '../components/primitives';
 import { RadballStandings } from '../components/RadballStandings';
 import { CustomStandings } from '../components/CustomStandings';
+import { TournamentPicker } from '../components/TournamentPicker';
 
 export function StandingsPage() {
-  const snapshot = useLive();
+  const { state, options, choice, setChoice } = useTournamentChoice();
   const { t } = useI18n();
-  const state = snapshot.state;
 
   // The same progress definition the Results and Competition tabs use, so no two
   // headers can show different numbers for the same tournament.
@@ -73,6 +73,7 @@ export function StandingsPage() {
             </Badge>
           }
           progress={{ done: progress.finished, total: progress.total, label: t('results.played') }}
+          actions={<TournamentPicker options={options} value={choice} onChange={setChoice} />}
         />
 
         <div className="stack g4">
@@ -85,6 +86,7 @@ export function StandingsPage() {
   if (!state.radball) {
     return (
       <div className="empty stack g3" style={{ margin: 'auto' }}>
+        <TournamentPicker options={options} value={choice} onChange={setChoice} />
         <p>
           {t('standings.noGroups', { name: state.tournament.name })}
         </p>
@@ -107,6 +109,7 @@ export function StandingsPage() {
           </Badge>
         }
         progress={{ done: progress.finished, total: progress.total, label: t('results.played') }}
+        actions={<TournamentPicker options={options} value={choice} onChange={setChoice} />}
       />
 
       <div className="stack g4">

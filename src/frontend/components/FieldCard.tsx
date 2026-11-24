@@ -19,12 +19,12 @@ import {
 } from '../../shared/matchUtils';
 import { asTranslate, useI18n } from '../lib/useI18n';
 import { useNow } from '../lib/hooks';
-import { canRecordOvertime } from '../../shared/customTies';
+import { canPlayOvertime } from '../../shared/customTies';
 import { live } from '../lib/live';
 import { formatTime, keyOf } from '../lib/util';
 import { Badge, Button, CopyableUrl } from './primitives';
 import { QrCode } from './QrPanel';
-import { FieldTitleBar, ScoreBlock } from './scoreboard';
+import { FieldTitleBar, ScoreBlock, sidesOf } from './scoreboard';
 import { IconLock, IconPause, IconPlay, IconQr, IconRedo, IconSwap, IconUndo } from './icons';
 
 export interface FieldCardProps {
@@ -268,10 +268,9 @@ function LiveMatch({
   const score = (side: 'A' | 'B', delta: number) =>
     live.command('match.score', { matchId: match.id, side, delta, fieldId });
 
-  const sides = [
-    { side: 'A' as const, name: nameOf(state, match.participantAId), points: match.scoreA },
-    { side: 'B' as const, name: nameOf(state, match.participantBId), points: match.scoreB },
-  ];
+  // Use the same swapped order the score block shows, but keep each entry's
+  // canonical side for the command so a tap scores for the team named above it.
+  const sides = sidesOf(state, match);
 
   const deltas = [...new Set([...increments, -1])];
 
@@ -384,7 +383,7 @@ function LiveMatch({
           </Button>
         ) : null}
         <Button
-          disabled={!canRecordOvertime(match, now)}
+          disabled={!canPlayOvertime(match, now)}
           onClick={() => onEndMatch(match, 'overtime')}
           title={
             match.timer.expired || (match.scoreA === match.scoreB && !match.overtime)

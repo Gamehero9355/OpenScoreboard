@@ -280,11 +280,15 @@ export function resetTimer(timer: TimerState, now: number): void {
   timer.elapsedMs = 0;
   timer.period = 1;
   timer.periodStartElapsedMs = 0;
+  // Extra time re-bases the clock on one half. Without restoring the period
+  // length too, Reset would show that shortened half as the new full game.
+  timer.periodDurationSec = timer.periodCount === 1 ? timer.durationSec : timer.durationSec / 2;
   timer.running = false;
   timer.anchorAt = null;
   timer.expired = false;
   // A reset match is a fresh match: it has no break behind it yet.
   timer.breakEndsAt = null;
+  timer.breakRemainingMs = null;
   void now;
 }
 

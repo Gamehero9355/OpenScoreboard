@@ -1403,6 +1403,19 @@ export const COMMANDS = {
       return valid({ matchId, extraA, extraB });
     },
   },
+  /** Reopen a finished draw and play one extra half instead of typing its goals. */
+  'match.startOvertime': {
+    permission: 'operator',
+    fieldScoped: true,
+    validate: (payload) => {
+      const p = obj(payload);
+      const matchId = reqId(p, 'matchId');
+
+      if (!matchId) return invalid('matchId is required');
+
+      return valid({ matchId });
+    },
+  },
   /** Older name for the same Verlängerung command, kept for saved control links. */
   'custom.placementOvertime': {
     permission: 'operator',

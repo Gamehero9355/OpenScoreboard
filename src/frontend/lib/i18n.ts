@@ -159,6 +159,7 @@ const en = {
   'action.start': 'Start',
   'action.pause': 'Pause',
   'action.resume': 'Timestopp',
+  'match.playOvertime': 'Play extra time',
   'action.finish': 'End match',
   'action.chooseWinnerFinish': 'Choose winner & finish',
   'action.finishFromScore': 'Finish using score',
@@ -212,6 +213,9 @@ const en = {
   /* --- clock --- */
   'clock.up': 'Counting up',
   'clock.down': 'Counting down',
+  'clock.firstHalf': '1st half',
+  'clock.secondHalf': '2nd half',
+  'clock.extraTime': 'Extra time',
 
   /* --- fields --- */
   'field.label': 'Field {n}',
@@ -651,7 +655,7 @@ const en = {
   'custom.overtimeTitle': 'Verlängerung',
   'custom.overtimeShort': 'Verlängerung',
   'custom.overtimeFullTimeHint': 'Available at 0:00 after the second half of a level game.',
-  'custom.overtimeBody': 'Level at {a}:{b}. Play one half ({seconds} s), then enter the goals scored in extra time.',
+  'custom.overtimeBody': 'Level at {a}:{b}. One extra half ({time}) is played now — score goals on the field as usual.',
   'custom.overtimePrompt': 'Goals in the Verlängerung',
   'custom.overtimeRecord': 'Record Verlängerung',
   'custom.overtimeTeamA': '{team} (A)',
@@ -857,6 +861,10 @@ const en = {
   'tree.singleRoundRobin': 'single round robin',
   'results.noneYet': 'No tournament has been played on this host yet.',
   'results.statistics': 'Statistics',
+  'results.viewTournament': 'View tournament',
+  'results.showBracket': 'Show bracket',
+  'results.overtimeScore': 'Score in extra time',
+  'results.overtimeBadge': 'Played extra time',
   'results.generated': 'Generated',
   'results.participantStats': 'Participant statistics',
   'results.sortAria': 'Sort statistics',
@@ -1258,6 +1266,9 @@ const en = {
   'settings.logoRemove': 'Remove logo',
   'settings.logoHint':
     'Stored inside the local database and embedded into backups, so a restored tournament keeps its branding. Sponsor name:',
+  'settings.clubLogo': 'Club logo from the folder',
+  'settings.clubLogoHint':
+    'Put a file named club.png (or club.svg) in {dir}. It becomes the image on the Logo display screen; replace the file to change it and refresh the list below.',
   'settings.clockPanel': 'Clock',
   'settings.durationLabel': 'Default match duration (total, mm:ss or minutes)',
   'settings.durationInvalid': 'Enter a duration like 05:00 or a number of minutes.',
@@ -1766,6 +1777,7 @@ const de: Record<MessageKey, string> = {
   'action.start': 'Start',
   'action.pause': 'Pause',
   'action.resume': 'Zeitstopp',
+  'match.playOvertime': 'Verlängerung spielen',
   'action.finish': 'Match beenden',
   'action.chooseWinnerFinish': 'Sieger wählen & beenden',
   'action.finishFromScore': 'Mit Ergebnis beenden',
@@ -1819,6 +1831,9 @@ const de: Record<MessageKey, string> = {
   /* --- clock --- */
   'clock.up': 'Hochzählen',
   'clock.down': 'Herunterzählen',
+  'clock.firstHalf': '1. Halbzeit',
+  'clock.secondHalf': '2. Halbzeit',
+  'clock.extraTime': 'Verlängerung',
 
   /* --- fields --- */
   'field.label': 'Feld {n}',
@@ -2276,7 +2291,7 @@ const de: Record<MessageKey, string> = {
   'custom.overtimeTitle': 'Verlängerung',
   'custom.overtimeShort': 'Verlängerung',
   'custom.overtimeFullTimeHint': 'Verfügbar bei 0:00 nach der zweiten Halbzeit eines unentschiedenen Spiels.',
-  'custom.overtimeBody': 'Gleichstand bei {a}:{b}. Eine Halbzeit spielen ({seconds} s), dann die Tore der Verlängerung eintragen.',
+  'custom.overtimeBody': 'Gleichstand bei {a}:{b}. Jetzt wird eine Verlängerung von {time} gespielt — Tore wie gewohnt am Platz eintragen.',
   'custom.overtimePrompt': 'Tore in der Verlängerung',
   'custom.overtimeRecord': 'Verlängerung eintragen',
   'custom.overtimeTeamA': '{team} (A)',
@@ -2488,6 +2503,10 @@ const de: Record<MessageKey, string> = {
   'tree.singleRoundRobin': 'einfaches Rundenturnier',
   'results.noneYet': 'Auf diesem Host wurde noch kein Turnier gespielt.',
   'results.statistics': 'Statistik',
+  'results.viewTournament': 'Turnier anzeigen',
+  'results.showBracket': 'Turnierbaum anzeigen',
+  'results.overtimeScore': 'Ergebnis der Verlängerung',
+  'results.overtimeBadge': 'Verlängerung gespielt',
   'results.generated': 'Erzeugt',
   'results.participantStats': 'Teilnehmer-Statistik',
   'results.sortAria': 'Statistik sortieren',
@@ -2888,6 +2907,9 @@ const de: Record<MessageKey, string> = {
   'settings.logoRemove': 'Logo entfernen',
   'settings.logoHint':
     'Wird in der lokalen Datenbank gespeichert und in Sicherungen eingebettet, damit ein wiederhergestelltes Turnier sein Erscheinungsbild behält. Sponsorname:',
+  'settings.clubLogo': 'Vereinslogo aus dem Ordner',
+  'settings.clubLogoHint':
+    'Lege eine Datei namens club.png (oder club.svg) in {dir}. Sie wird auf der Logo-Anzeige gezeigt; ersetze die Datei und aktualisiere die Liste unten, um sie zu wechseln.',
   'settings.clockPanel': 'Uhr',
   'settings.durationLabel': 'Vorgabe für die Matchdauer (gesamt, mm:ss oder Minuten)',
   'settings.durationInvalid': 'Bitte eine Dauer wie 05:00 oder eine Anzahl Minuten eingeben.',
@@ -3331,6 +3353,7 @@ const de: Record<MessageKey, string> = {
   'event.matchNotReady': '{round} als nicht bereit markiert.',
   'event.matchHalftime': '{round}: Halbzeit.',
   'event.breakHeld': '{round}: Pausenuhr angehalten oder fortgesetzt.',
+  'event.overtimeStarted': '{round}: Verlängerung gestartet.',
   'event.matchTimeUp': '{round}: Zeit abgelaufen.',
   'event.matchFinished': '{round} beendet - {winner} gewinnt {a}:{b}.',
   'event.matchDecided': '{round} entschieden - {winner} gewinnt {a}:{b}.',

@@ -14,7 +14,7 @@ import { fieldDisplayName, isRealMatch, nameOf } from '../../shared/matchUtils';
 import { asTranslate, useI18n } from '../lib/useI18n';
 import { cx } from '../lib/util';
 import { useMatchStateLabel } from '../components/primitives';
-import { DisplayArena, DisplayRows, MatchClock } from '../components/scoreboard';
+import { ClockPhaseLabel, DisplayArena, DisplayRows, MatchClock } from '../components/scoreboard';
 
 export function PublicScoreboards({
   state,
@@ -67,6 +67,7 @@ export function PublicScoreboards({
                 <>
                   <DisplayRows state={state} match={match} />
                   <div className="disp-clock">
+                    <ClockPhaseLabel match={match} />
                     <MatchClock match={match} className="disp-clock__value" />
                     {match.state === 'FINISHED' ? (
                       <span className="disp-clock__label">

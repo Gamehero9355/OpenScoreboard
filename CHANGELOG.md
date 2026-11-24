@@ -14,6 +14,46 @@ claimed to do, not as a list of regressions that were shipped and later patched.
 
 ### Added
 
+- **Match history marks games that played extra time.** A small *Verlängerung* badge sits beside
+  the score on those rows, in front of the final, half-time and extra-time scores.
+- **A drawn match can be replayed as a played Verlängerung.** The operator's finish overlay now
+  offers a *Play extra time / Verlängerung spielen* button on a draw. It reopens the match, keeps
+  the regulation score on record, runs a fresh half with the clock labelled *Verlängerung* and
+  puts the match back on its field. Once that half is finished, Results → Match history shows the
+  extra-time goals as a third score beside the half-time score. The end dialog's *Verlängerung*
+  panel no longer asks for typed goals either — it starts the same played half. Both buttons and
+  the engine now share one `canPlayOvertime` rule: a one-half game at full time can go into extra
+  time too, instead of being refused for having no "second period". **Extra time is one full half**
+  of the game: a seven-minute one-half game gets seven minutes (07:00), not a fraction of it.
+  The dialog and event log print the length as a clock (07:00) instead of a bare seconds number.
+  **Extra time no longer rewrites the match's clock shape.** It rebases the current half instead
+  of turning a two-half game into one 14-minute period, so a reset restores the normal 7-minute
+  halves instead of showing the whole match as the first half. Its length now comes from the
+  **configured match duration**, not a clock the operator retyped mid-game: a clock shortened to
+  15 seconds can no longer shrink the Verlängerung to 8 seconds. The extra half's clock is set to
+  that length as well, so the board actually counts the full seven minutes.
+
+### Changed
+
+- **Results, Standings and All games can each show any running tournament.** When more than one
+  event is parked on the host's fields, a *View tournament* picker in the page header selects
+  which one the report is about. One event on several fields appears only once; the choice is
+  remembered on the device, so moving between the three pages keeps the same event in view.
+- **The Bracket tab is gone from the navigation.** The bracket is still fully available as a
+  *Show bracket* switch on the Results tab, which reveals it as a panel below the statistics.
+  A Radball event keeps its own competition tab; the `/bracket` link still resolves for saved
+  bookmarks and printouts.
+
+### Added
+
+- **A club logo can be dropped into the logos folder for the Logo display.** Put a file named
+  `club.png` (or `club.svg`; `logo.*` works too) in the same folder the team crests use and the
+  Logo screen shows it instead of the uploaded tournament logo. Settings → Appearance shows the
+  folder path, a preview and a refresh button. Existing uploads still work as a fallback.
+- **The clock now says which half it is counting.** A label above the time reads *1st half*,
+  *2nd half*, *Break* or *Extra time*, on the host and operator field cards and on the hall and
+  public display boards. The break is amber and extra time is blue, but the word always carries
+  the meaning.
 - **Custom tournaments can make the teams change sides at half-time.** The Fields step has a
   *Teams change sides after the first half* option; when it is on, every match swaps its two teams
   on the score cards as the second half starts. The scores stay with the teams that earned them,
@@ -770,6 +810,15 @@ third-party action is trusted with a token that can write to the repository.
 
 ### Fixed
 
+- **Changing sides now keeps the score buttons and the leading marker with their team.** The swap
+  only turned the two name cards around, so the buttons underneath still scored for the other
+  team, and the green lead stayed on the old side. Every score view now uses the same swapped
+  order and keeps each team's canonical A/B side for commands and the lead.
+- **Reset restores the full half time again.** An edited clock or a recorded Verlängerung left a
+  shortened period length behind, so Reset came back with a random short clock — and the next
+  second half started short for the same reason. Reset now clears the extra time and restores the
+  configured match length (the host default, or the Radball competition length) before zeroing the
+  clock.
 - **Controls on Field 2 work again when one custom tournament spans two fields.** Commands aimed
   at a background field were executed but their match delta was suppressed, so the desk kept
   showing the old score and the buttons looked dead. The background-field update now carries the

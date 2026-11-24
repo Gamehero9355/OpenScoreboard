@@ -116,3 +116,22 @@ describe('logo folder', () => {
     expect(await readLogo(folder, 'huge.png')).toBeNull();
   });
 });
+
+describe('the club logo on the Logo screen', () => {
+  const index = (files: string[]) => ({ files, defaultFile: null, dir: 'C:\\Scoreboard\\logos', exists: true });
+
+  it('uses club.png, or logo.svg when there is no club file', async () => {
+    const { clubLogoFile, clubLogoSrc } = await import('../src/frontend/lib/logos');
+
+    expect(clubLogoFile(index(['nord.svg', 'CLUB.PNG']))).toBe('CLUB.PNG');
+    expect(clubLogoSrc(index(['nord.svg', 'CLUB.PNG']))).toBe('/logos/CLUB.PNG');
+    expect(clubLogoSrc(index(['nord.svg', 'logo.svg']))).toBe('/logos/logo.svg');
+  });
+
+  it('has no club logo when the folder holds only team crests', async () => {
+    const { clubLogoSrc } = await import('../src/frontend/lib/logos');
+
+    expect(clubLogoSrc(index(['default.svg', 'nord.svg']))).toBeNull();
+    expect(clubLogoSrc(null)).toBeNull();
+  });
+});

@@ -20,7 +20,7 @@ import { isOneOf } from '../../shared/types';
 import { fieldName, isRealMatch, isReopenedByCorrection, logoOf, nameOf, resultTimestamp } from '../../shared/matchUtils';
 import { computeResults } from '../../shared/stats';
 import { resultsCsv } from '../../shared/exports';
-import { useLive } from '../lib/hooks';
+import { useTournamentChoice } from '../lib/tournamentChoice';
 import { asTranslate, useI18n } from '../lib/useI18n';
 import { competitionProgress, gamesForResults, roundNameLabel } from '../lib/radball';
 import { live } from '../lib/live';
@@ -31,6 +31,7 @@ import { BracketView } from '../components/BracketView';
 import { CrestWithName } from '../components/TeamCrest';
 import { GamesTable } from '../components/GamesTable';
 import { CustomTieBanner } from '../components/CustomTieBanner';
+import { TournamentPicker } from '../components/TournamentPicker';
 import { CustomPlaceTieBanner } from '../components/CustomPlaceTieBanner';
 import { EndMatchDialog, ScoreCorrectionDialog } from '../components/dialogs';
 import { IconDownload } from '../components/icons';
@@ -45,9 +46,8 @@ function sortKeyOf(value: string): SortKey {
 }
 
 export function ResultsPage() {
-  const snapshot = useLive();
+  const { snapshot, state, options, choice, setChoice } = useTournamentChoice();
   const { locale, t } = useI18n();
-  const state = snapshot.state;
   const [sort, setSort] = useState<SortKey>('place');
   const [showStats, setShowStats] = useState(true);
   const [showBracket, setShowBracket] = useState(false);
@@ -169,8 +169,9 @@ export function ResultsPage() {
         progress={{ done: progress.finished, total: progress.total, label: t('results.played') }}
         actions={
           <>
+            <TournamentPicker options={options} value={choice} onChange={setChoice} />
             <Switch checked={showStats} onChange={setShowStats} label={t('results.statistics')} />
-            <Switch checked={showBracket} onChange={setShowBracket} label={t('nav.bracket')} />
+            <Switch checked={showBracket} onChange={setShowBracket} label={t('results.showBracket')} />
             <Button
               size="sm"
               tone="ghost"
@@ -324,11 +325,23 @@ export function ResultsPage() {
                           {nameOf(state, match.participantBId)}
                         </td>
                         <td className="num tnum">
+                          {match.overtime ? (
+                            <Badge tone="accent" title={t('results.overtimeBadge')}>
+                              {t('custom.overtimeShort')}
+                            </Badge>
+                          ) : null}{' '}
                           {match.scoreA} : {match.scoreB}
                           {match.halftimeScore ? (
                             <span className="results__half" title={t('results.halftimeScore')}>
                               {' '}
                               ({match.halftimeScore.a} : {match.halftimeScore.b})
+                            </span>
+                          ) : null}
+                          {match.overtime ? (
+                            <span className="results__half" title={t('results.overtimeScore')}>
+                              {' '}
+                              ({match.scoreA - match.overtime.regulationA} :{' '}
+                              {match.scoreB - match.overtime.regulationB})
                             </span>
                           ) : null}
                         </td>

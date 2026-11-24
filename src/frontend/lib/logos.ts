@@ -127,3 +127,32 @@ export function resolvableLogo(logo: string | null | undefined, index: LogoIndex
 
   return index.files.includes(chosen) ? chosen : null;
 }
+
+/**
+ * The club logo the host dropped into the logos folder. `club.<ext>` is the
+ * documented name; `logo.<ext>` is accepted as well because the display screen
+ * is called "Logo" and that is the first name people try. The folder is flat and
+ * `listLogos` already vetted the extension, so only the basename matters here.
+ */
+export function clubLogoFile(index: LogoIndex | null): string | null {
+  if (!index) return null;
+
+  for (const base of ['club', 'logo']) {
+    const file = index.files.find((name) => {
+      const dot = name.lastIndexOf('.');
+
+      return dot > 0 && name.slice(0, dot).toLowerCase() === base;
+    });
+
+    if (file) return file;
+  }
+
+  return null;
+}
+
+/** The URL of the club logo, or null when the folder has none. */
+export function clubLogoSrc(index: LogoIndex | null): string | null {
+  const file = clubLogoFile(index);
+
+  return file && resolvableLogo(file, index) ? logoSrc(file, index) : null;
+}

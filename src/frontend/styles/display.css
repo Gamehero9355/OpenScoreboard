@@ -698,6 +698,12 @@
   background: color-mix(in srgb, var(--surface-2) 60%, transparent);
 }
 
+/* On a hall display the phase has to be read from across the room. */
+.disp-clock .clock-phase {
+  font-size: clamp(0.85rem, 1.4vw, 1.15rem);
+  letter-spacing: 0.1em;
+}
+
 .disp-clock__value {
   font-family: var(--font-num);
   font-variant-numeric: tabular-nums lining-nums;

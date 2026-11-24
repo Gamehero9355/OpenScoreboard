@@ -25,6 +25,8 @@ import { IconSwap } from './icons';
 import { TeamCrest } from './TeamCrest';
 
 export interface ScoreSide {
+  /** Canonical side the points are recorded against on the server. */
+  side: 'A' | 'B';
   participantId: string | null;
   name: string;
   team: string | null;
@@ -35,6 +37,7 @@ export interface ScoreSide {
 
 export function sidesOf(state: TournamentState, match: Match): [ScoreSide, ScoreSide] {
   const a: ScoreSide = {
+    side: 'A',
     participantId: match.participantAId,
     name: nameOf(state, match.participantAId),
     team: teamOf(state, match.participantAId),
@@ -43,6 +46,7 @@ export function sidesOf(state: TournamentState, match: Match): [ScoreSide, Score
   };
 
   const b: ScoreSide = {
+    side: 'B',
     participantId: match.participantBId,
     name: nameOf(state, match.participantBId),
     team: teamOf(state, match.participantBId),
@@ -50,8 +54,10 @@ export function sidesOf(state: TournamentState, match: Match): [ScoreSide, Score
     points: match.scoreB,
   };
 
-  // Changing ends moves the teams, not their points: each score stays attached
-  // to the side that earned it, only the two cards trade places.
+  // Changing ends moves the teams, not their points. Every consumer must use
+  // this order for what it shows AND `side` for which team a button scores for,
+  // or the name on the left and the buttons underneath it belong to different
+  // teams after a swap.
   return match.custom?.sidesSwapped ? [b, a] : [a, b];
 }
 
@@ -98,6 +104,33 @@ export function MatchClock({
   );
 }
 
+/**
+ * What the clock is currently measuring: first half, second half, the break,
+ * or the Verlängerung. Shown above the time so a hall does not have to work it
+ * out from the state badge or the remaining seconds.
+ */
+export function ClockPhaseLabel({ match }: { match: Match }) {
+  const { t } = useI18n();
+  const { atBreak } = useMatchClock(match);
+  const extra = Boolean(match.overtime);
+
+  if (match.state === 'FINISHED') return null;
+
+  const label = atBreak
+    ? t('break.label')
+    : extra
+      ? t('clock.extraTime')
+      : match.timer.periodCount === 2 && match.timer.period === 2
+        ? t('clock.secondHalf')
+        : t('clock.firstHalf');
+
+  return (
+    <span className={cx('clock-phase', atBreak && 'clock-phase--break', extra && 'clock-phase--extra')}>
+      {label}
+    </span>
+  );
+}
+
 /** Compact score block for the host dashboard and the operator screen. */
 export function ScoreBlock({
   state,
@@ -119,13 +152,14 @@ export function ScoreBlock({
 
   return (
     <div className={cx('score', size === 'sm' && 'score--sm')}>
-      <div className={cx('score__side', 'score__side--a', leader === 'A' && 'score__side--leading')}>
+      <div className={cx('score__side', 'score__side--a', leader === a.side && 'score__side--leading')}>
         <TeamCrest logo={a.logo} size="sm" />
         <span className="score__name">{a.name}</span>
         {a.team ? <span className="score__team">{a.team}</span> : null}
         <span className="score__points tnum">{a.points}</span>
       </div>
       <div className="score__mid">
+        {showClock ? <ClockPhaseLabel match={match} /> : null}
         {showClock ? (
           onEditDuration && !match.timer.running ? (
             <EditableClock match={match} onEditDuration={onEditDuration} />
@@ -152,7 +186,7 @@ export function ScoreBlock({
           </button>
         ) : null}
       </div>
-      <div className={cx('score__side', 'score__side--b', leader === 'B' && 'score__side--leading')}>
+      <div className={cx('score__side', 'score__side--b', leader === b.side && 'score__side--leading')}>
         <TeamCrest logo={b.logo} size="sm" />
         <span className="score__name">{b.name}</span>
         {b.team ? <span className="score__team">{b.team}</span> : null}
@@ -400,7 +434,7 @@ export function DisplayArena({ state, match }: { state: TournamentState; match: 
 
   return (
     <div className="arena">
-      <DisplayTeam side="A" data={a} leading={leader === 'A'} />
+      <DisplayTeam side="A" data={a} leading={leader === a.side} />
       <div className="arena__center">
         <DisplayClock match={match} />
         {match.state === 'FINISHED' ? (
@@ -412,7 +446,7 @@ export function DisplayArena({ state, match }: { state: TournamentState; match: 
           <span className="arena__result">{t('disp.noScore')}</span>
         ) : null}
       </div>
-      <DisplayTeam side="B" data={b} leading={leader === 'B'} />
+      <DisplayTeam side="B" data={b} leading={leader === b.side} />
     </div>
   );
 }
@@ -429,7 +463,7 @@ export function DisplayRows({ state, match }: { state: TournamentState; match: M
         { side: 'A' as const, data: a },
         { side: 'B' as const, data: b },
       ].map(({ side, data }) => (
-        <div key={side} className={cx('disp-row', leader === side && 'disp-row--leading')}>
+        <div key={side} className={cx('disp-row', leader === data.side && 'disp-row--leading')}>
           <span className="disp-row__name">
             <TeamCrest logo={data.logo} size="lg" className="disp-row__crest" />
             <span className="disp-row__label">

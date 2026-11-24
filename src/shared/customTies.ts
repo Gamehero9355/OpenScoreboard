@@ -135,14 +135,23 @@ export function isCustomPlacementGame(match: Match): boolean {
 }
 
 /** The required Verlängerung is exactly one half of the game. */
-export function customOvertimeSeconds(match: Match): number {
+export function customOvertimeSeconds(match: Match, configuredDurationSec?: number): number {
   const timer = match.timer;
+  const halves = timer.periodCount === 1 ? 1 : 2;
 
-  // A two-half game's half is its period; a one-half game still has a "half"
-  // of its playing time for extra time.
-  const half = timer.periodCount === 1 ? timer.durationSec / 2 : timer.periodDurationSec;
+  // Base the extra half on the match's configured length, not on a clock the
+  // operator may have retyped mid-game: a clock set to 15 s must not turn the
+  // Verlängerung into 8 s. Fall back to the running half for older snapshots.
+  const configured = configuredDurationSec ?? 0;
 
-  return Math.max(1, Math.round(half > 0 ? half : timer.durationSec));
+  const half =
+    configured > 0
+      ? configured / halves
+      : timer.periodDurationSec > 0
+        ? timer.periodDurationSec
+        : timer.durationSec;
+
+  return Math.max(1, Math.round(half));
 }
 
 /**
@@ -163,6 +172,21 @@ export function canRecordOvertime(match: Match, now: number): boolean {
   if (timer.periodCount === 2 && timer.period !== 2) return false;
 
   return timer.expired || periodLeftSec(timer, now) <= 0;
+}
+
+/**
+ * The played Verlängerung can start at any full time, including a one-half
+ * game that never had a "second period". Used by the field-card button, the
+ * end dialog and the engine, so no screen offers a step the server refuses.
+ */
+export function canPlayOvertime(match: Match, now: number): boolean {
+  if (match.state === 'CANCELLED') return false;
+
+  if (!match.participantAId || !match.participantBId) return false;
+
+  if (match.scoreA !== match.scoreB || match.overtime) return false;
+
+  return match.state === 'FINISHED' || match.timer.expired || periodLeftSec(match.timer, now) <= 0;
 }
 
 /** True once a played Verlängerung is itself level and needs a shootout. */

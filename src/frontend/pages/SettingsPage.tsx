@@ -12,6 +12,7 @@ import type { JsonValue, PublicSyncStatus, Settings, SystemStatus } from '../../
 import { isBoolean, isNumber, isRecord, isString, MAX_FIELDS } from '../../shared/types';
 import { live } from '../lib/live';
 import { useLive, useNow } from '../lib/hooks';
+import { clubLogoFile, clubLogoSrc, refreshLogos, useLogos } from '../lib/logos';
 import { forgetAccess, resolveAccess } from '../lib/token';
 import { useI18n } from '../lib/useI18n';
 import { LOCALES, LOCALE_NAMES, normaliseLocale, type Locale, type MessageKey } from '../lib/i18n';
@@ -505,6 +506,7 @@ function NetworkTab({ settings, patch }: { settings: Settings; patch: Patch }) {
 function AppearanceTab({ settings, patch }: { settings: Settings; patch: Patch }) {
   const snapshot = useLive();
   const { t } = useI18n();
+  const logos = useLogos();
   const [logoBusy, setLogoBusy] = useState(false);
 
   const readLogo = async (file: File) => {
@@ -641,6 +643,19 @@ function AppearanceTab({ settings, patch }: { settings: Settings; patch: Patch }
             {t('settings.logoHint')}{' '}
             <span className="mono">{snapshot.state?.tournament?.name ?? '—'}</span>
           </p>
+          <div className="stack g2">
+            <p className="hint">{t('settings.clubLogoHint', { dir: logos.dir || 'logos' })}</p>
+            {clubLogoFile(logos) ? (
+              <img
+                src={clubLogoSrc(logos) ?? undefined}
+                alt={t('settings.clubLogo')}
+                style={{ maxHeight: 90, maxWidth: 260, objectFit: 'contain' }}
+              />
+            ) : null}
+            <Button size="sm" tone="ghost" onClick={() => void refreshLogos()}>
+              {t('teams.refreshLogos')}
+            </Button>
+          </div>
         </div>
       </Panel>
     </div>

@@ -17,12 +17,13 @@ import type { FieldId, Match, TournamentState } from '../../shared/types';
 import { fieldDisplayName, logoOf, matchAtBreak, nameOf } from '../../shared/matchUtils';
 import { computeResults, type TournamentResults } from '../../shared/stats';
 import { useBreakRemaining, useNow } from '../lib/hooks';
+import { clubLogoSrc, useLogos } from '../lib/logos';
 import { intlTag } from '../lib/i18n';
 import { asTranslate, useI18n } from '../lib/useI18n';
 import { competitionFixtures, competitionProgress, gamesForResults, groupNameLabel, isOnNow, roundNameLabel } from '../lib/radball';
 import { cx, formatClock, formatTime } from '../lib/util';
 import { Empty, MatchStateBadge, useMatchStateLabel } from './primitives';
-import { MatchClock, DigitalReadout } from './scoreboard';
+import { MatchClock, DigitalReadout, sidesOf } from './scoreboard';
 import { TeamCrest, CrestWithName } from './TeamCrest';
 import { RadballStandings } from './RadballStandings';
 import { CustomStandings } from './CustomStandings';
@@ -180,12 +181,14 @@ function GameSide({ state, side }: { state: TournamentState; side: SideStanding 
 function LogoScreen({ state, message }: { state: TournamentState; message?: string | null }) {
   const { t } = useI18n();
   const text = (message ?? state.settings.displayMessage ?? '').trim();
+  // The club logo is a file the host dropped into the logos folder. It wins over
+  // the older uploaded data URL so swapping the file is all the host has to do.
+  const src = clubLogoSrc(useLogos()) ?? state.settings.logoDataUrl ?? '/favicon.svg';
 
   return (
     <div className="dsp dsp--logo">
-      {/* The host's uploaded crest, or the app's own mark. Never a remote
-          asset: the venue WLAN is the only network there is. */}
-      <img className="dsp__logo" src={state.settings.logoDataUrl ?? '/favicon.svg'} alt="" />
+      {/* Only local assets: the venue WLAN is the only network there is. */}
+      <img className="dsp__logo" src={src} alt="" />
       <span className="dsp__logo-name">{tournamentName(state) || t('app.name')}</span>
       {text ? <p className="dsp__message">{text}</p> : null}
     </div>
@@ -232,16 +235,18 @@ function runningMatches(state: TournamentState): Match[] {
  * travels above the box, so every clock style reads the same way.
  */
 function ClockDuel({ state, match }: { state: TournamentState; match: Match }) {
+  const [a, b] = sidesOf(state, match);
+
   return (
     <div className="dsp__clocks-duel">
-      <span className="dsp__clocks-team">{nameOf(state, match.participantAId)}</span>
+      <span className="dsp__clocks-team">{a.name}</span>
       <span className="dsp__clocks-standing tnum">
         <span className="dsp__clocks-score">
-          {match.scoreA} : {match.scoreB}
+          {a.points} : {b.points}
         </span>
         <MatchClock match={match} className="dsp__clocks-time" />
       </span>
-      <span className="dsp__clocks-team">{nameOf(state, match.participantBId)}</span>
+      <span className="dsp__clocks-team">{b.name}</span>
     </div>
   );
 }

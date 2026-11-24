@@ -1232,6 +1232,23 @@
   color: var(--score-ink);
 }
 
+/* What the clock is counting, above the number. The word carries the state;
+   colour only reinforces it. */
+.clock-phase {
+  font-size: var(--step--1);
+  font-weight: 750;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+  white-space: nowrap;
+}
+.clock-phase--break {
+  color: var(--warn);
+}
+.clock-phase--extra {
+  color: var(--info);
+}
+
 .score__mid {
   display: flex;
   flex-direction: column;

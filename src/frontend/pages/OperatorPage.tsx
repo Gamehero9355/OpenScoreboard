@@ -123,6 +123,14 @@ export function OperatorPage({ fieldId }: { fieldId: FieldId }) {
   /* --- this match's scoring log, newest first (the wide screen's rail) ------- */
   const actions = useMemo(() => (match ? [...match.history].reverse() : []), [match]);
 
+  const startOvertime = async () => {
+    if (!match) return;
+    const result = await run('match.startOvertime', { matchId: match.id });
+
+    if (result && !result.ok) live.pushToast('warn', result.error ?? t('err.generic'));
+    else setOverlay(null);
+  };
+
   const startNext = async () => {
     if (!nextAvailable) return;
     const result = await run('match.start', { matchId: nextAvailable.id });
@@ -331,6 +339,7 @@ export function OperatorPage({ fieldId }: { fieldId: FieldId }) {
           next={nextAvailable}
           canControl={canControl}
           onStartNext={startNext}
+          onStartOvertime={startOvertime}
           onClose={() => setOverlay(null)}
         />
       ) : null}
@@ -344,6 +353,7 @@ function WinnerOverlay({
   next,
   canControl,
   onStartNext,
+  onStartOvertime,
   onClose,
 }: {
   state: NonNullable<ReturnType<typeof useLive>['state']>;
@@ -351,6 +361,7 @@ function WinnerOverlay({
   next: Match | null;
   canControl: boolean;
   onStartNext: () => void;
+  onStartOvertime: () => void;
   onClose: () => void;
 }) {
   const { t } = useI18n();
@@ -392,6 +403,11 @@ function WinnerOverlay({
           <button type="button" className="op-btn op-btn--ghost" onClick={onClose}>
             {t('action.close')}
           </button>
+          {!winner && !match.overtime && canControl ? (
+            <button type="button" className="op-btn op-btn--ghost" onClick={onStartOvertime}>
+              {t('match.playOvertime')}
+            </button>
+          ) : null}
           <button
             type="button"
             className="op-btn op-btn--start"

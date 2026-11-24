@@ -139,7 +139,7 @@ describe('radball match lengths', () => {
     expect(timer.periodDurationSec).toBe(420);
   });
 
-  it('leaves a generic knockout match duration alone on reset', async () => {
+  it('restores the configured default duration of a generic match on reset', async () => {
     const store = await makeStore('timer-generic');
     createQuickTournament(store.store, { participants: 8 });
     const matchId = matchByName(store.store, 'Player 01', 'Player 08');
@@ -150,7 +150,7 @@ describe('radball match lengths', () => {
       resetMatch(state, matchId, c, mut);
     });
     const timer = store.store.state.matches[matchId].timer;
-    expect(timer.durationSec).toBe(300);
-    expect(timer.periodDurationSec).toBe(150);
+    expect(timer.durationSec).toBe(store.store.state.settings.defaultMatchDurationSec);
+    expect(timer.periodDurationSec).toBe(timer.durationSec / timer.periodCount);
   });
 });

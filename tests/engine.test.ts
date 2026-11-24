@@ -15,6 +15,7 @@ import {
   resumeMatch,
   setTimer,
   startMatch,
+  startOvertime,
   startSecondHalf,
   toggleBreak,
 } from '../src/backend/tournament/matchops';
@@ -29,7 +30,7 @@ import {
 import { rebuild } from '../src/backend/tournament/resolve';
 import { recordCustomPlacementOvertime } from '../src/backend/tournament/customRounds';
 import { customOvertimeSeconds } from '../src/shared/customTies';
-import { timerElapsed, timerRemaining } from '../src/backend/tournament/state';
+import { timerElapsed, timerRemaining, touchMatch } from '../src/backend/tournament/state';
 import {
   adminCtx,
   createQuickTournament,
@@ -711,6 +712,81 @@ describe('timer', () => {
     expect(timerRemaining(second, second.anchorAt ?? Date.now())).toBe(second.periodDurationSec * 1000);
   });
 
+  it('starts extra time from full time without first recording a result', () => {
+    createQuickTournament(env.store, { participants: 4 });
+    const ctx = adminCtx(env.store);
+    const matchId = matchOrderFirst(env.store);
+
+    run(env.store, ctx, (state, c, mut) => {
+      assignMatchToField(state, matchId, '1', c, mut);
+      startMatch(state, matchId, '1', c, mut);
+      updateScore(state, state.matches[matchId], 'A', 1, c, mut);
+      updateScore(state, state.matches[matchId], 'B', 1, c, mut);
+      state.matches[matchId].timer.period = 2;
+      state.matches[matchId].timer.expired = true;
+      state.matches[matchId].state = 'PAUSED';
+      touchMatch(mut, matchId);
+    });
+
+    run(env.store, ctx, (state, c, mut) => {
+      startOvertime(state, matchId, c, mut);
+    });
+
+    const match = env.store.state.matches[matchId];
+
+    expect(match.state).toBe('RUNNING');
+    expect(match.overtime?.regulationA).toBe(1);
+    expect(match.overtime?.regulationB).toBe(1);
+    expect(match.timer.expired).toBe(false);
+  });
+
+  it('reopens a finished draw as a played Verlängerung', () => {
+    createQuickTournament(env.store, { participants: 4 });
+    const ctx = adminCtx(env.store);
+    const matchId = matchOrderFirst(env.store);
+
+    run(env.store, ctx, (state, _c, mut) => {
+      const match = state.matches[matchId];
+
+      match.state = 'FINISHED';
+      match.scoreA = 1;
+      match.scoreB = 1;
+      match.winnerId = null;
+      touchMatch(mut, matchId);
+    });
+
+    const before = { ...env.store.state.matches[matchId].timer };
+
+    run(env.store, ctx, (state, c, mut) => {
+      startOvertime(state, matchId, c, mut);
+    });
+
+    const match = env.store.state.matches[matchId];
+
+    expect(match.state).toBe('RUNNING');
+    expect(match.overtime).toEqual({ regulationA: 1, regulationB: 1, durationSec: expect.any(Number) });
+    expect(match.timer.running).toBe(true);
+    // The extra half reuses the existing period: it runs for a full configured
+    // half, but a reset must still restore the normal two-half clock rather
+    // than leaving one 14-minute "half" behind.
+    expect(match.timer.periodCount).toBe(before.periodCount);
+    expect(match.timer.durationSec).toBe(before.durationSec);
+    expect(match.timer.periodDurationSec).toBe(
+      customOvertimeSeconds(match, env.store.state.settings.defaultMatchDurationSec),
+    );
+    expect(match.scoreA).toBe(1);
+    expect(match.scoreB).toBe(1);
+
+    run(env.store, ctx, (state, c, mut) => {
+      resetMatch(state, matchId, c, mut);
+    });
+
+    const after = env.store.state.matches[matchId].timer;
+
+    expect(after.periodCount).toBe(before.periodCount);
+    expect(after.periodDurationSec).toBe(before.periodDurationSec);
+  });
+
   it('lets the operator hold and resume the halftime break clock', () => {
     createQuickTournament(env.store, { participants: 4 });
     const ctx = adminCtx(env.store);
@@ -1056,6 +1132,39 @@ describe('delta broadcasting', () => {
     expect(deltas[0]).toContain('matches');
   });
 
+  it('resets an edited and extended clock back to the full configured half', () => {
+    createQuickTournament(env.store, { participants: 4 });
+    const ctx = adminCtx(env.store);
+    const matchId = matchOrderFirst(env.store);
+    const full = env.store.state.settings.defaultMatchDurationSec;
+
+    run(env.store, ctx, (state, c, mut) => {
+      assignMatchToField(state, matchId, '1', c, mut);
+      setTimer(state, matchId, { durationSec: 28 }, mut);
+      updateScore(state, state.matches[matchId], 'A', 1, c, mut);
+      updateScore(state, state.matches[matchId], 'B', 1, c, mut);
+      const timer = state.matches[matchId].timer;
+
+      timer.period = 2;
+      timer.elapsedMs = timer.durationSec * 1000;
+      timer.periodStartElapsedMs = timer.elapsedMs - timer.periodDurationSec * 1000;
+      timer.running = false;
+      timer.anchorAt = null;
+      timer.expired = true;
+      recordCustomPlacementOvertime(state, { matchId, extraA: 1, extraB: 0 }, c, mut);
+      resetMatch(state, matchId, c, mut);
+    });
+
+    const match = env.store.state.matches[matchId];
+
+    expect(match.timer.durationSec).toBe(full);
+    expect(match.timer.periodDurationSec).toBe(full / match.timer.periodCount);
+    expect(match.timer.elapsedMs).toBe(0);
+    expect(match.timer.periodStartElapsedMs).toBe(0);
+    expect(match.timer.period).toBe(1);
+    expect(match.overtime).toBeNull();
+  });
+
   it('refuses a Verlängerung before full time', () => {
     createQuickTournament(env.store, { participants: 4 });
     const ctx = adminCtx(env.store);
@@ -1108,6 +1217,29 @@ describe('delta broadcasting', () => {
     expect(match.timer.expired).toBe(false);
     expect(match.timer.periodDurationSec).toBe(customOvertimeSeconds(match));
     expect(match.timer.periodStartElapsedMs).toBe(match.timer.elapsedMs);
+  });
+
+  it('keeps the Verlängerung at the configured half length after a clock edit', () => {
+    createQuickTournament(env.store, { participants: 4 });
+    const match = env.store.state.matches[matchOrderFirst(env.store)];
+    const configured = env.store.state.settings.defaultMatchDurationSec;
+
+    match.timer.durationSec = 15;
+    match.timer.periodDurationSec = 7.5;
+
+    expect(customOvertimeSeconds(match, configured)).toBe(configured / 2);
+  });
+
+  it('gives a one-half game a full-length Verlängerung, not a sliver of it', () => {
+    createQuickTournament(env.store, { participants: 4 });
+    const matchId = matchOrderFirst(env.store);
+    const timer = env.store.state.matches[matchId].timer;
+
+    timer.periodCount = 1;
+    timer.durationSec = 7 * 60;
+    timer.periodDurationSec = 7 * 60;
+
+    expect(customOvertimeSeconds(env.store.state.matches[matchId])).toBe(7 * 60);
   });
 });
 
