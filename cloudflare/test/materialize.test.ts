@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { materialize } from '../src/materialize';
-import { SNAPSHOT_STATE } from './fixtures';
+import { MATCH, SNAPSHOT_STATE } from './fixtures';
 
 describe('materialize', () => {
   it('upserts and removes matches, participants and fields', () => {
@@ -28,6 +28,29 @@ describe('materialize', () => {
     expect(result.tournament).toBeNull();
     expect(result.settings.tournamentName).toBe('Renamed');
     expect(result.events).toHaveLength(2);
+  });
+
+  it('replaces the tournament views with the ones in the change set', () => {
+    const views = [
+      {
+        key: 't1',
+        name: 'Renamed Cup',
+        format: 'radball' as const,
+        status: 'RUNNING' as const,
+        fields: SNAPSHOT_STATE.fields,
+        participants: SNAPSHOT_STATE.participants,
+        matches: [{ ...MATCH, scoreA: 7 }],
+        standings: null,
+      },
+    ];
+    const result = materialize(SNAPSHOT_STATE, {
+      views,
+      matches: { upserts: [{ ...MATCH, scoreA: 7 }], removals: [] },
+    });
+
+    expect(result.views?.[0]?.name).toBe('Renamed Cup');
+    expect(result.views?.[0]?.matches[0]?.scoreA).toBe(7);
+    expect(SNAPSHOT_STATE.views).toBeUndefined();
   });
 
   it('does not mutate the input state', () => {

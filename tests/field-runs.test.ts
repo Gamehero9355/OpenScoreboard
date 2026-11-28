@@ -14,7 +14,7 @@ import {
   parkLiveEverywhere,
   removeRunsNeedingFields,
 } from '../src/backend/tournament/fieldRuns';
-import { fieldQueue } from '../src/shared/matchUtils';
+import { fieldQueue, homeFieldOf } from '../src/shared/matchUtils';
 import type { Delta } from '../src/shared/types';
 import { adminCtx, createQuickTournament, createTestStore, run } from './helpers';
 
@@ -72,6 +72,55 @@ describe('per-field tournament runs', () => {
     });
 
     expect(env.store.state.tournament?.fieldIds).toEqual(['1']);
+    await env.dispose();
+  });
+
+  it('keeps two groups apart when the setup is loaded onto different fields', async () => {
+    const env = await createTestStore('field-runs-group-map');
+
+    run(env.store, adminCtx(env.store), (s, c, m) => {
+      createTournament(
+        s,
+        {
+          name: 'Two groups',
+          format: 'custom-tournament',
+          participants: ['A1', 'A2', 'B1', 'B2'].map((name) => ({ name, team: null, seed: null, checkedIn: true })),
+          thirdPlaceMatch: false,
+          seeded: false,
+          seedValue: null,
+          settings: null,
+          generateBracketNow: false,
+          fieldNames: ['Field 1', 'Field 2', 'Field 3'],
+          fieldsToPlay: ['2', '3'],
+          custom: {
+            groups: [
+              { name: 'Group A', teamIndexes: [0, 1], fieldId: '1' },
+              { name: 'Group B', teamIndexes: [2, 3], fieldId: '2' },
+            ],
+            groupGames: [
+              { a: 0, b: 1 },
+              { a: 2, b: 3 },
+            ],
+            rounds: [],
+          },
+        },
+        c,
+        m,
+      );
+    });
+
+    const state = env.store.state;
+    const groupIds = state.custom?.groupOrder ?? [];
+    const pins = groupIds.map((id) => state.custom?.groups[id]?.fieldId);
+
+    expect(pins).toEqual(['2', '3']);
+    expect(state.tournament?.fieldIds).toEqual(['2', '3']);
+
+    const groupGames = Object.values(state.matches).filter((match) => match.custom?.groupId);
+
+    expect(groupGames.some((match) => homeFieldOf(state, match) === '2')).toBe(true);
+    expect(groupGames.some((match) => homeFieldOf(state, match) === '3')).toBe(true);
+    expect(state.fields['1']?.matchId ?? null).toBeNull();
     await env.dispose();
   });
 

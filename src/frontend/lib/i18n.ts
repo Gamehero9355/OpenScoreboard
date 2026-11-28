@@ -318,7 +318,7 @@ const en = {
   'setup.fieldsPanel': 'Playing fields',
   'setup.loadOnFieldsTitle': 'Choose the fields',
   'setup.loadOnFieldsHint': 'Where should “{name}” be played?',
-  'setup.fieldsFromHost': 'Fields are created on the host dashboard. Choose which of them this tournament plays on.',
+  'setup.fieldsFromHost': 'Fields are created on the host dashboard. Choose how many of them this tournament uses.',
   'setup.playOn': 'Play this tournament on',
   'setup.fieldCountAria': 'Number of playing fields',
   'setup.fieldsHint':
@@ -869,6 +869,8 @@ const en = {
   'results.viewTournament': 'View tournament',
   'results.showBracket': 'Show bracket',
   'results.overtimeScore': 'Score in extra time',
+  'results.firstHalfScore': 'Score in the first half',
+  'results.secondHalfScore': 'Score in the second half',
   'results.overtimeBadge': 'Played extra time',
   'results.shootoutBadge': 'Decided by 4-meter shootout',
   'results.shootoutScore': '4-meter shootout score',
@@ -1949,7 +1951,7 @@ const de: Record<MessageKey, string> = {
   'setup.loadOnFieldsTitle': 'Plätze wählen',
   'setup.loadOnFieldsHint': 'Auf welchen Plätzen soll „{name}“ gespielt werden?',
   'setup.fieldsFromHost':
-    'Spielflächen werden auf der Turnierleitung angelegt. Wähle, auf welchen dieses Turnier gespielt wird.',
+    'Spielflächen werden auf der Turnierleitung angelegt. Wähle, wie viele dieses Turnier nutzt.',
   'setup.playOn': 'Dieses Turnier spielt auf',
   'setup.fieldCountAria': 'Anzahl der Spielflächen',
   'setup.fieldsHint':
@@ -2518,6 +2520,8 @@ const de: Record<MessageKey, string> = {
   'results.viewTournament': 'Turnier anzeigen',
   'results.showBracket': 'Turnierbaum anzeigen',
   'results.overtimeScore': 'Ergebnis der Verlängerung',
+  'results.firstHalfScore': 'Ergebnis der ersten Halbzeit',
+  'results.secondHalfScore': 'Ergebnis der zweiten Halbzeit',
   'results.overtimeBadge': 'Verlängerung gespielt',
   'results.shootoutBadge': 'Entschieden im 4-Meter-Schießen',
   'results.shootoutScore': 'Ergebnis des 4-Meter-Schießens',

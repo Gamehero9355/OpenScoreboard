@@ -2,7 +2,7 @@ import { env } from 'cloudflare:workers';
 import { createExecutionContext, waitOnExecutionContext } from 'cloudflare:test';
 import { describe, expect, it } from 'vitest';
 import worker from '../src/index';
-import { scoreEvent, snapshot, SNAPSHOT_STATE, TEST_TOKEN } from './fixtures';
+import { MATCH, scoreEvent, snapshot, SNAPSHOT_STATE, TEST_TOKEN } from './fixtures';
 
 const testEnv = { ...env, INGEST_TOKEN: TEST_TOKEN } as Env;
 let sequence = 0;
@@ -182,6 +182,30 @@ describe('authenticated ingestion', () => {
     // The repair event id is now deduplicated as well.
     const duplicate = await body(await call(ingest(snapshot(id, 11, 'snap-repair'))));
     expect(duplicate.duplicate).toBe(true);
+  });
+
+  it('applies view changes delivered as incremental events', async () => {
+    const id = syncId('views');
+    const view = {
+      key: 't1',
+      name: 'Test Cup',
+      format: 'radball' as const,
+      status: 'RUNNING' as const,
+      fields: SNAPSHOT_STATE.fields,
+      participants: SNAPSHOT_STATE.participants,
+      matches: SNAPSHOT_STATE.matches,
+      standings: null,
+    };
+    const first = { ...snapshot(id, 1), state: { ...SNAPSHOT_STATE, views: [view] } };
+    expect((await call(ingest(first))).status).toBe(200);
+
+    const event = scoreEvent(id, 2, 7);
+    const changed = { ...event, changes: { ...event.changes, views: [{ ...view, matches: [{ ...MATCH, scoreA: 7 }] }] } };
+    expect((await call(ingest(changed))).status).toBe(200);
+
+    const state = await body(await call(new Request(`http://example.test/api/state?syncId=${id}`)));
+    const snapshotViews = (state.snapshot as { views?: { matches: { scoreA: number }[] }[] }).views;
+    expect(snapshotViews?.[0]?.matches[0]?.scoreA).toBe(7);
   });
 
   it('isolates mirrors by sync id', async () => {

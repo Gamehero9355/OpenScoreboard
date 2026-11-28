@@ -728,7 +728,8 @@ export function projectDelta(delta: Delta, state: TournamentState): PublicChange
     changes.fields !== undefined ||
     changes.participants !== undefined ||
     changes.matches !== undefined ||
-    changes.standings !== undefined
+    changes.standings !== undefined ||
+    delta.fieldRuns !== undefined
   ) {
     changes.views = publicViewsOf(state);
   }

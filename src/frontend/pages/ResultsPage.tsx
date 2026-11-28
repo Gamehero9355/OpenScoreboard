@@ -331,6 +331,16 @@ export function ResultsPage() {
                           }
                         : null;
 
+                    const firstHalf = match.halftimeScore;
+
+                    const regulation = match.overtime
+                      ? { a: match.overtime.regulationA, b: match.overtime.regulationB }
+                      : { a: match.scoreA, b: match.scoreB };
+
+                    const extraTime = match.overtime
+                      ? { a: match.scoreA - regulation.a, b: match.scoreB - regulation.b }
+                      : null;
+
                     return (
                       <tr key={match.id}>
                         <td className="mono small">{formatTime(resultTimestamp(match), locale)}</td>
@@ -355,17 +365,16 @@ export function ResultsPage() {
                             </Badge>
                           ) : null}{' '}
                           {match.scoreA} : {match.scoreB}
-                          {match.halftimeScore ? (
-                            <span className="results__half" title={t('results.halftimeScore')}>
+                          {firstHalf ? (
+                            <span className="results__half" title={t('results.firstHalfScore')}>
                               {' '}
-                              ({match.halftimeScore.a} : {match.halftimeScore.b})
+                              ({firstHalf.a} : {firstHalf.b})
                             </span>
                           ) : null}
-                          {match.overtime ? (
+                          {extraTime ? (
                             <span className="results__half" title={t('results.overtimeScore')}>
                               {' '}
-                              ({match.scoreA - match.overtime.regulationA} :{' '}
-                              {match.scoreB - match.overtime.regulationB})
+                              ({extraTime.a} : {extraTime.b})
                             </span>
                           ) : null}
                           {shootout ? (

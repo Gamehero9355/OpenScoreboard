@@ -127,6 +127,27 @@ describe('bracket card placement', () => {
 });
 
 /* ------------------------------------------------------------------ */
+/* 1b. A derived second half made a shootout row show four scores      */
+/* ------------------------------------------------------------------ */
+
+describe('match history score pairs', () => {
+  it('shows only scores that were actually recorded', () => {
+    const source = readFileSync(
+      join(process.cwd(), 'src', 'frontend', 'pages', 'ResultsPage.tsx'),
+      'utf8',
+    );
+
+    // A shootout row used to read `8 : 5 (3 : 0) (5 : 5) (3 : 5)`: the middle
+    // pair was derived from `regulation - halftime`, repeating points already
+    // in the final score. Only half-time, a played extra time and the shootout
+    // are recorded facts and belong after the final score.
+    expect(source).not.toContain('const secondHalf');
+    expect(source).not.toContain('results.secondHalfScore');
+    expect(source).toContain('results.shootoutScore');
+  });
+});
+
+/* ------------------------------------------------------------------ */
 /* 2. An operator token outliving its field crashed the hub            */
 /* ------------------------------------------------------------------ */
 

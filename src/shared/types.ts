@@ -875,6 +875,11 @@ export interface SavedTournamentSetup {
   format: TournamentFormat;
   /** Playing-field display names, 1..MAX_FIELDS entries. */
   fieldNames: string[];
+  /**
+   * How many of those fields the tournament uses: the first N. Optional so a
+   * shelf written before the count control existed still loads as "all of them".
+   */
+  fieldCount?: number;
   /** Roster text per field: `name, team, seed` for the knockout formats. */
   fieldBulk: string[];
   /** 2er roster text per field: `team, player 1, player 2` for Radball. */

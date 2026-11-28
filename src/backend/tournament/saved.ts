@@ -15,6 +15,7 @@
 import {
   MAX_FIELDS,
   MAX_MANUAL_MATCHES,
+  MIN_FIELDS,
   isDrawMode,
   isRadballAgeCategory,
   isRadballFinalMode,
@@ -257,6 +258,12 @@ export function sanitiseSavedTournamentSetup(
   // existed must stay byte-for-byte itself, but a setup that recorded the
   // choice has to give it back when it is loaded.
   if (input.sideChange !== undefined) sanitised.sideChange = bool(input.sideChange, false);
+
+  // Same for the field count: an older shelf means "all of its fields", but a
+  // newer one must not silently grow to the host's whole hall on load.
+  if (input.fieldCount !== undefined) {
+    sanitised.fieldCount = int(input.fieldCount, fieldNames.length, MIN_FIELDS, fieldNames.length);
+  }
 
   return sanitised;
 }

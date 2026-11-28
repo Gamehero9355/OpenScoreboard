@@ -35,7 +35,14 @@ import { createEmptyState } from '../src/backend/tournament/defaults';
 import { createIdGenerator } from '../src/backend/util/ids';
 import { createMutation, type Ctx, type Mutation } from '../src/backend/tournament/state';
 import { EngineError } from '../src/backend/util/errors';
-import { draftToSetup, savedSetupFacts, savedSetupLabel, savedSetups, setupToDraft } from '../src/frontend/lib/saved';
+import {
+  draftToSetup,
+  savedSetupFacts,
+  savedSetupFieldCount,
+  savedSetupLabel,
+  savedSetups,
+  setupToDraft,
+} from '../src/frontend/lib/saved';
 import { TournamentStore } from '../src/backend/store/store';
 import {
   buildEffectiveSetup,
@@ -687,6 +694,28 @@ describe('the shelf and the wizard agree', () => {
     // The exact Edit → Save changes round trip: reopening the card and writing
     // it back must not quietly drop the choice a second time.
     expect(draftToSetup(reopened).sideChange).toBe(true);
+  });
+
+  it('keeps the chosen field count on a shelved setup', () => {
+    const draft = normaliseDraft(
+      rawJson({
+        ...createDraft(),
+        fieldNames: ['Hall', 'Side', 'Annex'],
+        fieldCount: 2,
+        savedAt: 1,
+      }),
+    )!;
+
+    const setup = draftToSetup(draft);
+    const shelved = sanitiseSavedTournamentSetup(setup);
+
+    expect(setup.fieldCount).toBe(2);
+    expect(shelved.fieldCount).toBe(2);
+    expect(savedSetupFieldCount(shelved)).toBe(2);
+    expect(setupToDraft(shelved, createDraft()).fieldCount).toBe(2);
+
+    // A shelf written before the count existed means all of its fields.
+    expect(savedSetupFieldCount(sanitiseSavedTournamentSetup({ fieldNames: ['Hall', 'Side'] }))).toBe(2);
   });
 
   it('shelves an unreadable duration and increments box as the default, not as a failure', () => {

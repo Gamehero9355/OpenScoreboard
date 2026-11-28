@@ -28,7 +28,7 @@ import {
   MIN_FIELDS,
 } from '../../shared/types';
 import { EngineError } from '../util/errors';
-import { fieldIds, isLiveMatchState, tournamentFieldIds } from '../../shared/matchUtils';
+import { fieldIds, homeFieldOf, isLiveMatchState, tournamentFieldIds } from '../../shared/matchUtils';
 import { RADBALL_MIN_GROUP_SIZE } from '../../shared/radball10Structure';
 import { mulberry32, shuffle } from '../util/ids';
 import type { CustomCreateInput } from '../../shared/commands';
@@ -811,11 +811,12 @@ export function setFieldNames(state: TournamentState, names: string[], mut: Muta
 }
 
 /**
- * A saved setup remembers which field each fixture was pinned to. When the
- * host loads it onto a different set of fields, those old pins can name fields
- * that are no longer in play -- and a pin on a later fixture can even decide
- * which match goes on the board instead of the first one in the host's order.
- * Drop the stale layout and deal the fixtures afresh onto the chosen fields.
+ * Put a saved setup onto the fields the host chose at Load time.
+ *
+ * Fixture pins are dealt afresh so the host's order decides what goes on the
+ * board first. The setup's *group* pins are different: a two-group event
+ * authored for fields 1 and 2 and loaded onto 2 and 3 must keep the groups
+ * apart (1 -> 2, 2 -> 3), not collapse both onto the first chosen field.
  */
 function placeTournamentOnFields(
   state: TournamentState,
@@ -826,6 +827,30 @@ function placeTournamentOnFields(
   const allowed = fieldIds.filter((id) => Boolean(state.fields[id]));
 
   if (allowed.length === 0) return;
+
+  // The setup was authored for its own set of fields. Keep the order of those
+  // fields when translating its roster and group pins onto the chosen ones.
+  const pinned = new Set<FieldId>();
+
+  for (const participant of Object.values(state.participants)) {
+    if (participant.fieldId) pinned.add(participant.fieldId);
+  }
+
+  for (const group of [
+    ...Object.values(state.custom?.groups ?? {}),
+    ...Object.values(state.radball?.groups ?? {}),
+  ]) {
+    if (group.fieldId) pinned.add(group.fieldId);
+  }
+
+  const originalIds = [...pinned].sort((a, b) => Number(a) - Number(b));
+
+  const remapField = (id: FieldId | null): FieldId | null => {
+    if (!id) return null;
+    const index = originalIds.indexOf(id);
+
+    return index >= 0 ? (allowed[Math.min(index, allowed.length - 1)] ?? null) : (allowed[0] ?? null);
+  };
 
   // Free every field first. A match that loses its field stops being ASSIGNED
   // and waits in the queue again.
@@ -854,39 +879,38 @@ function placeTournamentOnFields(
     touchMatch(mut, match.id);
   }
 
-  // Load the first playable fixture of the host's list onto each chosen field.
-  // Every other match stays in the queue with no pin, so its order and "Up
-  // next" marker still follow the schedule the host typed.
+  // The queue derives "whose match is this" from the participants' home field
+  // and from a group's pinned field. Translate both, preserving the setup's
+  // field order, before deciding which fixture opens each field.
+  for (const [index, participant] of Object.values(state.participants).entries()) {
+    participant.fieldId =
+      remapField(participant.fieldId) ?? allowed[index % allowed.length] ?? allowed[0]!;
+    mut.participants.add(participant.id);
+  }
+
+  for (const group of Object.values(state.custom?.groups ?? {})) {
+    if (group.fieldId) group.fieldId = remapField(group.fieldId) ?? allowed[0]!;
+  }
+
+  for (const group of Object.values(state.radball?.groups ?? {})) {
+    if (group.fieldId) group.fieldId = remapField(group.fieldId) ?? allowed[0]!;
+  }
+
+  // Load the first playable fixture of each field's own queue onto that field.
+  // A fixture belonging to no single field is the fallback for a field whose
+  // own queue is empty. The rest stay in the host's order for the next assignment.
   const ordered = state.matchOrder
     .map((id) => state.matches[id])
     .filter((match): match is Match => Boolean(match));
 
+  const playable = (match: Match | undefined): match is Match =>
+    Boolean(match && match.state === 'READY' && !match.fieldId && match.participantAId && match.participantBId);
+
   for (const fieldId of allowed) {
-    const next = ordered.find(
-      (match) =>
-        !match.fieldId &&
-        match.state === 'READY' &&
-        Boolean(match.participantAId && match.participantBId),
-    );
+    const own = ordered.find((match) => playable(match) && homeFieldOf(state, match) === fieldId);
+    const next = own ?? ordered.find(playable);
 
     if (next) assignMatchToField(state, next.id, fieldId, ctx, mut);
-  }
-
-  // The queue derives "whose match is this" from the participants' home field.
-  // A setup saved before field assignment often has no field on its roster at
-  // all, which leaves that heuristic spreading fixtures across every configured
-  // field. Give every participant a home field inside the chosen set.
-  for (const [index, participant] of Object.values(state.participants).entries()) {
-    participant.fieldId = allowed[index % allowed.length] ?? allowed[0]!;
-    mut.participants.add(participant.id);
-  }
-
-  for (const group of Object.values(state.radball?.groups ?? {})) {
-    if (group.fieldId && !allowed.includes(group.fieldId)) group.fieldId = allowed[0]!;
-  }
-
-  for (const group of Object.values(state.custom?.groups ?? {})) {
-    if (group.fieldId && !allowed.includes(group.fieldId)) group.fieldId = allowed[0]!;
   }
 
   if (state.radball) mut.radball = true;

@@ -31,8 +31,10 @@ import {
   isOneOf,
   isRecord,
   isString,
+  DEFAULT_FIELD_COUNT,
   MAX_FIELDS,
   MAX_MANUAL_MATCHES,
+  MIN_FIELDS,
   RADBALL_AGE_CATEGORIES,
   RADBALL_RULESET_VERSION,
   defaultFieldNames,
@@ -42,7 +44,14 @@ import { dealKeysIntoPairs, reconcileSlots, roundRobinPairs, shuffleKeys } from 
 import { useLive, useSelectionPill } from '../lib/hooks';
 import { live } from '../lib/live';
 import { Link, navigate } from '../lib/router';
-import { draftToSetup, savedSetups, setupForWire, setupToDraft, type SetupDraftFields } from '../lib/saved';
+import {
+  clampFieldCount,
+  draftToSetup,
+  savedSetups,
+  setupForWire,
+  setupToDraft,
+  type SetupDraftFields,
+} from '../lib/saved';
 import {
   ageGroupLabel,
   libraryParticipantLines,
@@ -249,8 +258,24 @@ interface SetupDraft extends SetupDraftFields {
   version: 1;
   step: number;
   savedAt: number;
-  /** Which configured fields this tournament is actually played on. */
+  /**
+   * An explicit field list chosen when a saved setup is loaded. Absent for a
+   * freshly authored event, which is defined by its field count instead; also
+   * read from old local drafts so those still load.
+   */
   playFields?: string[];
+}
+
+/** Ids of the first N configured fields — the only field selection a host makes. */
+export function fieldIdsForCount(fieldNames: string[], count?: number): string[] {
+  return fieldNames
+    .slice(0, clampFieldCount(count, fieldNames.length))
+    .map((_, index) => String(index + 1));
+}
+
+/** Keep the ids picked in the Load dialog, dropping anything the hall has no field for. */
+export function selectedFieldIds(fields: string[], fieldCount: number): string[] {
+  return fields.filter((id) => /^[1-8]$/.test(id) && Number(id) >= MIN_FIELDS && Number(id) <= fieldCount);
 }
 
 interface RosterIssue {
@@ -299,7 +324,7 @@ export function createDraft(settings?: Settings): SetupDraft {
   return {
     version: 1,
     step: 0,
-    playFields: fieldNames.map((_, index) => String(index + 1)),
+    fieldCount: clampFieldCount(settings?.fieldNames?.length ?? DEFAULT_FIELD_COUNT, fieldNames.length),
     name: '',
     format: 'single-elimination',
     fieldNames,
@@ -406,11 +431,14 @@ export function normaliseDraft(value: JsonValue | undefined, settings?: Settings
     name: isString(value.name) ? value.name.slice(0, 80) : '',
     format,
     fieldNames,
-    playFields: Array.isArray(value.playFields)
-      ? value.playFields
-          .filter((entry): entry is string => isString(entry) && /^[1-8]$/.test(entry))
-          .filter((entry, index, all) => all.indexOf(entry) === index)
-      : fieldNames.map((_, index) => String(index + 1)),
+    fieldCount: clampFieldCount(
+      isNumber(value.fieldCount)
+        ? value.fieldCount
+        : Array.isArray(value.playFields)
+          ? value.playFields.filter((entry): entry is string => isString(entry)).length
+          : undefined,
+      fieldNames.length,
+    ),
     fieldBulk: stringList(value.fieldBulk, base.fieldBulk),
     radballBulk: stringList(value.radballBulk, base.radballBulk),
     thirdPlace: isBoolean(value.thirdPlace) ? value.thirdPlace : base.thirdPlace,
@@ -1001,7 +1029,7 @@ export function buildEffectiveSetup(
     }
 
     if (draft.radballSetupMode === 'ten-team') {
-      if (trimmedFields.length < 2) {
+      if (fieldIdsForCount(draft.fieldNames, draft.fieldCount).length < 2) {
         return { error: tr('setup.err.worldCupFields'), step: 2 };
       }
 
@@ -1336,7 +1364,10 @@ seed: null,
   // down becomes a match with those two teams in it, and nothing else does.
   if (draft.format === 'manual-schedule') {
     const fixtures = completeManualMatches(draft.manualMatches);
-    const selectedFields = draft.playFields ?? draft.fieldNames.map((_, index) => String(index + 1));
+
+    const selectedFields = draft.playFields?.length
+      ? draft.playFields
+      : fieldIdsForCount(draft.fieldNames, draft.fieldCount);
 
     if (fixtures.length === 0) {
       return { error: tr('setup.err.needOneMatch'), step: 4 };
@@ -1501,12 +1532,13 @@ export function SetupPage() {
   const [busy, setBusy] = useState(false);
   const [replaceOpen, setReplaceOpen] = useState(false);
 
-  /** A saved setup waiting for the host to choose the fields to play it on. */
+  /** A saved setup waiting for the host to pick the fields to play it on. */
   const [pendingLoad, setPendingLoad] = useState<{
     label: string;
     setup: SavedTournamentSetup;
     setupId: string | null;
     fields: string[];
+    fieldCount: number;
   } | null>(null);
 
   /** A prepared create waiting on the replace confirmation, when one is needed. */
@@ -1624,8 +1656,11 @@ const [editing, setEditing] = useState<SavedTournamentEntry | null>(null);
     return labels;
   }, [draft.format, t]);
 
-  const fieldCount = draft.fieldNames.length;
-  const playFields = draft.playFields ?? draft.fieldNames.map((_, index) => String(index + 1));
+  const fieldCount = clampFieldCount(draft.fieldCount, draft.fieldNames.length);
+
+  const playFields = draft.playFields?.length
+    ? draft.playFields
+    : fieldIdsForCount(draft.fieldNames, fieldCount);
 
   // Only the chosen fields are offered as roster/draw tabs below. Keep the
   // host's original index so those tabs still read the right bulk roster.
@@ -1633,16 +1668,23 @@ const [editing, setEditing] = useState<SavedTournamentEntry | null>(null);
     .map((_, index) => index)
     .filter((index) => playFields.includes(String(index + 1)));
 
-  // Unchecking a field also drops any fixture pins that pointed at it, so no
-  // match keeps claiming a field the tournament no longer plays on.
-  const updatePlayFields = (next: string[]) => {
-    const patch: Partial<SetupDraft> = { playFields: next };
+  // Reducing the count drops pins that named a field now outside the first N,
+  // both on fixtures and on custom groups, so nothing keeps claiming a field
+  // the tournament no longer plays on.
+  const updateFieldCount = (next: number) => {
+    const count = clampFieldCount(next, draft.fieldNames.length);
+    // Touching the count in the wizard replaces an explicit load-time list.
+    const patch: Partial<SetupDraft> = { fieldCount: count, playFields: undefined };
 
     if (draft.format === 'manual-schedule') {
       patch.manualMatches = draft.manualMatches.map((match) =>
-        match.fieldIndex !== null && !next.includes(String(match.fieldIndex + 1))
-          ? { ...match, fieldIndex: null }
-          : match,
+        match.fieldIndex !== null && match.fieldIndex >= count ? { ...match, fieldIndex: null } : match,
+      );
+    }
+
+    if (draft.customGroups.length > 0) {
+      patch.customGroups = draft.customGroups.map((group) =>
+        group.fieldId !== null && Number(group.fieldId) > count ? { ...group, fieldId: null } : group,
       );
     }
 
@@ -1959,14 +2001,16 @@ const [editing, setEditing] = useState<SavedTournamentEntry | null>(null);
     const result = await live.command('tournament.create', {
       ...prepared.payload,
       settings: prepared.settings,
-      // A shelf load carries the fields the host picked in its loaded draft; the
-    // wizard's own `playFields` is still showing the previous form. Sending the
-    // stale set deals the fixtures onto the wrong fields.
-    fieldIds: sourceDraft?.playFields?.length
-      ? sourceDraft.playFields
-      : playFields.length
-        ? playFields
-        : undefined,
+      // A shelf load carries the fields the host just picked in its own draft;
+      // the wizard on screen may still be showing the previous form. Without an
+      // explicit list, count semantics apply: the first N host fields.
+      fieldIds:
+        sourceDraft?.playFields?.length
+          ? sourceDraft.playFields
+          : fieldIdsForCount(
+              sourceDraft?.fieldNames ?? draft.fieldNames,
+              sourceDraft?.fieldCount ?? draft.fieldCount,
+            ),
       confirmReplace: pending,
       expectedTournamentId: current?.id ?? null,
       // Kept in server state so the Finished shelf can file this event later,
@@ -2069,13 +2113,15 @@ const [editing, setEditing] = useState<SavedTournamentEntry | null>(null);
     label: string,
     setup: SavedTournamentSetup,
     fromShelf: boolean,
-    fields: string[] = hostFieldNames.map((_, index) => String(index + 1)),
+    fields: string[] = fieldIdsForCount(hostFieldNames, setup.fieldCount ?? setup.fieldNames.length),
   ) => {
     const loaded: SetupDraft = {
       version: 1,
       ...setupToDraft(setup, createDraft(settings)),
       fieldNames: hostFieldNames,
-      playFields: fields,
+      // `fields` holds ids ("2"), `hostFieldNames` holds names ("Field 2"):
+      // compare against the id range, never against the names.
+      playFields: selectedFieldIds(fields, hostFieldNames.length),
       step: 0,
       savedAt: Date.now(),
     };
@@ -2117,7 +2163,8 @@ const [editing, setEditing] = useState<SavedTournamentEntry | null>(null);
       label: entry.name,
       setup: entry.setup,
       setupId: entry.id,
-      fields: hostFieldNames.map((_, index) => String(index + 1)),
+      fields: fieldIdsForCount(hostFieldNames, entry.setup.fieldCount ?? entry.setup.fieldNames.length),
+      fieldCount: entry.setup.fieldCount ?? entry.setup.fieldNames.length,
     });
   };
 
@@ -2156,7 +2203,7 @@ const beginEdit = (entry: SavedTournamentEntry) => {
       version: 1,
       ...setupToDraft(setup, createDraft(settings)),
       fieldNames: hostFieldNames,
-      playFields: hostFieldNames.map((_, index) => String(index + 1)),
+      fieldCount: clampFieldCount(setup.fieldCount ?? setup.fieldNames.length, hostFieldNames.length),
       step: 0,
       savedAt: Date.now(),
     });
@@ -2237,7 +2284,8 @@ const beginEdit = (entry: SavedTournamentEntry) => {
       label: example.name,
       setup: example.setup,
       setupId: null,
-      fields: hostFieldNames.map((_, index) => String(index + 1)),
+      fields: fieldIdsForCount(hostFieldNames, example.setup.fieldCount ?? example.setup.fieldNames.length),
+      fieldCount: example.setup.fieldCount ?? example.setup.fieldNames.length,
     });
   };
 
@@ -2669,28 +2717,12 @@ onLoad={loadSetup}
                 <p className="hint">{t('setup.fieldsFromHost')}</p>
                 <div className="stack g2">
                   <p className="display-zone__label">{t('setup.playOn')}</p>
-                  <div className="row g2 wrap">
-                    {draft.fieldNames.map((name, index) => {
-                      const id = String(index + 1);
-
-                      return (
-                        <label key={id} className="row g2" style={{ cursor: 'pointer' }}>
-                          <input
-                            type="checkbox"
-                            checked={playFields.includes(id)}
-                            onChange={(event) =>
-                              updatePlayFields(
-                                event.target.checked
-                                  ? [...playFields, id].sort()
-                                  : playFields.filter((field) => field !== id),
-                              )
-                            }
-                          />
-                          <span>{name.trim() || t('field.label', { n: index + 1 })}</span>
-                        </label>
-                      );
-                    })}
-                  </div>
+                  <FieldCountControl count={fieldCount} max={draft.fieldNames.length} onChange={updateFieldCount} />
+                  <p className="hint">
+                    {playFields
+                      .map((id, index) => draft.fieldNames[index]?.trim() || t('field.label', { n: Number(id) }))
+                      .join(' · ')}
+                  </p>
                 </div>
                 <p className="hint">{t('setup.fieldsHint')}</p>
                 {draft.format === 'custom-tournament' || draft.format === 'manual-schedule' ? (
@@ -3419,6 +3451,7 @@ onLoad={loadSetup}
                 <CustomGroupsStep
                   groups={draft.customGroups}
                   fieldNames={draft.fieldNames}
+                  playFields={playFields}
                   error={stepError}
                   onChange={(customGroups) => update({ customGroups })}
                 />
@@ -4033,6 +4066,48 @@ function TeamPairSelects({
  * here as well as server side because a card reading "A vs A" is a confusing
  * thing to leave on screen.
  */
+/**
+ * One control for "how many fields": the first N fields of the host's hall.
+ * Using a count instead of a field list is what keeps a setup from ever being
+ * loaded onto a different set of fields than it was authored for.
+ */
+function FieldCountControl({
+  count,
+  max,
+  onChange,
+}: {
+  count: number;
+  max: number;
+  onChange: (next: number) => void;
+}) {
+  const { t } = useI18n();
+
+  return (
+    <div className="row g2">
+      <Button
+        size="sm"
+        tone="ghost"
+        disabled={count <= MIN_FIELDS}
+        onClick={() => onChange(count - 1)}
+        title={t('host.removeField')}
+      >
+        −
+      </Button>
+      <strong className="tnum">{count}</strong>
+      <Button
+        size="sm"
+        tone="ghost"
+        disabled={count >= max}
+        onClick={() => onChange(count + 1)}
+        title={t('action.add')}
+      >
+        +
+      </Button>
+      <span className="hint">{t('setup.fieldCountAria')}</span>
+    </div>
+  );
+}
+
 function ScheduleBuilder({
   matches,
   participants,
@@ -4394,11 +4469,14 @@ function SlotSelect({
 function CustomGroupsStep({
   groups,
   fieldNames,
+  playFields,
   error,
   onChange,
 }: {
   groups: { name: string; csv: string; fieldId: string | null }[];
   fieldNames: string[];
+  /** Only these fields can carry a group of this tournament. */
+  playFields: string[];
   error?: string | null;
   onChange: (groups: { name: string; csv: string; fieldId: string | null }[]) => void;
 }) {
@@ -4458,11 +4536,14 @@ function CustomGroupsStep({
                 onChange={(event) => patch(index, { fieldId: event.target.value === '' ? null : event.target.value })}
               >
                 <option value="">{t('setup.scheduleFieldAny')}</option>
-                {fieldNames.map((name, position) => (
-                  <option key={position} value={String(position + 1)}>
-                    {name}
-                  </option>
-                ))}
+                {fieldNames
+                  .map((name, position) => ({ name, id: String(position + 1) }))
+                  .filter(({ id }) => playFields.includes(id))
+                  .map(({ name, id }) => (
+                    <option key={id} value={id}>
+                      {name}
+                    </option>
+                  ))}
               </select>
               <span className="hint">{t('setup.custom.groupFieldHint')}</span>
             </label>

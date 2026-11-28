@@ -26,9 +26,21 @@ import {
   type SavedTournamentLibrary,
   type SavedTournamentSetup,
   type TournamentFormat,
+  isNumber,
+  MAX_FIELDS,
+  MIN_FIELDS,
 } from '../../shared/types';
 import { formatDurationInput, parseDurationInput, parseScoringIncrements } from './util';
 import { tr, type MessageKey, type MessageParams } from './i18n';
+
+/** A field count always means the first N fields, never a chosen subset. */
+export function clampFieldCount(count: number | undefined, available: number): number {
+  const max = Math.max(MIN_FIELDS, Math.min(MAX_FIELDS, available));
+
+  return isNumber(count) && Number.isInteger(count)
+    ? Math.max(MIN_FIELDS, Math.min(count, max))
+    : max;
+}
 
 /**
  * A `t()` bound to one locale, threaded into the shelf labels below.
@@ -55,6 +67,8 @@ export interface SetupDraftFields {
   name: string;
   format: TournamentFormat;
   fieldNames: string[];
+  /** First N host fields; the wizard offers a count, never a field list. */
+  fieldCount: number;
   fieldBulk: string[];
   radballBulk: string[];
   thirdPlace: boolean;
@@ -105,6 +119,7 @@ export function draftToSetup(draft: SetupDraftFields): SavedTournamentSetup {
     name: draft.name.trim(),
     format: draft.format,
     fieldNames: [...draft.fieldNames],
+    fieldCount: clampFieldCount(draft.fieldCount, draft.fieldNames.length),
     fieldBulk: [...draft.fieldBulk],
     radballBulk: [...draft.radballBulk],
     thirdPlace: draft.thirdPlace,
@@ -186,6 +201,7 @@ export function setupToDraft(
     ...patch,
     format: setup.format,
     fieldNames: [...setup.fieldNames],
+    fieldCount: clampFieldCount(setup.fieldCount ?? setup.fieldNames.length, setup.fieldNames.length),
     fieldBulk: [...setup.fieldBulk],
     radballBulk: [...setup.radballBulk],
     thirdPlace: setup.thirdPlace,
@@ -243,7 +259,7 @@ export function savedSetupRosterCount(setup: SavedTournamentSetup): number {
 }
 
 export function savedSetupFieldCount(setup: SavedTournamentSetup): number {
-  return setup.fieldNames.length;
+  return clampFieldCount(setup.fieldCount ?? setup.fieldNames.length, setup.fieldNames.length);
 }
 
 /** "Single elimination", "Radball 2er", ... in the host's own vocabulary. */

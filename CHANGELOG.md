@@ -40,6 +40,14 @@ claimed to do, not as a list of regressions that were shipped and later patched.
 
 ### Changed
 
+- **A new tournament is set up by field count, not by field names.** The wizard's Fields step has
+  a simple count control: a fresh event always plays on the first N fields of the hall, so the
+  fixtures can no longer be authored for one set of fields and dealt onto another. The shelf's
+  *Load* dialog still lets the host choose exactly which fields to play a saved setup on; those
+  chosen fields now travel with the setup all the way to the create command, and the setup's group
+  pins are translated in order (Group 1 → Field 2, Group 2 → Field 3) instead of both being pushed
+  onto the first chosen field. Saved setups keep the count from their wizard; shelves written
+  before it existed still load with all of theirs.
 - **Results, Standings and All games can each show any running tournament.** When more than one
   event is parked on the host's fields, a *View tournament* picker in the page header selects
   which one the report is about. One event on several fields appears only once; the choice is
@@ -786,6 +794,11 @@ third-party action is trusted with a token that can write to the repository.
 
 ### Fixed
 
+- **Match history no longer prints a fourth, derived score.** A game decided by a 4-metre shootout
+  showed the final score, the half-time score, the second half *and* the shootout. The second half
+  was a computed `regulation − half-time` pair that repeated points already in the final score; it
+  is gone. The row now shows the final score, the half-time score, a played extra time when there
+  was one, and the shootout.
 - **A stale field QR no longer leaves a local device in a read-only session.** Loading a tournament
   rotates the operator tokens, so a phone that scanned an earlier event's code was told its link
   was invalid and stayed a spectator. The browser now drops that dead token and reconnects with
@@ -1793,6 +1806,14 @@ third-party action is trusted with a token that can write to the repository.
   clone of the tournament state per command. Scoring is human-paced, so the cost
   is not observable, and the exchange buys atomicity for every current and future
   command.
+
+### Fixed
+
+- **Public sync updates the selected tournament's scores again.** The Worker's incremental
+  materializer accepted `views` but never applied them, so the chooser kept the last full
+  snapshot while the rest of the public state moved on — a point awarded on the host was visible
+  in the raw mirror state but not on the page. Changes to a parked field run now refresh the
+  views as well.
 
 ## [1.0.0]
 

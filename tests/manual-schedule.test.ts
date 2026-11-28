@@ -42,7 +42,9 @@ import { draftToSetup, setupToDraft, type SetupDraftFields } from '../src/fronte
 import {
   buildEffectiveSetup,
   createDraft,
+  fieldIdsForCount,
   lastStepOf,
+  selectedFieldIds,
   mergeRoster,
   normaliseDraft,
   parseParticipants,
@@ -841,7 +843,9 @@ describe('a saved manual setup', () => {
 
 describe('the wizard', () => {
   /** A draft with a two-field roster and a drafted schedule, ready to be built. */
-  function draft(overrides: Partial<SetupDraftFields> & { playFields?: string[] } = {}) {
+  function draft(
+    overrides: Partial<SetupDraftFields> & { fieldCount?: number; playFields?: string[] } = {},
+  ) {
     return {
       ...createDraft(),
       name: 'Manual Cup',
@@ -889,15 +893,56 @@ describe('the wizard', () => {
     ).toBe(false);
   });
 
-  it('does not pin a fixture to a field the host did not select', () => {
+  it('keeps the field ids chosen in the Load dialog', () => {
+    // The dialog yields ids ("2", "3"), while the hall holds names
+    // ("Field 1", ...). Filtering ids by names silently left an empty list,
+    // which made the create fall back to the first N fields.
+    expect(selectedFieldIds(['2', '3'], 3)).toEqual(['2', '3']);
+    expect(selectedFieldIds(['2', '9'], 3)).toEqual(['2']);
+    expect(selectedFieldIds(['1', '2'], 1)).toEqual(['1']);
+  });
+
+  it('keeps pins on the fields chosen in the Load dialog', () => {
     const effective = buildEffectiveSetup(
       draft({
         fieldNames: ['Field 1', 'Field 2', 'Field 3'],
         fieldBulk: ['Team A\nTeam B', 'Team C\nTeam D', ''],
-        playFields: ['1', '3'],
+        fieldCount: 2,
+        playFields: ['2', '3'],
+        manualMatches: [
+          { a: 'team a|', b: 'team b|', round: '', fieldIndex: 1 },
+          { a: 'team c|', b: 'team d|', round: '', fieldIndex: 2 },
+          { a: 'team a|', b: 'team c|', round: '', fieldIndex: 0 },
+        ],
+      }),
+    );
+
+    if ('error' in effective) throw new Error(effective.error);
+    expect(effective.payload.manualMatches).toEqual([
+      { a: 0, b: 1, fieldId: '2' },
+      { a: 2, b: 3, fieldId: '3' },
+      { a: 0, b: 2 },
+    ]);
+  });
+
+  it('maps a field count to the first N fields, never a chosen subset', () => {
+    const names = ['Hall', 'Side', 'Annex'];
+
+    expect(fieldIdsForCount(names, 1)).toEqual(['1']);
+    expect(fieldIdsForCount(names, 2)).toEqual(['1', '2']);
+    expect(fieldIdsForCount(names, 99)).toEqual(['1', '2', '3']);
+    expect(fieldIdsForCount(names, undefined)).toEqual(['1', '2', '3']);
+  });
+
+  it('does not pin a fixture to a field outside the chosen count', () => {
+    const effective = buildEffectiveSetup(
+      draft({
+        fieldNames: ['Field 1', 'Field 2', 'Field 3'],
+        fieldBulk: ['Team A\nTeam B', 'Team C\nTeam D', ''],
+        fieldCount: 2,
         manualMatches: [
           { a: 'team a|', b: 'team b|', round: '', fieldIndex: 0 },
-          { a: 'team c|', b: 'team d|', round: '', fieldIndex: 1 },
+          { a: 'team c|', b: 'team d|', round: '', fieldIndex: 2 },
         ],
       }),
     );
