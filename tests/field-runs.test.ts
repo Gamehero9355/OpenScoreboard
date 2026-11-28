@@ -312,6 +312,38 @@ describe('per-field tournament runs', () => {
     await env.dispose();
   });
 
+  it('sends the shelf when a background field files a finished tournament', async () => {
+    const env = await createTestStore('field-runs-shelf-delta');
+    createQuickTournament(env.store, { participants: 4 });
+
+    run(env.store, adminCtx(env.store), (s, _c, m) => {
+      parkFieldRun(s, '1', m, 1_000);
+    });
+    makeTournament(env.store, 'Second');
+    run(env.store, adminCtx(env.store), (s, _c, m) => {
+      parkFieldRun(s, '2', m, 2_000);
+    });
+    run(env.store, adminCtx(env.store), (s, _c, m) => {
+      activateFieldRun(s, '1', m, 3_000);
+    });
+
+    const deltas: Delta[] = [];
+    const unsubscribe = env.store.subscribe((delta) => deltas.push(delta));
+
+    env.store.applyForField(
+      '2',
+      (_s, _c, m) => {
+        m.savedTournaments = true;
+      },
+      adminCtx(env.store),
+    );
+    unsubscribe();
+
+    expect(deltas).toHaveLength(1);
+    expect(deltas[0].savedTournaments).toBeDefined();
+    await env.dispose();
+  });
+
   it('expires a background field clock without disturbing the focused one', async () => {
     const env = await createTestStore('field-runs-timers');
     createQuickTournament(env.store, { participants: 4 });

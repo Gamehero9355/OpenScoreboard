@@ -6,6 +6,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FieldId, Match, TournamentState } from '../../shared/types';
 import {
+  canChangeSides,
   fieldDisplayName,
   isRealMatch,
   logoOf,
@@ -58,7 +59,7 @@ export function sidesOf(state: TournamentState, match: Match): [ScoreSide, Score
   // this order for what it shows AND `side` for which team a button scores for,
   // or the name on the left and the buttons underneath it belong to different
   // teams after a swap.
-  return match.custom?.sidesSwapped ? [b, a] : [a, b];
+  return match.sidesSwapped === true ? [b, a] : [a, b];
 }
 
 export function leaderOf(match: Match): 'A' | 'B' | null {
@@ -169,7 +170,7 @@ export function ScoreBlock({
         ) : (
           <span className="score__sep">vs</span>
         )}
-        {match.custom ? (
+        {canChangeSides(match) ? (
           <button
             type="button"
             className="score__swap"

@@ -30,6 +30,17 @@ export function isPlayable(match: Match): boolean {
 }
 
 /**
+ * Whether this match takes part in the change-of-ends feature.
+ *
+ * The option used to be custom-tournament only, so a restored match may still
+ * carry it in its legacy `custom` meta. The hand-swap arrow and the
+ * `match.swapSides` command use this one predicate so they cannot disagree.
+ */
+export function canChangeSides(match: Match): boolean {
+  return match.sideChange !== undefined || match.custom !== null;
+}
+
+/**
  * A match that was played and then reopened by a score correction.
  *
  * Correcting a finished result deliberately clears the winner and puts the
@@ -563,6 +574,18 @@ function blockOwner(fields: FieldId[], opening: number, entries: Set<number>): F
 /** Ids of all playing fields in canonical numeric order. */
 export function fieldIds(state: TournamentState): FieldId[] {
   return Object.keys(state.fields).sort(compareFieldIds);
+}
+
+/**
+ * Fields the live event actually plays on. Several events can share a hall, so
+ * scheduling over every configured field would hand this event's fixtures to a
+ * field belonging to a different tournament. An event with no explicit field
+ * list owns all of them.
+ */
+export function tournamentFieldIds(state: TournamentState): FieldId[] {
+  const chosen = state.tournament?.fieldIds;
+
+  return chosen?.length ? [...chosen].sort(compareFieldIds) : fieldIds(state);
 }
 
 /** The first match currently sitting on any field (canonical field order). */

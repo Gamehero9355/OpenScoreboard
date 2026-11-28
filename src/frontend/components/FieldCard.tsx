@@ -395,7 +395,11 @@ function LiveMatch({
         </Button>
         <Button
           disabled={finished || !playable}
-          onClick={() => onEndMatch(match, 'shootout')}
+          onClick={() =>
+            void live.command('match.recordShootout', { matchId: match.id, fieldId }).then((result) => {
+              if (!result.ok) live.pushToast('error', result.error ?? t('err.generic'));
+            })
+          }
           title={t('custom.shootoutShort')}
         >
           {t('custom.shootoutShort')}

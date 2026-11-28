@@ -616,6 +616,13 @@ A separate **public spectator site** is built from `src/frontend/public/` into
 credentials, no Host/Operator routes, no controls and no command path; the local app and all
 its routes are unchanged.
 
+The snapshot carries a named **view** for the focused tournament and for every tournament
+parked on a field. Visitors pick one from the *View tournament* dropdown; on a manual schedule
+the *Standings & Schedule* screen shows the generated table and every fixture, and on a custom
+tournament a second dropdown narrows the table and schedule to one group and its field. Older
+snapshots without views keep showing the single tournament. All choices are saved on the device
+only — the public site never sends a command.
+
 What the public site's **Display** page shows is chosen in the Host's **Display panel**, in the
 *Public website* row beside the field and "All fields" controls. That choice is independent of
 the hall's projectors: the hall can stay on the clock while the website runs the score board.

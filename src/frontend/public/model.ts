@@ -102,6 +102,7 @@ function matchFromPublic(value: PublicMatch): Match {
     finishedAt: value.finishedAt,
     halftimeScore: value.halftimeScore,
     overtime: null,
+    shootoutDecision: null,
     timer: {
       mode: timer.mode,
       durationSec: timer.periodDurationSec * timer.periodCount,
@@ -361,49 +362,89 @@ function competitionFromPublic(snapshot: PublicSnapshotState): PublicCompetition
   };
 }
 
+/** The tournaments a visitor can pick from, in the order the host published them. */
+export function publicViewOptions(snapshot: PublicSnapshotState): { key: string; name: string; format: string }[] {
+  if (snapshot.views && snapshot.views.length > 0) {
+    return snapshot.views.map((view) => ({ key: view.key, name: view.name, format: view.format }));
+  }
+
+  return snapshot.tournament ? [{ key: snapshot.tournament.id, name: snapshot.tournament.name, format: snapshot.tournament.format }] : [];
+}
+
+/**
+ * The fixtures on one field. A group's schedule is the field's schedule: the
+ * game in progress there belongs to the field even when another group owns it.
+ */
+export function matchesOnField(matches: Record<string, Match>, fieldId: FieldId | null): Match[] {
+  if (!fieldId) return [];
+
+  return Object.values(matches).filter((match) => match.fieldId === fieldId);
+}
+
 /** Hydrate a public snapshot into the state shape existing components expect. */
-export function stateFromPublic(snapshot: PublicSnapshotState): TournamentState {
+export function stateFromPublic(snapshot: PublicSnapshotState, viewKey?: string | null): TournamentState {
+  const view = viewKey ? snapshot.views?.find((item) => item.key === viewKey) : undefined;
+
+  const source: PublicSnapshotState = view
+    ? {
+        ...snapshot,
+        tournament: {
+          id: view.key,
+          name: view.name,
+          format: view.format,
+          status: view.status,
+          startedAt: null,
+          completedAt: null,
+          championId: null,
+        },
+        fields: view.fields,
+        participants: view.participants,
+        matches: view.matches,
+        standings: view.standings,
+      }
+    : snapshot;
+
   const participants: Record<string, Participant> = {};
 
-  for (const participant of snapshot.participants) participants[participant.id] = participantFromPublic(participant);
+  for (const participant of source.participants) participants[participant.id] = participantFromPublic(participant);
   const matches: Record<string, Match> = {};
 
-  for (const match of snapshot.matches) matches[match.id] = matchFromPublic(match);
+  for (const match of source.matches) matches[match.id] = matchFromPublic(match);
   const fields: Record<string, FieldState> = {};
 
-  for (const field of snapshot.fields) fields[field.id] = fieldFromPublic(field, snapshot.matches);
+  for (const field of source.fields) fields[field.id] = fieldFromPublic(field, source.matches);
   const teamLibrary: TeamLibrary = { teams: {}, order: [] };
   const savedTournaments: SavedTournamentLibrary = { entries: {}, order: [] };
 
-  const tournament: Tournament | null = snapshot.tournament
+  const tournament: Tournament | null = source.tournament
     ? {
-        ...snapshot.tournament,
-        bracketSize: snapshot.participants.length,
+        ...source.tournament,
+        bracketSize: source.participants.length,
         rounds: 0,
         thirdPlaceMatch: false,
         seeded: false,
         seedValue: null,
-        createdAt: snapshot.publishedAt,
+        createdAt: source.publishedAt,
       }
     : null;
 
   return {
     tournament,
     participants,
-    participantOrder: snapshot.participants.map((participant) => participant.id),
+    participantOrder: source.participants.map((participant) => participant.id),
     matches,
-    matchOrder: snapshot.matches.map((match) => match.id),
+    matchOrder: source.matches.map((match) => match.id),
     fields,
-    settings: settingsFromPublic(snapshot),
-    ...competitionFromPublic(snapshot),
+    settings: settingsFromPublic(source),
+    ...competitionFromPublic(source),
     teamLibrary,
     savedTournaments,
     sourceSetup: null,
     fieldRuns: {},
     activeFieldId: null,
     events: [],
-    seq: snapshot.publishedAt,
-    updatedAt: snapshot.publishedAt,
+    seq: source.publishedAt,
+    updatedAt: source.publishedAt,
   };
 }
 
@@ -429,6 +470,8 @@ export function applyPublicChanges(previous: PublicSnapshotState, changes: Publi
   };
 
   if (changes.tournament !== undefined) next.tournament = changes.tournament;
+
+  if (changes.views !== undefined) next.views = changes.views;
 
   if (changes.standings !== undefined) next.standings = changes.standings;
 

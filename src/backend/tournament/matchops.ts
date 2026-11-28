@@ -3,7 +3,7 @@
  * starting, pausing, finishing, cancelling and the automatic next-match flow.
  */
 import type { FieldId, Match, TournamentState } from '../../shared/types';
-import { fieldIds, homeFieldOf, isLiveMatchState } from '../../shared/matchUtils';
+import { canChangeSides, homeFieldOf, isLiveMatchState, tournamentFieldIds } from '../../shared/matchUtils';
 import { canPlayOvertime, customOvertimeSeconds } from '../../shared/customTies';
 import { EngineError } from '../util/errors';
 import { recalculateRadball, schedulableOn, teamLiveMatches } from './radball';
@@ -242,7 +242,7 @@ export function swapFields(state: TournamentState, mut: Mutation, fieldA: FieldI
 export function autoAssign(state: TournamentState, ctx: Ctx, mut: Mutation): FieldId[] {
   const assigned: FieldId[] = [];
 
-  for (const fieldId of fieldIds(state)) {
+  for (const fieldId of tournamentFieldIds(state)) {
     if (state.fields[fieldId]?.matchId) continue;
     const next = nextSchedulableMatch(state, fieldId, ctx.now);
 
@@ -473,8 +473,8 @@ export function startSecondHalf(
 
   // The host asked for a change of ends: flip the display orientation now that
   // the second half starts. Scores stay with their teams -- only the sides move.
-  if (match.custom?.sideChange) {
-    match.custom.sidesSwapped = !match.custom.sidesSwapped;
+  if (canChangeSides(match) && (match.sideChange === true || match.custom?.sideChange === true)) {
+    flipSides(match);
     pushEvent(mut, 'MATCH_SIDES_SWAPPED', { key: 'event.matchSidesSwapped', params: { round: match.roundName } }, {
       matchId: match.id,
       fieldId: match.fieldId,
@@ -488,15 +488,30 @@ export function startSecondHalf(
   });
 }
 
+/**
+ * Flip which team is shown on which side, without touching either score. The
+ * custom-tournament meta is kept in step for snapshots and mirrors that still
+ * read the legacy fields.
+ */
+function flipSides(match: Match): void {
+  match.sidesSwapped = !(match.sidesSwapped === true);
+
+  if (match.custom) {
+    match.custom.sidesSwapped = match.sidesSwapped;
+
+    if (match.sideChange !== undefined) match.custom.sideChange = match.sideChange;
+  }
+}
+
 /** Change which team is shown on which side, without touching either score. */
 export function swapSides(state: TournamentState, matchId: string, mut: Mutation): void {
   const match = requirePlayable(state, matchId);
 
-  if (!match.custom) {
-    throw new EngineError('INVALID_STATE', 'Side changes are only available for custom tournament matches.');
+  if (!canChangeSides(match)) {
+    throw new EngineError('INVALID_STATE', 'Side changes are only available for matches that offer them.');
   }
 
-  match.custom.sidesSwapped = !match.custom.sidesSwapped;
+  flipSides(match);
   touchMatch(mut, match.id);
   pushEvent(mut, 'MATCH_SIDES_SWAPPED', { key: 'event.matchSidesSwapped', params: { round: match.roundName } }, {
     matchId: match.id,
@@ -793,6 +808,66 @@ export interface FinishInput {
   matchId: string;
   winner: 'A' | 'B' | null;
   force: boolean;
+}
+
+/**
+ * Mark a game as decided by a 4-metre shootout from the field card, with no
+ * dialog. The score on the board is kept as the shootout score; the match is
+ * left running so the host still finishes it through the normal flow.
+ */
+export function recordShootout(
+  state: TournamentState,
+  matchId: string,
+  _ctx: Ctx,
+  mut: Mutation,
+): void {
+  const match = requirePlayable(state, matchId);
+
+  const winner: 'A' | 'B' | null =
+    match.scoreA > match.scoreB ? 'A' : match.scoreB > match.scoreA ? 'B' : null;
+
+  match.shootoutDecision = {
+    winnerId: winner === 'A' ? match.participantAId : winner === 'B' ? match.participantBId : null,
+    a: match.scoreA,
+    b: match.scoreB,
+  };
+  pushEvent(mut, 'SCORE_UPDATED', { key: 'event.shootoutDecision', params: { round: match.roundName } }, {
+    matchId,
+    fieldId: match.fieldId,
+  });
+  touchMatch(mut, match.id);
+}
+
+/**
+ * Finish a level game by picking the shootout winner on the field card.
+ * The score on the board at that moment becomes the shootout score in the
+ * match record, so the result sheet can show it beside the playing time.
+ */
+export function recordShootoutDecision(
+  state: TournamentState,
+  matchId: string,
+  winner: 'A' | 'B',
+  ctx: Ctx,
+  mut: Mutation,
+): Match {
+  const match = requirePlayable(state, matchId);
+
+  if (match.scoreA !== match.scoreB) {
+    throw new EngineError('INVALID_STATE', 'A shootout only decides a level match.');
+  }
+
+  match.shootoutDecision = {
+    winnerId: winner === 'A' ? match.participantAId : match.participantBId,
+    a: match.scoreA,
+    b: match.scoreB,
+  };
+  pushEvent(mut, 'SCORE_UPDATED', { key: 'event.shootoutDecision', params: { round: match.roundName } }, {
+    matchId,
+    fieldId: match.fieldId,
+  });
+  touchMatch(mut, match.id);
+
+  return finishMatch(state, { matchId, winner, force: false }, ctx, mut);
 }
 
 export function finishMatch(

@@ -83,6 +83,23 @@ export function EndMatchDialog({
     live.pushToast('error', result.error ?? t('err.generic'));
   };
 
+  const confirmShootout = async (side: 'A' | 'B') => {
+    setBusy(true);
+
+    const result = await live.command('match.shootoutDecision', { matchId: match.id, winner: side });
+
+    setBusy(false);
+
+    if (result.ok) {
+      onFinished?.(side === 'A' ? match.participantAId : match.participantBId);
+      onClose();
+
+      return;
+    }
+
+    live.pushToast('error', result.error ?? t('err.generic'));
+  };
+
   const confirm = async (side: 'A' | 'B' | null) => {
     setBusy(true);
 
@@ -155,12 +172,6 @@ export function EndMatchDialog({
             <>
               <Button tone="ghost" onClick={() => setShowShootout(false)} disabled={busy}>
                 {t('action.back')}
-              </Button>
-              <Button onClick={() => confirm('A')} busy={busy} disabled={!match.participantAId}>
-                {aName}
-              </Button>
-              <Button onClick={() => confirm('B')} busy={busy} disabled={!match.participantBId}>
-                {bName}
               </Button>
             </>
           ) : (
@@ -257,9 +268,19 @@ export function EndMatchDialog({
             <ShootoutPanel state={state!} match={match} shootout={shootout} onRecord={recordAttempt} />
           </>
         ) : showShootout ? (
-          <p className="banner banner--warn" style={{ border: 0, borderRadius: 'var(--radius)' }}>
-            <strong>{t('custom.shootoutTitle')}</strong> {t('custom.shootoutPickPrompt')}
-          </p>
+          <>
+            <p className="banner banner--warn" style={{ border: 0, borderRadius: 'var(--radius)' }}>
+              <strong>{t('custom.shootoutTitle')}</strong> {t('custom.shootoutPickPrompt')}
+            </p>
+            <div className="btn-row">
+              <Button onClick={() => void confirmShootout('A')} busy={busy} disabled={!match.participantAId}>
+                {aName}
+              </Button>
+              <Button onClick={() => void confirmShootout('B')} busy={busy} disabled={!match.participantBId}>
+                {bName}
+              </Button>
+            </div>
+          </>
         ) : level && overtime ? (
           <p className="banner banner--info" style={{ border: 0, borderRadius: 'var(--radius)' }}>
             {levelAfterOvertime ? t('custom.placeTieAfterOvertime') : t('custom.placeTieChoose')}

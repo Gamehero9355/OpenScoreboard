@@ -4,6 +4,7 @@
  * runtime dependency so it can be imported from every environment.
  */
 import type { EventText } from './eventMessages';
+import type { TournamentResults } from './stats';
 
 /* ------------------------------------------------------------------ */
 /* Parsed-JSON values and boundary guards                             */
@@ -124,6 +125,12 @@ export interface Tournament {
   championId: string | null;
   /** Fields this event is played on. Empty/absent means every configured field. */
   fieldIds?: FieldId[];
+  /**
+   * The host asked the teams to change ends after the first half. Kept on the
+   * event as well as on its matches so a fixture added later inherits the
+   * choice. Absent means off (setups written before the option existed).
+   */
+  sideChange?: boolean;
 }
 
 /* ------------------------------------------------------------------ */
@@ -270,6 +277,19 @@ export interface Match {
   halftimeScore: HalftimeScore | null;
   /** Verlängerung recorded from the match-end dialog, on any match format. */
   overtime: CustomPlacementOvertime | null;
+  /**
+   * A 4-metre shootout decided by picking the winner on the field card. The
+   * score on the board at that moment is kept as the shootout score.
+   */
+  shootoutDecision: { winnerId: string | null; a: number; b: number } | null;
+  /**
+   * The host asked the teams to change ends after the first half. Present only
+   * on matches of a format that offers the option (custom tournament and manual
+   * schedule); absent elsewhere, which also keeps the hand-swap arrow hidden.
+   */
+  sideChange?: boolean;
+  /** Current display orientation; scores stay with their teams either way. */
+  sidesSwapped?: boolean;
   timer: TimerState;
   nextWinMatchId: string | null;
   nextWinSlot: 'A' | 'B' | null;
@@ -662,9 +682,9 @@ export interface CustomMatchMeta {
   groupId: string | null;
   /** [winnerPlace, loserPlace]. Null unless this game decides final places. */
   places: [number, number] | null;
-  /** The host asked the teams to change ends after the first half. */
+  /** Deprecated: side changes now live on `Match` for every format. */
   sideChange: boolean;
-  /** Current display orientation; scores stay with their teams either way. */
+  /** Deprecated: current orientation now lives on `Match`. */
   sidesSwapped: boolean;
 }
 
@@ -955,6 +975,8 @@ export interface SavedTournamentEntry {
   /** Set on auto-filed finished entries so the same event is never filed twice. */
   finishedTournamentId?: string | null;
   finishedAt?: number | null;
+  /** Statistics captured when the event was filed, so the shelf can show them later. */
+  results?: TournamentResults | null;
 }
 
 export interface SavedTournamentLibrary {

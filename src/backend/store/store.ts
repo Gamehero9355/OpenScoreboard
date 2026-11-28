@@ -305,6 +305,9 @@ export class TournamentStore {
       fieldMut.tournament = mut.tournament;
       fieldMut.radball = mut.radball;
       fieldMut.custom = mut.custom;
+      fieldMut.savedTournaments = mut.savedTournaments;
+      fieldMut.teamLibrary = mut.teamLibrary;
+      fieldMut.settings = mut.settings;
       fieldMut.matchOrder = mut.matchOrder;
       fieldMut.participantOrder = mut.participantOrder;
       const created = switched ? this.state.events.slice(eventsBefore) : [];
@@ -1081,12 +1084,41 @@ function sanitiseState(input: Partial<TournamentState>): TournamentState {
       match.overtime = null;
     }
 
+    const rawShootout = isRecord(match.shootoutDecision) ? match.shootoutDecision : null;
+
+    if (
+      rawShootout &&
+      isNumber(rawShootout.a) &&
+      isNumber(rawShootout.b) &&
+      (rawShootout.winnerId === null || isString(rawShootout.winnerId))
+    ) {
+      match.shootoutDecision = {
+        winnerId: isString(rawShootout.winnerId) ? rawShootout.winnerId : null,
+        a: Number(rawShootout.a),
+        b: Number(rawShootout.b),
+      };
+    } else {
+      match.shootoutDecision = null;
+    }
+
     if (isRecord(match.custom)) {
       // Snapshots written before side changes existed carry neither flag. A
       // restored match must not start with an undefined orientation.
       if (!isBoolean(match.custom.sideChange)) match.custom.sideChange = false;
 
       if (!isBoolean(match.custom.sidesSwapped)) match.custom.sidesSwapped = false;
+
+      // Side changes used to live only in this meta. Lift them onto the match
+      // (the same migration `overtime` already has) so every format shares one
+      // reader and an older snapshot keeps its orientation across a reload.
+      if (!isBoolean(match.sideChange)) match.sideChange = match.custom.sideChange;
+
+      if (!isBoolean(match.sidesSwapped)) match.sidesSwapped = match.custom.sidesSwapped;
+    } else {
+      // A hand-edited snapshot must not hand the UI a half-shaped option.
+      if (match.sideChange !== undefined && !isBoolean(match.sideChange)) match.sideChange = undefined;
+
+      if (match.sidesSwapped !== undefined && !isBoolean(match.sidesSwapped)) match.sidesSwapped = undefined;
     }
 
     match.timer = normaliseTimerState(match.timer, state.settings.timerMode, state.settings.defaultMatchDurationSec);

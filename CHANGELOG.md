@@ -14,6 +14,11 @@ claimed to do, not as a list of regressions that were shipped and later patched.
 
 ### Added
 
+- **The field card's *4 Meterschießen* button only marks the game, it does not finish it.** Pressing
+  it saves the score currently on the board as the shootout score with no popup; the match keeps
+  running and is finished through the usual flow. Match history then shows a *4 Meterschießen*
+  badge beside the score and that score as an extra parenthesized score, alongside the final,
+  half-time and extra-time scores. Radball's attempt-by-attempt shootout is unchanged.
 - **Match history marks games that played extra time.** A small *Verlängerung* badge sits beside
   the score on those rows, in front of the final, half-time and extra-time scores.
 - **A drawn match can be replayed as a played Verlängerung.** The operator's finish overlay now
@@ -39,6 +44,9 @@ claimed to do, not as a list of regressions that were shipped and later patched.
   event is parked on the host's fields, a *View tournament* picker in the page header selects
   which one the report is about. One event on several fields appears only once; the choice is
   remembered on the device, so moving between the three pages keeps the same event in view.
+- **The *Next available match* panel is gone from the host dashboard's side rail.** The queue
+  below the field card still shows ready fixtures with their assign buttons, and the operator's
+  phone keeps its own next-match hint.
 - **The Bracket tab is gone from the navigation.** The bracket is still fully available as a
   *Show bracket* switch on the Results tab, which reveals it as a panel below the statistics.
   A Radball event keeps its own competition tab; the `/bracket` link still resolves for saved
@@ -46,6 +54,15 @@ claimed to do, not as a list of regressions that were shipped and later patched.
 
 ### Added
 
+- **The public site can show several running tournaments.** The mirror publishes every tournament
+  parked on a field as a named view, and the visitor picks one from a dropdown in the header. A
+  manual schedule shows its standings and full schedule; a custom tournament adds a group picker
+  and shows that group's table and the fixtures on its field. All choices stay on the device —
+  the public site remains read-only. Older snapshots without views still show the one tournament.
+- **Finished tournaments keep their statistics.** When an event is filed on the Finished shelf,
+  its final results table is archived with the entry. Click the tournament name or *Statistics*
+  on its card to see the standings from the day it ended, even after the event has been replaced.
+  Older finished entries filed before this change have no archived numbers.
 - **A club logo can be dropped into the logos folder for the Logo display.** Put a file named
   `club.png` (or `club.svg`; `logo.*` works too) in the same folder the team crests use and the
   Logo screen shows it instead of the uploaded tournament logo. Settings → Appearance shows the
@@ -60,6 +77,16 @@ claimed to do, not as a list of regressions that were shipped and later patched.
   the half-time score and bracket places are untouched, and the swap is written to the event log.
   An arrow under the clock on the host and operator field cards changes sides by hand at any time.
   The option is saved with the setup and older snapshots load with side changes off.
+- **Manual schedules can make the teams change sides at half-time too.** The same *Teams change
+  sides after the first half* switch is now on the Fields step of the manual schedule wizard. It
+  applies to every fixture in the event, including ones added later from the dashboard, and uses
+  the same half-time flip and hand-swap arrow as a custom tournament. Saved setups keep the choice
+  on the shelf.
+- **Results shows a table for each group of a multi-group tournament.** A Radball competition or a
+  custom tournament with more than one group now renders its official group standings below the
+  games, so the hall can see the table that produced a result without switching tabs. A *Group
+  statistics* switch hides them when only the fixture list is wanted. Formats with no groups are
+  unchanged.
 - **The break clock can be held from the field operator panel.** At halftime the card's clock is
   the break countdown; a *Timestopp / Zeitstopp* button beside *Start second half* now holds it
   (the time left is stored and the countdown freezes) and resumes it on the next tap. The button
@@ -500,6 +527,21 @@ third-party action is trusted with a token that can write to the repository.
   Below 720px the row stacks again rather than squeezing three buttons and two
   dropdowns onto a phone.
 
+### Fixed
+
+- **The change-of-ends choice survives saving and re-loading a setup.** A one-click shelf load
+  created the event from the loaded setup but filed it with the wizard's still-empty draft, so the
+  setup kept on the host (and later on the Finished shelf) lost *Teams change sides after the
+  first half* along with the rest of that draft. The loaded draft is now the one filed. Filing a
+  completed event also reads the choice from the event that was actually played, so an older
+  Finished card picks it up too.
+- **Loading a saved tournament onto several fields keeps each field's fixtures.** The shelf's field
+  picker built the create command from the loaded setup but took the field list from the wizard's
+  stale on-screen form, so choosing fields 1 and 3 could create the event on 1 and 2 and deal its
+  games onto the wrong fields. The chosen fields now travel with the setup, a fixture pin to an
+  unselected field is dropped before the command is sent, and mid-event scheduling no longer puts
+  this event's fixtures onto a field belonging to a different tournament.
+
 ### Added
 
 - **The field card's clock can be edited while the timer is stopped.** Tapping the time in the
@@ -827,6 +869,14 @@ third-party action is trusted with a token that can write to the repository.
   tournament spanning Fields 1 and 2 used to stay parked on Field 2 when a manual schedule took
   over Field 1, where it could no longer function. All copies of that run are now cleared;
   tournaments on disjoint fields keep running in parallel.
+- **The Tournament page offers a *Complete tournament* button once every fixture is decided.** A
+  manual schedule never completes itself, so finishing all its games left the event RUNNING and
+  nothing reached the Finished shelf. The one press that marks it complete and files it now sits
+  next to the shelf tabs, instead of only in Settings.
+- **A completed event parked on a non-focused field now reaches the Finished shelf.** The
+  auto-filing check only watched the tournament currently in focus, and `setup.finish` always
+  filed that one too. Both now consider every field run and target the field holding the finished
+  event; the shelf change is included in the background-field delta so every screen sees it.
 - **The operator's scoring keys now fill their team's half of the field card.** The +/− buttons
   kept their 44px minimum and sat bunched at the left, leaving most of the half empty. They now
   share the column evenly, so two, three or four configured keys nearly fill the half and stay

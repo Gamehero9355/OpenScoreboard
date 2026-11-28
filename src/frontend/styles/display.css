@@ -37,14 +37,26 @@
 
 .disp__top {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-4);
+  gap: var(--space-3) var(--space-4);
   padding: var(--space-3) clamp(var(--space-4), 3vw, var(--space-6));
   border-bottom: 2px solid var(--line-strong);
   background: color-mix(in srgb, var(--bg-elevated) 82%, transparent);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
+}
+
+.disp__top .label {
+  white-space: nowrap;
+}
+
+.disp__fieldhint {
+  margin: 0;
+  padding: var(--space-2) clamp(var(--space-4), 3vw, var(--space-6));
+  color: var(--text-faint);
+  font-size: clamp(0.75rem, 1.2vw, 1rem);
 }
 
 .disp__title {

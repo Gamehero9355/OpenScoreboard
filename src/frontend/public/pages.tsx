@@ -16,12 +16,16 @@ import { Badge, Button, Empty, MatchStateBadge, PageHeader, Panel } from '../com
 import { BracketView } from '../components/BracketView';
 import { DisplayScreenView } from '../components/displayScreens';
 import { GamesTable } from '../components/GamesTable';
-import { usePublicClient, usePublicSnapshot } from './PublicTournamentProvider';
+import { usePublicClient, usePublicSnapshot, usePublicViews } from './PublicTournamentProvider';
+import { stateFromPublic } from './model';
 import { PublicScoreboards } from './PublicScoreboards';
 import { PublicStandingsSchedule } from './PublicStandingsSchedule';
 
 function usePublicState(): TournamentState | null {
-  return usePublicSnapshot().state;
+  const { publicState } = usePublicSnapshot();
+  const { selected } = usePublicViews();
+
+  return useMemo(() => (publicState ? stateFromPublic(publicState, selected) : null), [publicState, selected]);
 }
 
 function Connections(): JSX.Element {
@@ -64,6 +68,7 @@ function PublicLoading(): JSX.Element {
 
 function Header(): JSX.Element {
   const state = usePublicState();
+  const { options, selected, setSelected } = usePublicViews();
   const route = useRoute();
   const { t } = useI18n();
   const current = route.path === '/' ? '/display' : route.path;
@@ -90,6 +95,23 @@ function Header(): JSX.Element {
         {item('/results', t('nav.results'))}
       </nav>
       <span className="topbar__spacer" />
+      {options.length > 1 ? (
+        <label className="row g2">
+          <span className="label">{t('results.viewTournament')}</span>
+          <select
+            className="select"
+            value={selected}
+            onChange={(event) => setSelected(event.target.value)}
+            aria-label={t('results.viewTournament')}
+          >
+            {options.map((option) => (
+              <option key={option.key} value={option.key}>
+                {option.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : null}
       <Connections />
     </header>
   );

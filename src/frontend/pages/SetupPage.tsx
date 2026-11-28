@@ -272,6 +272,7 @@ type TournamentCreatePayload = {
   seedValue: number | null;
   settings: NullableSettings;
   generateBracket: boolean;
+  sideChange?: boolean;
   fieldNames?: string[];
   manualOrder?: (number | null)[];
   manualMatches?: ManualMatchPayload[];
@@ -1335,6 +1336,7 @@ seed: null,
   // down becomes a match with those two teams in it, and nothing else does.
   if (draft.format === 'manual-schedule') {
     const fixtures = completeManualMatches(draft.manualMatches);
+    const selectedFields = draft.playFields ?? draft.fieldNames.map((_, index) => String(index + 1));
 
     if (fixtures.length === 0) {
       return { error: tr('setup.err.needOneMatch'), step: 4 };
@@ -1380,6 +1382,7 @@ seed: null,
         seedValue: null,
         settings: null,
         generateBracket: true,
+        sideChange: draft.sideChange,
         manualMatches: fixtures.map((fixture) => {
           const row: ManualMatchPayload = {
             // `fixtures` only holds complete pairs; the null branches keep the
@@ -1390,7 +1393,10 @@ seed: null,
 
           if (fixture.round.trim()) row.round = fixture.round.trim();
 
-          if (fixture.fieldIndex !== null && fixture.fieldIndex < trimmedFields.length) {
+          // A pin to a field the host did not select is not a pin at all: the
+          // engine would have to drop it, and it can decide which fixture gets
+          // the first free field instead of the host's order.
+          if (fixture.fieldIndex !== null && selectedFields.includes(String(fixture.fieldIndex + 1))) {
             row.fieldId = String(fixture.fieldIndex + 1);
           }
 
@@ -1505,6 +1511,9 @@ export function SetupPage() {
 
   /** A prepared create waiting on the replace confirmation, when one is needed. */
   const [pendingSetup, setPendingSetup] = useState<EffectiveSetup | null>(null);
+
+  /** The draft behind that prepared create, so the setup filed with it is the loaded one. */
+  const [pendingDraft, setPendingDraft] = useState<SetupDraft | null>(null);
   const [mode, setMode] = useState<SetupMode>('create');
 
   // The create/load switch slides its selection the same way the top bar does:
@@ -1938,9 +1947,11 @@ const [editing, setEditing] = useState<SavedTournamentEntry | null>(null);
    *
    * Both routes go through here so the replace confirmation, the command and the
    * success toast can only ever happen one way. `pending` is set when a tournament
-   * is already loaded and the host has to agree to replacing it.
+   * is already loaded and the host has to agree to replacing it. `sourceDraft` is
+   * the draft a shelf load prepared: it has to be filed as the setup this event
+   * came from, not the wizard's still-empty draft on screen.
    */
-  const createTournamentFrom = async (prepared: EffectiveSetup, pending: boolean) => {
+  const createTournamentFrom = async (prepared: EffectiveSetup, pending: boolean, sourceDraft?: SetupDraft) => {
     const current = snapshot.state?.tournament;
     setBusy(true);
     setStepError(null);
@@ -1948,12 +1959,19 @@ const [editing, setEditing] = useState<SavedTournamentEntry | null>(null);
     const result = await live.command('tournament.create', {
       ...prepared.payload,
       settings: prepared.settings,
-      fieldIds: playFields.length ? playFields : undefined,
+      // A shelf load carries the fields the host picked in its loaded draft; the
+    // wizard's own `playFields` is still showing the previous form. Sending the
+    // stale set deals the fixtures onto the wrong fields.
+    fieldIds: sourceDraft?.playFields?.length
+      ? sourceDraft.playFields
+      : playFields.length
+        ? playFields
+        : undefined,
       confirmReplace: pending,
       expectedTournamentId: current?.id ?? null,
       // Kept in server state so the Finished shelf can file this event later,
       // even after a reload or from another device.
-      sourceSetup: setupForWire(draftToSetup(draft)),
+      sourceSetup: setupForWire(draftToSetup(sourceDraft ?? draft)),
     });
 
     setBusy(false);
@@ -2012,6 +2030,22 @@ const [editing, setEditing] = useState<SavedTournamentEntry | null>(null);
     [allEntries],
   );
 
+  // A manual schedule never completes itself -- every fixture can be finished
+  // while the event is still RUNNING. Offer the one press that files it on the
+  // Finished shelf right where the host is looking for that shelf.
+  const liveTournament = snapshot.state?.tournament;
+
+  const canComplete = Boolean(
+    liveTournament &&
+      liveTournament.status !== 'COMPLETED' &&
+      snapshot.state?.matchOrder.length &&
+      snapshot.state.matchOrder.every((id) => {
+        const match = snapshot.state?.matches[id];
+
+        return match?.state === 'FINISHED' || match?.state === 'CANCELLED';
+      }),
+  );
+
   const chooseMode = (next: SetupMode) => {
     setMode(next);
     window.requestAnimationFrame(() => headingRef.current?.focus());
@@ -2068,11 +2102,12 @@ const [editing, setEditing] = useState<SavedTournamentEntry | null>(null);
       setDraft(loaded);
       setReplaceOpen(true);
       setPendingSetup(prepared);
+      setPendingDraft(loaded);
 
       return;
     }
 
-    await createTournamentFrom(prepared, false);
+    await createTournamentFrom(prepared, false, loaded);
   };
 
   const loadSetup = (entry: SavedTournamentEntry) => {
@@ -2129,6 +2164,7 @@ const beginEdit = (entry: SavedTournamentEntry) => {
     setStepError(null);
     setReplaceOpen(false);
     setPendingSetup(null);
+    setPendingDraft(null);
     setRosterField(0);
     setDrawField('1');
     setLibraryPicked(new Set());
@@ -2145,6 +2181,7 @@ const beginEdit = (entry: SavedTournamentEntry) => {
     setDraft(createDraft(settings));
     setLoadedSetupId(null);
     setStepError(null);
+    setPendingDraft(null);
     setMode('load');
   };
 
@@ -2211,6 +2248,7 @@ const beginEdit = (entry: SavedTournamentEntry) => {
     setDraft(createDraft(settings));
     setLoadedSetupId(null);
     setStepError(null);
+    setPendingDraft(null);
     setMode('create');
   };
 
@@ -2424,6 +2462,16 @@ const beginEdit = (entry: SavedTournamentEntry) => {
               ) : null}
             </button>
           </div>
+          {canComplete ? (
+            <Button
+              size="sm"
+              tone="primary"
+              title={t('setup.completeHint')}
+              onClick={() => void live.commandLoud('tournament.complete', {}, 'error')}
+            >
+              {t('setup.completeAction')}
+            </Button>
+          ) : null}
 {mode === 'create' ? (
             <div className="setup-page__status-row small faint" aria-live="polite">
               <span>
@@ -2645,7 +2693,7 @@ onLoad={loadSetup}
                   </div>
                 </div>
                 <p className="hint">{t('setup.fieldsHint')}</p>
-                {draft.format === 'custom-tournament' ? (
+                {draft.format === 'custom-tournament' || draft.format === 'manual-schedule' ? (
                   <Switch
                     checked={draft.sideChange}
                     onChange={(value) => update({ sideChange: value })}
@@ -3748,13 +3796,14 @@ onLoad={loadSetup}
           onCancel={() => {
             setReplaceOpen(false);
             setPendingSetup(null);
+            setPendingDraft(null);
           }}
           onConfirm={() => {
             // A pending setup was prepared by Load and already carries its own
             // name; otherwise the wizard's own draft is what gets created.
             const prepared = pendingSetup ?? (isEffectiveSetup(effective) ? effective : null);
 
-            if (prepared) void createTournamentFrom(prepared, true);
+            if (prepared) void createTournamentFrom(prepared, true, pendingDraft ?? undefined);
           }}
           body={
             <div className="stack g3">

@@ -285,6 +285,7 @@ function makeRadballMatch(opts: {
     finishedAt: null,
     halftimeScore: null,
     overtime: null,
+    shootoutDecision: null,
     timer: createTimerState('down', opts.durationSec, opts.periodCount),
     nextWinMatchId: null,
     nextWinSlot: null,

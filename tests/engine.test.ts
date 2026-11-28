@@ -11,6 +11,8 @@ import {
   finishMatch,
   getNextAvailableMatch,
   pauseMatch,
+  recordShootout,
+  recordShootoutDecision,
   resetMatch,
   resumeMatch,
   setTimer,
@@ -738,6 +740,62 @@ describe('timer', () => {
     expect(match.overtime?.regulationA).toBe(1);
     expect(match.overtime?.regulationB).toBe(1);
     expect(match.timer.expired).toBe(false);
+  });
+
+  it('marks a shootout from the field card without finishing the game', () => {
+    createQuickTournament(env.store, { participants: 4 });
+    const ctx = adminCtx(env.store);
+    const matchId = matchOrderFirst(env.store);
+
+    run(env.store, ctx, (state, c, mut) => {
+      assignMatchToField(state, matchId, '1', c, mut);
+      startMatch(state, matchId, '1', c, mut);
+      updateScore(state, state.matches[matchId], 'A', 3, c, mut);
+      updateScore(state, state.matches[matchId], 'B', 2, c, mut);
+    });
+
+    run(env.store, ctx, (state, c, mut) => {
+      recordShootout(state, matchId, c, mut);
+    });
+
+    const match = env.store.state.matches[matchId];
+
+    expect(match.state).toBe('RUNNING');
+    expect(match.winnerId).toBeNull();
+    expect(match.shootoutDecision).toEqual({
+      winnerId: match.participantAId,
+      a: 3,
+      b: 2,
+    });
+    expect(match.scoreA).toBe(3);
+    expect(match.scoreB).toBe(2);
+  });
+
+  it('finishes a level game from one shootout winner click and keeps the score', () => {
+    createQuickTournament(env.store, { participants: 4 });
+    const ctx = adminCtx(env.store);
+    const matchId = matchOrderFirst(env.store);
+
+    run(env.store, ctx, (state, c, mut) => {
+      assignMatchToField(state, matchId, '1', c, mut);
+      startMatch(state, matchId, '1', c, mut);
+      updateScore(state, state.matches[matchId], 'A', 2, c, mut);
+      updateScore(state, state.matches[matchId], 'B', 2, c, mut);
+    });
+
+    run(env.store, ctx, (state, c, mut) => {
+      recordShootoutDecision(state, matchId, 'A', c, mut);
+    });
+
+    const match = env.store.state.matches[matchId];
+
+    expect(match.state).toBe('FINISHED');
+    expect(match.winnerId).toBe(match.participantAId);
+    expect(match.shootoutDecision).toEqual({
+      winnerId: match.participantAId,
+      a: 2,
+      b: 2,
+    });
   });
 
   it('reopens a finished draw as a played Verlängerung', () => {

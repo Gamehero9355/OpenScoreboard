@@ -17,12 +17,13 @@ import { useState } from 'react';
 import { EXAMPLE_SETUPS, type ExampleSetup } from '../../shared/examples';
 import { savedTournamentsJson, savedSetupFilename } from '../../shared/exports';
 import type { SavedTournamentCategory, SavedTournamentEntry, SavedTournamentLibrary } from '../../shared/types';
+import type { TournamentResults } from '../../shared/stats';
 import { live } from '../lib/live';
 import { savedSetupFacts, savedSetupLabel, savedSetupSummary, savedSetups } from '../lib/saved';
 import { asTranslate, useI18n } from '../lib/useI18n';
-import { cx, downloadBlob } from '../lib/util';
+import { cx, downloadBlob, formatDateTime } from '../lib/util';
 import { SavedSetupTransfer } from './SavedSetupTransfer';
-import { IconDownload, IconEdit, IconSave, IconTrash } from './icons';
+import { IconDownload, IconEdit, IconList, IconSave, IconTrash } from './icons';
 import { Badge, Button, ConfirmDialog, Modal, Panel, TextField } from './primitives';
 
 const MAX_LABEL = 80;
@@ -53,6 +54,7 @@ export function SavedTournamentsPanel({
   const entries = savedSetups(library).filter((entry) => (entry.category ?? 'saved') === category);
   const [renaming, setRenaming] = useState<SavedTournamentEntry | null>(null);
   const [removing, setRemoving] = useState<SavedTournamentEntry | null>(null);
+  const [stats, setStats] = useState<TournamentResults | null>(null);
   const [busy, setBusy] = useState(false);
 
   const rename = async (name: string) => {
@@ -151,6 +153,7 @@ export function SavedTournamentsPanel({
                 onEdit={() => onEdit(entry)}
                 onRename={() => setRenaming(entry)}
                 onRemove={() => setRemoving(entry)}
+                onStats={() => setStats(entry.results ?? null)}
                 finished={finished}
               />
             ))}
@@ -166,6 +169,8 @@ export function SavedTournamentsPanel({
             onConfirm={(name) => void rename(name)}
           />
         ) : null}
+
+        {stats ? <FinishedStatsDialog results={stats} onClose={() => setStats(null)} /> : null}
 
         {removing ? (
           <ConfirmDialog
@@ -192,6 +197,7 @@ function SavedSetupCard({
   onEdit,
   onRename,
   onRemove,
+  onStats,
   finished = false,
 }: {
   entry: SavedTournamentEntry;
@@ -200,6 +206,7 @@ function SavedSetupCard({
   onEdit: () => void;
   onRename: () => void;
   onRemove: () => void;
+  onStats: () => void;
   finished?: boolean;
 }) {
   const { t } = useI18n();
@@ -209,7 +216,18 @@ function SavedSetupCard({
   return (
     <li className={cx('setup-shelf__card', active && 'setup-shelf__card--active')}>
       <div className="setup-shelf__main">
-        <span className="setup-shelf__name">{label}</span>
+        {finished && entry.results ? (
+          <button
+            type="button"
+            className="setup-shelf__name setup-shelf__name--link"
+            onClick={onStats}
+            title={t('saved.statsTitle')}
+          >
+            {label}
+          </button>
+        ) : (
+          <span className="setup-shelf__name">{label}</span>
+        )}
         {entry.setup.name && entry.setup.name !== label ? (
           <span className="setup-shelf__event faint">{entry.setup.name}</span>
         ) : null}
@@ -224,6 +242,11 @@ function SavedSetupCard({
         </span>
       </div>
       <div className="setup-shelf__actions">
+        {finished && entry.results ? (
+          <Button size="sm" onClick={onStats} title={t('saved.statsTitle')}>
+            <IconList size={14} /> {t('saved.statistics')}
+          </Button>
+        ) : null}
         <Button size="sm" tone="primary" onClick={onLoad}>
           {t('setup.load')}
         </Button>
@@ -370,6 +393,75 @@ function RenameSetupDialog({
         hint={t('saved.renameHint', { name: entry.setup.name })}
         error={tooLong ? t('saved.labelTooLong', { n: MAX_LABEL }) : undefined}
       />
+    </Modal>
+  );
+}
+
+/** The statistics captured when the event was filed, read from the shelf. */
+function FinishedStatsDialog({
+  results,
+  onClose,
+}: {
+  results: TournamentResults;
+  onClose: () => void;
+}) {
+  const { t, locale } = useI18n();
+
+  return (
+    <Modal
+      title={`${results.tournamentName} · ${t('saved.statistics')}`}
+      onClose={onClose}
+      wide
+      footer={<Button onClick={onClose}>{t('action.close')}</Button>}
+    >
+      <div className="stack g3">
+        <p className="small dim">
+          {t('results.for')} {results.finishedMatches}/{results.totalMatches} · {t('results.participantStats')} ·{' '}
+          {formatDateTime(results.generatedAt, locale)}
+        </p>
+        <div className="scroll" style={{ maxHeight: '50vh' }}>
+          <table className="table">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>{t('results.participant')}</th>
+                <th>{t('results.team')}</th>
+                <th className="num">{t('results.played')}</th>
+                <th className="num">{t('results.won')}</th>
+                <th className="num">{t('results.lost')}</th>
+                <th className="num">{t('results.drawn')}</th>
+                <th className="num">{t('results.for')}</th>
+                <th className="num">{t('results.against')}</th>
+                <th className="num">{t('results.diff')}</th>
+                <th className="num">{t('results.winPct')}</th>
+                <th>{t('results.out')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {results.rows.map((row) => (
+                <tr key={row.participantId}>
+                  <td className="num">{row.place}</td>
+                  <td>{row.name}</td>
+                  <td className="dim">{row.team ?? '—'}</td>
+                  <td className="num">{row.played}</td>
+                  <td className="num">{row.wins}</td>
+                  <td className="num">{row.losses}</td>
+                  <td className="num">{row.draws}</td>
+                  <td className="num">{row.pointsFor}</td>
+                  <td className="num">{row.pointsAgainst}</td>
+                  <td className="num">
+                    {row.pointDifference > 0 ? `+${row.pointDifference}` : row.pointDifference}
+                  </td>
+                  <td className="num">{row.winRate}%</td>
+                  <td className="dim small">
+                    {row.place === 1 ? t('results.champion') : (row.eliminatedInRoundName ?? '—')}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
     </Modal>
   );
 }

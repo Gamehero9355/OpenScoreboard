@@ -356,8 +356,6 @@ export function HostPage() {
         </div>
 
         <aside className="shell__side">
-          <NextMatchPanel state={stateForField(state, activeField)} fieldId={activeField} isAdmin={isAdmin} onAssign={assign} />
-
           {/* The field's display, switched from the desk. The console edits
               the screen of the field the host has open -- the tab at the top of
               the page already says which one that is -- and offers every field
@@ -866,55 +864,6 @@ export function QueuePanel({
   return (
     <Panel title={`${fieldName} · ${t('field.queue')} (${total})`} flush>
       {body}
-    </Panel>
-  );
-}
-
-/** The next actionable fixture stays beside the field controls on wide desks. */
-function NextMatchPanel({
-  state,
-  fieldId,
-  isAdmin,
-  onAssign,
-}: {
-  state: TournamentState;
-  fieldId: FieldId;
-  isAdmin: boolean;
-  onAssign: (matchId: string, fieldId: FieldId) => void;
-}) {
-  const { t } = useI18n();
-  const fieldLabel = fieldDisplayName(state.fields[fieldId]?.name, fieldId, asTranslate(t));
-  const queue = [...fieldQueue(state, fieldId), ...sharedQueue(state)];
-
-  const next = queue.find(
-    (match) => match.state === 'READY' && !match.fieldId,
-  );
-
-  return (
-    <Panel title={`${fieldLabel} · ${t('op.nextAvailable')}`} className="next-match">
-      {next ? (
-        <div className="stack g2">
-          <strong>{matchTitle(state, next)}</strong>
-          <span className="tiny faint">
-            {next.roundName}
-            {next.isThirdPlace ? ` · ${t('round.thirdPlace')}` : ''}
-          </span>
-          <div className="between">
-            <MatchStateBadge state={next.state} />
-            {isAdmin ? (
-              <Button
-                size="sm"
-                onClick={() => onAssign(next.id, fieldId)}
-                title={t('host.assignMatchTo', { match: matchTitle(state, next), field: fieldLabel })}
-              >
-                {t('field.assignTo', { field: fieldLabel })}
-              </Button>
-            ) : null}
-          </div>
-        </div>
-      ) : (
-        <Empty>{queue.length > 0 ? t('op.nothingReady') : t('host.emptyQueue', { field: fieldLabel })}</Empty>
-      )}
     </Panel>
   );
 }

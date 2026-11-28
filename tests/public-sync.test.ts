@@ -19,7 +19,8 @@ import { parseIngestEnvelope as parseCloudflareEnvelope } from '../cloudflare/sr
 import type { PublicEnvelope } from '../src/shared/publicSync';
 import type { TournamentStore } from '../src/backend/store/store';
 import { updateScore } from '../src/backend/tournament/scoring';
-import { adminCtx, createQuickTournament, createTestStore, type TestStore } from './helpers';
+import { parkFieldRun } from '../src/backend/tournament/fieldRuns';
+import { adminCtx, createQuickTournament, createTestStore, run, type TestStore } from './helpers';
 
 const TOKEN = 'local-secret-token-123';
 
@@ -172,6 +173,29 @@ describe('configuration', () => {
 });
 
 describe('public projection allowlist', () => {
+  it('carries every parked tournament as a named view', async () => {
+    const harness = await createTestStore('projection-views');
+    openStores.push(harness);
+    createQuickTournament(harness.store, { participants: 4 });
+    const firstId = harness.store.state.tournament?.id ?? '';
+
+    run(harness.store, adminCtx(harness.store), (state, ctx, mut) => {
+      parkFieldRun(state, '1', mut, ctx.now);
+    });
+    createQuickTournament(harness.store, { participants: 4, name: 'Second' });
+    run(harness.store, adminCtx(harness.store), (state, ctx, mut) => {
+      parkFieldRun(state, '2', mut, ctx.now);
+    });
+
+    const snapshot = buildPublicSnapshot(harness.store.state, 1000);
+    const keys = snapshot.views?.map((view) => view.key) ?? [];
+
+    expect(snapshot.views?.length).toBe(2);
+    expect(keys).toContain(firstId);
+    expect(snapshot.views?.map((view) => view.name)).toContain('Second');
+    expect(snapshot.views?.every((view) => view.participants.length === 4)).toBe(true);
+  });
+
   it('exposes only explicit fields and drops internal data', async () => {
     const harness = await createTestStore('projection');
     openStores.push(harness);

@@ -2904,6 +2904,19 @@
   font-weight: 700;
   overflow-wrap: anywhere;
 }
+/* A finished card's title opens its archived statistics. */
+button.setup-shelf__name--link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+}
+button.setup-shelf__name--link:hover {
+  color: var(--brand);
+}
 
 .setup-shelf__event {
   overflow-wrap: anywhere;

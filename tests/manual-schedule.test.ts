@@ -14,7 +14,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Match, SavedTournamentSetup, TournamentState } from '../src/shared/types';
-import type { ParticipantInput } from '../src/shared/commands';
+import { COMMANDS, type ParticipantInput } from '../src/shared/commands';
 import { EngineError } from '../src/backend/util/errors';
 import {
   addManualMatch,
@@ -31,8 +31,10 @@ import {
   setTimer,
   startMatch,
   startSecondHalf,
+  swapSides,
   unassignField,
 } from '../src/backend/tournament/matchops';
+import { updateScore } from '../src/backend/tournament/scoring';
 import { timerRemaining } from '../src/backend/tournament/state';
 import { saveTournamentSetup, sanitiseSavedTournamentSetup } from '../src/backend/tournament/saved';
 import { computeResults } from '../src/shared/stats';
@@ -73,6 +75,7 @@ function roster(count = 5): ParticipantInput[] {
 function createManual(
   matches: { a: number; b: number; round?: string; fieldId?: string }[],
   count = 5,
+  sideChange = false,
 ): TournamentState {
   const ctx = adminCtx(env.store);
   run(env.store, ctx, (state, c, mut) => {
@@ -89,6 +92,7 @@ function createManual(
         generateBracketNow: true,
         fieldNames: ['Field 1', 'Field 2'],
         manualMatches: matches,
+        sideChange,
       },
       c,
       mut,
@@ -197,6 +201,165 @@ describe('the manual schedule clock', () => {
     await env.store.restore(state);
 
     expect(env.store.state.matches[match.id]?.timer.elapsedMs).toBe(300_000);
+  });
+});
+
+describe('change of ends in a manual schedule', () => {
+  it('swaps the sides at half-time without moving the scores between teams', () => {
+    const state = createManual([{ a: 0, b: 1, fieldId: '1' }], 5, true);
+    const match = allMatches(state)[0]!;
+    const ctx = adminCtx(env.store);
+
+    expect(match.sideChange).toBe(true);
+    expect(match.sidesSwapped).toBe(false);
+
+    run(env.store, ctx, (s, c, mut) => {
+      setTimer(s, match.id, { durationSec: 600 }, mut);
+      assignMatchToField(s, match.id, '1', c, mut);
+      startMatch(s, match.id, '1', c, mut);
+      updateScore(s, s.matches[match.id]!, 'A', 3, c, mut);
+      endHalf(s, match.id, c, mut);
+      startSecondHalf(s, match.id, c, mut);
+    });
+
+    const after = env.store.state.matches[match.id]!;
+
+    expect(after.sidesSwapped).toBe(true);
+    expect(after.scoreA).toBe(3);
+    expect(after.scoreB).toBe(0);
+    expect(after.participantAId).toBe(match.participantAId);
+    expect(after.participantBId).toBe(match.participantBId);
+    expect(after.halftimeScore).toEqual({ a: 3, b: 0 });
+  });
+
+  it('leaves the sides alone when the host did not ask for a change', () => {
+    const state = createManual([{ a: 0, b: 1, fieldId: '1' }]);
+    const match = allMatches(state)[0]!;
+    const ctx = adminCtx(env.store);
+
+    run(env.store, ctx, (s, c, mut) => {
+      setTimer(s, match.id, { durationSec: 600 }, mut);
+      assignMatchToField(s, match.id, '1', c, mut);
+      startMatch(s, match.id, '1', c, mut);
+      endHalf(s, match.id, c, mut);
+      startSecondHalf(s, match.id, c, mut);
+    });
+
+    expect(env.store.state.matches[match.id]?.sidesSwapped).toBe(false);
+  });
+
+  it('lets the operator change sides by hand and toggle back', () => {
+    const state = createManual([{ a: 0, b: 1 }], 5, true);
+    const match = allMatches(state)[0]!;
+    const ctx = adminCtx(env.store);
+
+    run(env.store, ctx, (s, _c, mut) => {
+      swapSides(s, match.id, mut);
+    });
+    expect(env.store.state.matches[match.id]?.sidesSwapped).toBe(true);
+
+    run(env.store, ctx, (s, _c, mut) => {
+      swapSides(s, match.id, mut);
+    });
+    expect(env.store.state.matches[match.id]?.sidesSwapped).toBe(false);
+  });
+
+  it('gives a fixture added mid-event the same change-of-ends choice', () => {
+    const state = createManual([{ a: 0, b: 1 }], 3, true);
+    const ctx = adminCtx(env.store);
+    const ids = state.participantOrder;
+    let addedId = '';
+
+    run(env.store, ctx, (s, c, mut) => {
+      const added = addManualMatch(
+        s,
+        { participantAId: ids[0]!, participantBId: ids[2]! },
+        c,
+        mut,
+      );
+
+      addedId = added.id;
+    });
+
+    expect(env.store.state.matches[addedId]?.sideChange).toBe(true);
+    expect(env.store.state.matches[addedId]?.sidesSwapped).toBe(false);
+  });
+});
+
+describe('loading a schedule onto several fields', () => {
+  it('never puts a fixture on a field the event does not play on', () => {
+    const ctx = adminCtx(env.store);
+
+    run(env.store, ctx, (s, c, mut) => {
+      createTournament(
+        s,
+        {
+          name: 'Two fields',
+          format: 'manual-schedule',
+          participants: roster(6),
+          thirdPlaceMatch: false,
+          seeded: true,
+          seedValue: null,
+          settings: null,
+          generateBracketNow: true,
+          fieldNames: ['Field 1', 'Field 2', 'Field 3'],
+          fieldsToPlay: ['1', '3'],
+          manualMatches: [
+            { a: 0, b: 1, fieldId: '1' },
+            { a: 2, b: 3 },
+            { a: 4, b: 5 },
+          ],
+        },
+        c,
+        mut,
+      );
+    });
+
+    const state = env.store.state;
+
+    expect(state.tournament?.fieldIds).toEqual(['1', '3']);
+    expect(state.fields['2']?.matchId ?? null).toBeNull();
+
+    for (const match of Object.values(state.matches)) {
+      expect(match.fieldId === null || ['1', '3'].includes(match.fieldId)).toBe(true);
+    }
+  });
+
+  it('keeps a fixture added mid-event on the event’s own fields', () => {
+    const ctx = adminCtx(env.store);
+
+    run(env.store, ctx, (s, c, mut) => {
+      createTournament(
+        s,
+        {
+          name: 'Two fields',
+          format: 'manual-schedule',
+          participants: roster(6),
+          thirdPlaceMatch: false,
+          seeded: true,
+          seedValue: null,
+          settings: null,
+          generateBracketNow: true,
+          fieldNames: ['Field 1', 'Field 2', 'Field 3'],
+          fieldsToPlay: ['1', '3'],
+          manualMatches: [{ a: 0, b: 1 }, { a: 2, b: 3 }],
+        },
+        c,
+        mut,
+      );
+    });
+
+    const ids = env.store.state.participantOrder;
+
+    run(env.store, ctx, (s, c, mut) => {
+      addManualMatch(s, { participantAId: ids[4]!, participantBId: ids[5]! }, c, mut);
+    });
+
+    for (const match of Object.values(env.store.state.matches)) {
+      expect(match.fieldId === null || ['1', '3'].includes(match.fieldId)).toBe(true);
+    }
+
+    expect(env.store.state.fields['2']?.matchId ?? null).toBeNull();
   });
 });
 
@@ -678,7 +841,7 @@ describe('a saved manual setup', () => {
 
 describe('the wizard', () => {
   /** A draft with a two-field roster and a drafted schedule, ready to be built. */
-  function draft(overrides: Partial<SetupDraftFields> = {}) {
+  function draft(overrides: Partial<SetupDraftFields> & { playFields?: string[] } = {}) {
     return {
       ...createDraft(),
       name: 'Manual Cup',
@@ -702,6 +865,45 @@ describe('the wizard', () => {
       { a: 0, b: 1, round: 'Group stage' },
       { a: 2, b: 3, round: 'Final', fieldId: '2' },
     ]);
+  });
+
+  it('puts the change-of-ends choice on the wire and the validator keeps it', () => {
+    const effective = buildEffectiveSetup(draft({ sideChange: true }));
+
+    if ('error' in effective) throw new Error(effective.error);
+    expect(effective.payload.sideChange).toBe(true);
+
+    const result = COMMANDS['tournament.create'].validate({
+      ...effective.payload,
+      settings: effective.settings,
+    });
+
+    if (!result.ok) throw new Error(result.error);
+    expect(result.value.sideChange).toBe(true);
+
+    expect(
+      COMMANDS['tournament.create'].validate({
+        ...effective.payload,
+        sideChange: 'yes',
+      }).ok,
+    ).toBe(false);
+  });
+
+  it('does not pin a fixture to a field the host did not select', () => {
+    const effective = buildEffectiveSetup(
+      draft({
+        fieldNames: ['Field 1', 'Field 2', 'Field 3'],
+        fieldBulk: ['Team A\nTeam B', 'Team C\nTeam D', ''],
+        playFields: ['1', '3'],
+        manualMatches: [
+          { a: 'team a|', b: 'team b|', round: '', fieldIndex: 0 },
+          { a: 'team c|', b: 'team d|', round: '', fieldIndex: 1 },
+        ],
+      }),
+    );
+
+    if ('error' in effective) throw new Error(effective.error);
+    expect(effective.payload.manualMatches).toEqual([{ a: 0, b: 1, fieldId: '1' }, { a: 2, b: 3 }]);
   });
 
   it('drops a half-filled pairing instead of sending a bye', () => {

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { FieldId, Role } from '../shared/types';
+import type { FieldId, Role, Tournament } from '../shared/types';
 import { installConnectivityHandlers, live } from './lib/live';
 import { resolveAccess, rememberScope } from './lib/token';
 import { useLive, useDocumentTitle, useSelectionPill } from './lib/hooks';
@@ -61,17 +61,49 @@ export function App() {
   const filedRef = useRef<string | null>(null);
 
   useEffect(() => {
-    const tournament = snapshot.state?.tournament;
+    const state = snapshot.state;
 
-    if (snapshot.role !== 'admin' || !tournament || tournament.status !== 'COMPLETED') return;
-    const key = `${tournament.id}:${tournament.completedAt ?? ''}`;
+    if (snapshot.role !== 'admin' || !state) return;
+
+    // A finished event can be parked on a field that is not in focus. Look at
+    // every run, not just the live tournament, or it never reaches the shelf.
+    const candidates: { tournament: Tournament; fieldId?: FieldId }[] = [];
+
+    if (state.tournament) candidates.push({ tournament: state.tournament, fieldId: state.activeFieldId ?? undefined });
+
+    for (const [fieldId, run] of Object.entries(state.fieldRuns ?? {})) {
+      if (run?.tournament) {
+        // SAFETY: fieldRuns is keyed by FieldId, so each entry key is one.
+        const targetField = fieldId as FieldId;
+
+        candidates.push({ tournament: run.tournament, fieldId: targetField });
+      }
+    }
+
+    const completed = candidates.find(
+      ({ tournament }) => {
+        if (tournament.status !== 'COMPLETED') return false;
+
+        const filed = Object.values(state.savedTournaments.entries).find(
+          (entry) => entry.finishedTournamentId === tournament.id,
+        );
+
+        // An entry filed before statistics were archived still needs one pass.
+        return !filed || !filed.results;
+      },
+    );
+
+    if (!completed) return;
+    const key = `${completed.tournament.id}:${completed.tournament.completedAt ?? ''}`;
 
     if (filedRef.current === key) return;
     filedRef.current = key;
-    void live.command('setup.finish', {}).then((result) => {
-      if (result.ok) live.pushToast('success', t('saved.finishedToast', { name: tournament.name }));
+    void live.command('setup.finish', { fieldId: completed.fieldId }).then((result) => {
+      if (result.ok) {
+        live.pushToast('success', t('saved.finishedToast', { name: completed.tournament.name }));
+      }
     });
-  }, [snapshot.role, snapshot.state?.tournament, t]);
+  }, [snapshot.role, snapshot.state, t]);
 
   /* --- remember which role the token turned out to be ---------------------- */
   useEffect(() => {

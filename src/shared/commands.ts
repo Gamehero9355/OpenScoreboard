@@ -109,6 +109,8 @@ export type CreateTournamentInput = {
  * the roster and would ignore this.
  */
 manualMatches?: ManualMatchInput[] | null;
+  /** Change of ends for a manual schedule. Custom tournaments send it in `custom`. */
+  sideChange?: boolean;
 /** Radball competition setup. Only used when format is 'radball'. */
 radball?: RadballCreateInput | null;
 /**
@@ -1403,6 +1405,35 @@ export const COMMANDS = {
       return valid({ matchId, extraA, extraB });
     },
   },
+  /** Mark a shootout from the field card; the board score is the extra score. */
+  'match.recordShootout': {
+    permission: 'operator',
+    fieldScoped: true,
+    validate: (payload) => {
+      const p = obj(payload);
+      const matchId = reqId(p, 'matchId');
+
+      if (!matchId) return invalid('matchId is required');
+
+      return valid({ matchId });
+    },
+  },
+  /** Finish a level game by picking the 4-metre shootout winner on the field card. */
+  'match.shootoutDecision': {
+    permission: 'operator',
+    fieldScoped: true,
+    validate: (payload) => {
+      const p = obj(payload);
+      const matchId = reqId(p, 'matchId');
+      const winner = p.winner;
+
+      if (!matchId) return invalid('matchId is required');
+
+      if (winner !== 'A' && winner !== 'B') return invalid('winner must be A or B');
+
+      return valid({ matchId, winner });
+    },
+  },
   /** Reopen a finished draw and play one extra half instead of typing its goals. */
   'match.startOvertime': {
     permission: 'operator',
@@ -1828,6 +1859,16 @@ export const COMMANDS = {
         return invalid('A manual schedule needs at least one match');
       }
 
+      // The wizard sends this only for a manual schedule; a custom tournament
+      // carries the same choice inside its authored structure.
+      if (p.sideChange !== undefined && format !== 'manual-schedule') {
+        return invalid('sideChange only applies to a manual schedule');
+      }
+
+      const sideChange = p.sideChange === undefined ? false : asBool(p.sideChange);
+
+      if (sideChange === null) return invalid('sideChange must be a boolean');
+
       if (format === 'custom-tournament' && manualOrder) {
         return invalid('Manual bracket slots do not apply to a custom tournament -- author the rounds instead');
       }
@@ -1906,6 +1947,8 @@ export const COMMANDS = {
       if (manualOrder) created.manualOrder = manualOrder;
 
       if (manualMatches.value) created.manualMatches = manualMatches.value;
+
+      created.sideChange = sideChange;
 
       if (radball.value) created.radball = radball.value;
 
@@ -2084,7 +2127,14 @@ export const COMMANDS = {
   'setup.finish': {
     permission: 'admin',
     fieldScoped: false,
-    validate: () => valid({}),
+    validate: (payload) => {
+      const raw = obj(payload).fieldId;
+      const fieldId = raw === undefined ? undefined : asFieldId(raw);
+
+      if (raw !== undefined && !fieldId) return invalid('fieldId must be a playing field ("1".."8")');
+
+      return valid({ fieldId });
+    },
   },
   'setup.rename': {
     permission: 'admin',

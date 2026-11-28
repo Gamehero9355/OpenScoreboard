@@ -182,8 +182,22 @@ export interface PublicEvent {
   text?: { key: string; params: Record<string, string | number> };
 }
 
+/** One running tournament in the public mirror. Several can share a channel. */
+export interface PublicTournamentView {
+  key: string;
+  name: string;
+  format: Tournament['format'];
+  status: Tournament['status'];
+  fields: PublicField[];
+  participants: PublicParticipant[];
+  matches: PublicMatch[];
+  standings: PublicStandings | null;
+}
+
 export interface PublicSnapshotState {
   tournament: PublicTournament | null;
+  /** Every running tournament, including the focused one. Absent on older snapshots. */
+  views?: PublicTournamentView[];
   fields: PublicField[];
   participants: PublicParticipant[];
   matches: PublicMatch[];
@@ -200,6 +214,7 @@ export interface Upserts<T> {
 
 export interface PublicChanges {
   tournament?: PublicTournament | null;
+  views?: PublicTournamentView[];
   fields?: Upserts<PublicField>;
   participants?: Upserts<PublicParticipant>;
   matches?: Upserts<PublicMatch>;
@@ -567,6 +582,74 @@ export function projectEvent(value: AppEvent): PublicEvent | null {
 /* Whole-state / delta projection                                      */
 /* ------------------------------------------------------------------ */
 
+function viewFromState(state: TournamentState, key: string): PublicTournamentView | null {
+  const tournament = state.tournament;
+
+  if (!tournament) return null;
+
+  const fields = Object.values(state.fields).map(projectField).filter((field): field is PublicField => field !== null);
+
+  const participants = state.participantOrder
+    .map((id) => state.participants[id])
+    .filter((value): value is Participant => value !== undefined)
+    .map(projectParticipant)
+    .filter((value): value is PublicParticipant => value !== null);
+
+  const matches = state.matchOrder
+    .map((id) => state.matches[id])
+    .filter((value): value is Match => value !== undefined)
+    .map(projectMatch)
+    .filter((value): value is PublicMatch => value !== null);
+
+  return {
+    key,
+    name: tournament.name,
+    format: tournament.format,
+    status: tournament.status,
+    fields,
+    participants,
+    matches,
+    standings: projectStandings(state),
+  };
+}
+
+/**
+ * Every tournament currently on a field: the focused one plus each distinct
+ * parked run. On a hall running two events the public site can then offer both
+ * by name instead of making visitors guess a channel id.
+ */
+export function publicViewsOf(state: TournamentState): PublicTournamentView[] {
+  const views: PublicTournamentView[] = [];
+  const active = viewFromState(state, state.tournament?.id ?? 'active');
+
+  if (active) views.push(active);
+  const seen = new Set(views.map((view) => view.key));
+
+  for (const run of Object.values(state.fieldRuns ?? {})) {
+    if (!run || seen.has(run.runId)) continue;
+    seen.add(run.runId);
+
+    const viewState: TournamentState = {
+      ...state,
+      tournament: run.tournament,
+      participants: run.participants,
+      participantOrder: run.participantOrder,
+      matches: run.matches,
+      matchOrder: run.matchOrder,
+      radball: run.radball,
+      custom: run.custom,
+      sourceSetup: run.sourceSetup,
+      fieldRuns: {},
+    };
+
+    const view = viewFromState(viewState, run.runId);
+
+    if (view) views.push(view);
+  }
+
+  return views;
+}
+
 export function buildPublicSnapshot(state: TournamentState, publishedAt = Date.now()): PublicSnapshotState {
   const fields = Object.values(state.fields).map(projectField).filter((field): field is PublicField => field !== null);
 
@@ -589,6 +672,7 @@ export function buildPublicSnapshot(state: TournamentState, publishedAt = Date.n
 
   return {
     tournament: projectTournament(state.tournament),
+    views: publicViewsOf(state),
     fields,
     participants,
     matches,
@@ -635,6 +719,18 @@ export function projectDelta(delta: Delta, state: TournamentState): PublicChange
 
   if (delta.radball !== undefined || delta.custom !== undefined) {
     changes.standings = projectStandings(state);
+  }
+
+  // The chooser's names and each event's data can change together, so refresh
+  // all views whenever the underlying competition changes.
+  if (
+    changes.tournament !== undefined ||
+    changes.fields !== undefined ||
+    changes.participants !== undefined ||
+    changes.matches !== undefined ||
+    changes.standings !== undefined
+  ) {
+    changes.views = publicViewsOf(state);
   }
 
   if (delta.events !== undefined) {

@@ -9,7 +9,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { PublicTournamentClient, type PublicSocket } from '../src/frontend/public/client';
-import { applyPublicChanges, stateFromPublic } from '../src/frontend/public/model';
+import { applyPublicChanges, matchesOnField, publicViewOptions, stateFromPublic } from '../src/frontend/public/model';
 import type { PublicChanges, PublicSnapshotState } from '../src/shared/publicSync';
 import { isRealMatch, periodLeftSec } from '../src/shared/matchUtils';
 import { phaseViews } from '../src/frontend/lib/radball';
@@ -275,6 +275,61 @@ describe('read-only public frontend', () => {
 });
 
 describe('public hydration', () => {
+  it('takes the schedule from the field, not from the group that owns the game', () => {
+    const state = stateFromPublic(SNAPSHOT);
+    const other = state.matches['m1']!;
+
+    const onField = {
+      ...other,
+      id: 'm2',
+      fieldId: '2' as const,
+      custom: { groupId: 'other-group', places: null, sideChange: false, sidesSwapped: false },
+    };
+
+    const matches = { m1: other, m2: onField };
+
+    expect(matchesOnField(matches, '1').map((match) => match.id)).toEqual(['m1']);
+    expect(matchesOnField(matches, '2').map((match) => match.id)).toEqual(['m2']);
+    expect(matchesOnField(matches, null)).toEqual([]);
+    expect(matchesOnField(matches, '3')).toEqual([]);
+  });
+
+  it('lists every running tournament and hydrates the one the visitor picked', () => {
+    const snapshot: PublicSnapshotState = {
+      ...SNAPSHOT,
+      views: [
+        {
+          key: 't1',
+          name: 'Public Cup',
+          format: 'single-elimination',
+          status: 'RUNNING',
+          fields: SNAPSHOT.fields,
+          participants: SNAPSHOT.participants,
+          matches: SNAPSHOT.matches,
+          standings: null,
+        },
+        {
+          key: 't2',
+          name: 'Second Cup',
+          format: 'custom-tournament',
+          status: 'RUNNING',
+          fields: [{ id: '2', name: 'Field 2' }],
+          participants: [{ id: 'p3', name: 'Team C', team: null, seed: null, logo: null }],
+          matches: [],
+          standings: null,
+        },
+      ],
+    };
+
+    expect(publicViewOptions(snapshot).map((option) => option.name)).toEqual(['Public Cup', 'Second Cup']);
+    const picked = stateFromPublic(snapshot, 't2');
+
+    expect(picked.tournament?.name).toBe('Second Cup');
+    expect(Object.keys(picked.participants)).toEqual(['p3']);
+    expect(picked.fields['2']?.name).toBe('Field 2');
+    expect(stateFromPublic(snapshot, 't1').tournament?.name).toBe('Public Cup');
+  });
+
   it('builds a compatible state and treats played fixtures as real matches', () => {
     const state = stateFromPublic(SNAPSHOT);
     expect(Object.keys(state.participants)).toHaveLength(2);

@@ -356,6 +356,56 @@ describe('filing a finished tournament', () => {
     expect(mut.savedTournaments).toBe(true);
   });
 
+  it('files the change-of-ends choice from the played event, not a stale source setup', () => {
+    const s = state();
+
+    createTournament(
+      s,
+      {
+        name: 'Live event',
+        format: 'manual-schedule',
+        participants: [
+          { name: 'Anna', team: null, seed: null, checkedIn: true },
+          { name: 'Ben', team: null, seed: null, checkedIn: true },
+        ],
+        thirdPlaceMatch: false,
+        seeded: true,
+        seedValue: null,
+        settings: null,
+        generateBracketNow: true,
+        sideChange: true,
+        manualMatches: [{ a: 0, b: 1, round: 'Final', fieldId: null }],
+        // A shelf load whose draft had not caught up, or a setup from before
+        // the option existed: neither may decide what the Finished card says.
+        sourceSetup: validSetup(),
+      },
+      ctx(),
+      createMutation(),
+    );
+
+    if (s.tournament) {
+      s.tournament.status = 'COMPLETED';
+      s.tournament.completedAt = 1_700_000_100_000;
+    }
+
+    const entry = fileFinishedTournament(s, ctx(), createMutation());
+
+    expect(entry.setup.sideChange).toBe(true);
+  });
+
+  it('backfills statistics on an older finished entry that has none', () => {
+    const s = finishedState();
+    const first = fileFinishedTournament(s, ctx(), createMutation());
+
+    delete first.results;
+    const mut = createMutation();
+    const again = fileFinishedTournament(s, ctx(), mut);
+
+    expect(again.id).toBe(first.id);
+    expect(again.results?.rows).toHaveLength(Object.keys(s.participants).length);
+    expect(mut.savedTournaments).toBe(true);
+  });
+
   it('files the same event only once, even when two tabs notice', () => {
     const s = finishedState();
     const first = fileFinishedTournament(s, ctx(), createMutation());
@@ -380,6 +430,28 @@ describe('filing a finished tournament', () => {
     const s = state();
 
     expect(() => fileFinishedTournament(s, ctx(), createMutation())).toThrow(EngineError);
+  });
+
+  it('archives the final statistics so a Finished card can show them later', () => {
+    const s = finishedState();
+    const entry = fileFinishedTournament(s, ctx(), createMutation());
+
+    expect(entry.results?.rows).toHaveLength(Object.keys(s.participants).length);
+    expect(entry.results?.generatedAt).toBe(s.tournament?.completedAt);
+
+    const clean = sanitiseSavedTournamentLibrary({
+      entries: { [entry.id]: entry },
+      order: [entry.id],
+    });
+
+    expect(clean.entries[entry.id]?.results?.rows).toHaveLength(entry.results?.rows.length ?? 0);
+  });
+
+  it('routes setup.finish to the field holding the completed event', () => {
+    const withField = COMMANDS['setup.finish'].validate({ fieldId: '2' });
+
+    expect(withField.ok && withField.value.fieldId).toBe('2');
+    expect(COMMANDS['setup.finish'].validate({ fieldId: '9' }).ok).toBe(false);
   });
 });
 
@@ -598,6 +670,23 @@ describe('the shelf and the wizard agree', () => {
     // A shelf written before the option existed loads as "off".
     const old = sanitiseSavedTournamentSetup({ name: 'Old' });
     expect(setupToDraft(old, createDraft()).sideChange).toBe(false);
+  });
+
+  it('keeps the side-change option on a shelved manual schedule', () => {
+    const draft = normaliseDraft(
+      rawJson({ ...createDraft(), format: 'manual-schedule', sideChange: true, savedAt: 1 }),
+    )!;
+
+    const setup = draftToSetup(draft);
+    const shelved = sanitiseSavedTournamentSetup(setup);
+
+    expect(shelved.sideChange).toBe(true);
+    const reopened = setupToDraft(shelved, createDraft());
+    expect(reopened.sideChange).toBe(true);
+
+    // The exact Edit → Save changes round trip: reopening the card and writing
+    // it back must not quietly drop the choice a second time.
+    expect(draftToSetup(reopened).sideChange).toBe(true);
   });
 
   it('shelves an unreadable duration and increments box as the default, not as a failure', () => {

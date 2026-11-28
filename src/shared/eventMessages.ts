@@ -103,6 +103,7 @@ export const EVENT_TEXTS = {
   'event.matchHalftime': '{round} went to halftime.',
   'event.breakHeld': '{round} break clock held or resumed.',
   'event.overtimeStarted': '{round} went into extra time.',
+  'event.shootoutDecision': '{round} decided by a 4-meter shootout.',
   'event.matchTimeUp': '{round} time is up.',
   'event.matchFinished': '{round} finished - {winner} wins {a}:{b}.',
   'event.matchDecided': '{round} decided - {winner} wins {a}:{b}.',

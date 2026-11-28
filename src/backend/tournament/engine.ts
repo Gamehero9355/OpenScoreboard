@@ -28,7 +28,7 @@ import {
   MIN_FIELDS,
 } from '../../shared/types';
 import { EngineError } from '../util/errors';
-import { fieldIds, isLiveMatchState } from '../../shared/matchUtils';
+import { fieldIds, isLiveMatchState, tournamentFieldIds } from '../../shared/matchUtils';
 import { RADBALL_MIN_GROUP_SIZE } from '../../shared/radball10Structure';
 import { mulberry32, shuffle } from '../util/ids';
 import type { CustomCreateInput } from '../../shared/commands';
@@ -429,6 +429,7 @@ function toMatches(tournamentId: string, generated: GeneratedMatch[], settings: 
     finishedAt: null,
     halftimeScore: null,
     overtime: null,
+    shootoutDecision: null,
     timer: createTimerState(settings.timerMode, settings.defaultMatchDurationSec),
     nextWinMatchId: g.nextWinMatchId,
     nextWinSlot: g.nextWinSlot,
@@ -479,6 +480,8 @@ export interface CreateTournamentInput {
     round?: string | null;
     fieldId?: string | null;
   }[] | null;
+  /** Swap the two teams at half-time, for every match in a manual schedule. */
+  sideChange?: boolean;
   /** Radball competition setup. Only used when format is 'radball'. */
   radball?: {
     ageCategory?: string;
@@ -940,6 +943,7 @@ function buildTournament(
     completedAt: null,
     championId: null,
     fieldIds: input.fieldsToPlay?.length ? [...input.fieldsToPlay] : undefined,
+    sideChange: input.sideChange === true,
   };
 
   state.tournament = tournament;
@@ -1319,7 +1323,7 @@ function preloadManualSchedule(state: TournamentState, ctx: Ctx, mut: Mutation):
     .map((id) => state.matches[id])
     .filter((match): match is Match => Boolean(match));
 
-  for (const fieldId of fieldIds(state)) {
+  for (const fieldId of tournamentFieldIds(state)) {
     const field = state.fields[fieldId];
 
     if (!field || field.matchId) continue;
@@ -1403,6 +1407,11 @@ export function createManualSchedule(
   // the field the host pinned a fixture to is data, so it travels beside it.
   created.forEach((match, index) => {
     match.fieldId = fixtures[index]?.fieldId ?? null;
+    // Side changes are an event-wide choice, carried on every fixture so a
+    // delta can move one match without losing it, and so a fixture added later
+    // inherits it from the tournament below.
+    match.sideChange = tournament.sideChange === true;
+    match.sidesSwapped = false;
     state.matches[match.id] = match;
   });
   state.matchOrder = generated.map((m) => m.id);
@@ -1559,6 +1568,10 @@ export function addManualMatch(
   // The match is created, not derived, so it is never re-resolved from a feeder:
   // its two sides are the two teams the host picked, permanently.
   match.locked = true;
+  // A fixture added mid-event gets the same change-of-ends choice as the ones
+  // the host wrote in the wizard.
+  match.sideChange = tournament.sideChange === true;
+  match.sidesSwapped = false;
 
   state.matches[id] = match;
   state.matchOrder.push(id);

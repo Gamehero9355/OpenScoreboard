@@ -194,8 +194,22 @@ export interface PublicEvent {
   text?: { key: string; params: Record<string, string | number> };
 }
 
+/** One running tournament in a channel that can carry several events. */
+export interface PublicTournamentView {
+  key: string;
+  name: string;
+  format: (typeof FORMATS)[number];
+  status: (typeof STATUSES)[number];
+  fields: PublicField[];
+  participants: PublicParticipant[];
+  matches: PublicMatch[];
+  standings: PublicStandings | null;
+}
+
 export interface PublicSnapshotState {
   tournament: PublicTournament | null;
+  /** Every running tournament, including the focused one. Absent on old snapshots. */
+  views?: PublicTournamentView[];
   fields: PublicField[];
   participants: PublicParticipant[];
   matches: PublicMatch[];
@@ -212,6 +226,7 @@ export interface Upserts<T> {
 
 export interface PublicChanges {
   tournament?: PublicTournament | null;
+  views?: PublicTournamentView[];
   fields?: Upserts<PublicField>;
   participants?: Upserts<PublicParticipant>;
   matches?: Upserts<PublicMatch>;
@@ -611,11 +626,28 @@ function event(value: unknown, path: string): PublicEvent {
   return out;
 }
 
+function tournamentView(value: unknown, path: string): PublicTournamentView {
+  const o = object(value, path, [
+    'key', 'name', 'format', 'status', 'fields', 'participants', 'matches', 'standings',
+  ]);
+
+  return {
+    key: id(o.key, `${path}.key`),
+    name: string(o.name, `${path}.name`, 120),
+    format: enumeration(o.format, `${path}.format`, FORMATS),
+    status: enumeration(o.status, `${path}.status`, STATUSES),
+    fields: array(o.fields, `${path}.fields`, field, 8),
+    participants: array(o.participants, `${path}.participants`, participant, 512),
+    matches: array(o.matches, `${path}.matches`, match, 2000),
+    standings: nullable(o.standings, `${path}.standings`, (v, p) => standings(v, p)),
+  };
+}
+
 function snapshotState(value: unknown, path: string): PublicSnapshotState {
   const o = object(value, path, [
-    'tournament', 'fields', 'participants', 'matches', 'standings', 'settings', 'events', 'publishedAt',
+    'tournament', 'views', 'fields', 'participants', 'matches', 'standings', 'settings', 'events', 'publishedAt',
   ]);
-  return {
+  const out: PublicSnapshotState = {
     tournament: nullable(o.tournament, `${path}.tournament`, (v, p) => tournament(v, p)),
     fields: array(o.fields, `${path}.fields`, field, 8),
     participants: array(o.participants, `${path}.participants`, participant, 512),
@@ -625,6 +657,10 @@ function snapshotState(value: unknown, path: string): PublicSnapshotState {
     events: array(o.events, `${path}.events`, event, 200),
     publishedAt: offset(o.publishedAt, `${path}.publishedAt`),
   };
+
+  if (o.views !== undefined) out.views = array(o.views, `${path}.views`, tournamentView, 8);
+
+  return out;
 }
 
 function upserts<T>(
@@ -642,12 +678,13 @@ function upserts<T>(
 
 function changes(value: unknown, path: string): PublicChanges {
   const o = object(value, path, [
-    'tournament', 'fields', 'participants', 'matches', 'standings', 'settings', 'events',
+    'tournament', 'views', 'fields', 'participants', 'matches', 'standings', 'settings', 'events',
   ]);
   const out: PublicChanges = {};
   if (o.tournament !== undefined) {
     out.tournament = nullable(o.tournament, `${path}.tournament`, (v, p) => tournament(v, p));
   }
+  if (o.views !== undefined) out.views = array(o.views, `${path}.views`, tournamentView, 8);
   if (o.fields !== undefined) out.fields = upserts(o.fields, `${path}.fields`, field, 8);
   if (o.participants !== undefined) {
     out.participants = upserts(o.participants, `${path}.participants`, participant, 512);

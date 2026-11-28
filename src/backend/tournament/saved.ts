@@ -29,6 +29,7 @@ import {
   type SavedTournamentSetup,
   type TournamentState,
 } from '../../shared/types';
+import { computeResults, type ParticipantStats, type TournamentResults } from '../../shared/stats';
 import { EngineError } from '../util/errors';
 import { isRecordKeySafe } from '../../shared/protocol';
 import { isBoolean, isFieldId, isNumber, isRecord, isString } from '../../shared/types';
@@ -79,6 +80,8 @@ export interface SaveTournamentSetupInput {
   /** Identity of the event an auto-filed finished entry belongs to. */
   finishedTournamentId?: string | null;
   finishedAt?: number | null;
+  /** Statistics captured for a finished event. */
+  results?: TournamentResults | null;
 }
 
 /**
@@ -249,6 +252,11 @@ export function sanitiseSavedTournamentSetup(
   if (input.customGroupGames !== undefined) sanitised.customGroupGames = customGroupGames(input.customGroupGames);
 
   if (input.customRounds !== undefined) sanitised.customRounds = customRounds(input.customRounds);
+
+  // Optional like the custom structure: a shelf written before change-of-ends
+  // existed must stay byte-for-byte itself, but a setup that recorded the
+  // choice has to give it back when it is loaded.
+  if (input.sideChange !== undefined) sanitised.sideChange = bool(input.sideChange, false);
 
   return sanitised;
 }
@@ -499,6 +507,8 @@ export function saveTournamentSetup(
 
   if (input.finishedAt !== undefined && input.finishedAt !== null) entry.finishedAt = input.finishedAt;
 
+  if (input.results) entry.results = input.results;
+
   assertUsable(entry);
   library.entries[entry.id] = entry;
 
@@ -523,6 +533,23 @@ export function saveTournamentSetup(
  * the entry carries the tournament id, so the same event can never be filed
  * twice even if two tabs notice the completion at once.
  */
+/**
+ * The change-of-ends choice the event was actually played with.
+ *
+ * `sourceSetup` is a snapshot from creation time: it can predate the option, or
+ * come from a one-click shelf load whose draft had not caught up. The live event
+ * is the authority for what happened on the field, so the Finished shelf takes
+ * the choice from here. Custom tournaments keep it on their matches rather than
+ * on the tournament, hence both reads.
+ */
+function sideChangeOfTournament(state: TournamentState): boolean {
+  if (state.tournament?.sideChange === true) return true;
+
+  return Object.values(state.matches).some(
+    (match) => match.sideChange === true || match.custom?.sideChange === true,
+  );
+}
+
 export function fileFinishedTournament(
   state: TournamentState,
   ctx: Ctx,
@@ -542,9 +569,21 @@ export function fileFinishedTournament(
     (entry) => entry.finishedTournamentId === tournament.id,
   );
 
-  if (already) return already;
-
   const completedAt = tournament.completedAt ?? ctx.now;
+
+  // Entries filed before statistics were archived have no numbers. Fill them on
+  // the next filing pass while the event is still loaded, so the Finished card
+  // becomes useful without the host deleting and re-filing it.
+  if (already) {
+    if (!already.results) {
+      already.results = { ...computeResults(state), generatedAt: completedAt };
+      markDirty(mut);
+    }
+
+    return already;
+  }
+
+
   const day = new Date(completedAt).toISOString().slice(0, 10);
   const base = `${tournament.name || 'Tournament'} · ${day}`;
   let label = base;
@@ -559,14 +598,20 @@ export function fileFinishedTournament(
     suffix += 1;
   }
 
+  // Keep the final statistics with the entry: once this event is replaced by a
+  // new one its matches are gone, and a Finished card with no numbers cannot
+  // answer "who won?" months later.
+  const results = { ...computeResults(state), generatedAt: completedAt };
+
   return saveTournamentSetup(
     state,
     {
       name: label.slice(0, MAX_LABEL),
-      setup: state.sourceSetup,
+      setup: { ...state.sourceSetup, sideChange: sideChangeOfTournament(state) },
       category: 'finished',
       finishedTournamentId: tournament.id,
       finishedAt: completedAt,
+      results,
     },
     ctx,
     mut,
@@ -753,6 +798,53 @@ export function importTournamentSetups(
  * that cannot be made sense of are dropped rather than refusing to start, so a
  * hand-edited file can never take the whole scoreboard down with it.
  */
+/** Rebuild the statistics archived with a finished event from an untrusted file. */
+function sanitiseArchivedResults(value: JsonValue | undefined): TournamentResults | null {
+  if (!isRecord(value) || !Array.isArray(value.rows)) return null;
+
+  const num = (raw: JsonValue | undefined): number => (isNumber(raw) ? raw : 0);
+  const rows: ParticipantStats[] = [];
+
+  for (const raw of value.rows) {
+    if (!isRecord(raw)) continue;
+    const participantId = isString(raw.participantId) ? raw.participantId : '';
+    const name = isString(raw.name) ? raw.name : '';
+
+    if (!participantId || !name) continue;
+
+    rows.push({
+      participantId,
+      name,
+      team: isString(raw.team) ? raw.team : null,
+      seed: isNumber(raw.seed) ? raw.seed : null,
+      played: num(raw.played),
+      wins: num(raw.wins),
+      losses: num(raw.losses),
+      draws: num(raw.draws),
+      pointsFor: num(raw.pointsFor),
+      pointsAgainst: num(raw.pointsAgainst),
+      pointDifference: num(raw.pointDifference),
+      winRate: num(raw.winRate),
+      eliminatedInRound: isNumber(raw.eliminatedInRound) ? raw.eliminatedInRound : null,
+      eliminatedInRoundName: isString(raw.eliminatedInRoundName) ? raw.eliminatedInRoundName : null,
+      place: isNumber(raw.place) ? raw.place : null,
+    });
+  }
+
+  return {
+    tournamentName: isString(value.tournamentName) ? value.tournamentName : '',
+    status: isString(value.status) ? value.status : 'COMPLETED',
+    champion: null,
+    runnerUp: null,
+    thirdPlace: null,
+    finishedMatches: num(value.finishedMatches),
+    totalMatches: num(value.totalMatches),
+    totalPoints: num(value.totalPoints),
+    rows,
+    generatedAt: num(value.generatedAt),
+  };
+}
+
 export function sanitiseSavedTournamentLibrary(
   input: JsonValue | SavedTournamentLibrary | undefined,
 ): SavedTournamentLibrary {
@@ -787,6 +879,10 @@ export function sanitiseSavedTournamentLibrary(
     if (isString(value.finishedTournamentId)) entry.finishedTournamentId = value.finishedTournamentId;
 
     if (isNumber(value.finishedAt)) entry.finishedAt = value.finishedAt;
+
+    const archived = sanitiseArchivedResults(value.results);
+
+    if (archived) entry.results = archived;
     entries[id] = entry;
   }
 

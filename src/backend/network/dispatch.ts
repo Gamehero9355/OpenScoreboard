@@ -63,6 +63,8 @@ import {
   finishMatch,
   pauseMatch,
   releaseFieldClaim,
+  recordShootout,
+  recordShootoutDecision,
   resetMatch,
   reorderQueue,
   resumeMatch,
@@ -665,6 +667,27 @@ export async function dispatchCommand(
         break;
       }
 
+      case 'match.recordShootout': {
+        const match = requireMatch(state, resolveMatchId(state, payload));
+
+        assertOperatorField(scope, match.fieldId);
+        execute((s, c, m) => {
+          recordShootout(s, match.id, c, m);
+        });
+        break;
+      }
+
+      case 'match.shootoutDecision': {
+        const match = requireMatch(state, resolveMatchId(state, payload));
+
+        assertOperatorField(scope, match.fieldId);
+        execute((s, c, m) => {
+          // SAFETY: the command validator already refused any winner but A or B.
+          recordShootoutDecision(s, match.id, payload.winner as 'A' | 'B', c, m);
+        });
+        break;
+      }
+
       case 'match.startOvertime': {
         const match = requireMatch(state, resolveMatchId(state, payload));
 
@@ -1084,6 +1107,7 @@ export async function dispatchCommand(
               fieldsToPlay: Array.isArray(payload.fieldIds) ? strArray(payload, 'fieldIds') : undefined,
               manualOrder: structured<(number | null)[] | undefined>(payload.manualOrder),
               manualMatches: structured<CreateTournamentInput['manualMatches']>(payload.manualMatches) ?? null,
+              sideChange: bool(payload, 'sideChange', false),
               radball: structured<CreateTournamentInput['radball']>(payload.radball) ?? null,
               custom: structured<CreateTournamentInput['custom']>(payload.custom) ?? null,
               sourceSetup: structured<CreateTournamentInput['sourceSetup']>(payload.sourceSetup) ?? null,

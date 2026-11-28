@@ -5,8 +5,15 @@
  * no host/operator scope. The public site gets its own client, its own snapshot
  * and its own subscription.
  */
-import { createContext, useContext, useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useLocalStorage } from '../lib/hooks';
+import { publicViewOptions } from './model';
 import { PublicTournamentClient, type PublicClientSnapshot } from './client';
+
+interface PublicSelection {
+  stored: string;
+  setStored: (value: string) => void;
+}
 
 export const DEFAULT_SYNC_ID = 'hall-1';
 
@@ -18,6 +25,8 @@ export function syncIdFromLocation(): string {
 
 const PublicContext = createContext<PublicTournamentClient | null>(null);
 
+const SelectionContext = createContext<PublicSelection | null>(null);
+
 export function PublicTournamentProvider({
   children,
   syncId,
@@ -26,6 +35,7 @@ export function PublicTournamentProvider({
   syncId?: string;
 }): React.JSX.Element {
   const [client] = useState(() => new PublicTournamentClient({ syncId: syncId ?? syncIdFromLocation() }));
+  const [stored, setStored] = useLocalStorage<string>('tsb.public.tournament', '');
 
   useEffect(() => {
     void client.start();
@@ -51,7 +61,11 @@ export function PublicTournamentProvider({
     };
   }, [client]);
 
-  return <PublicContext.Provider value={client}>{children}</PublicContext.Provider>;
+  return (
+    <PublicContext.Provider value={client}>
+      <SelectionContext.Provider value={{ stored, setStored }}>{children}</SelectionContext.Provider>
+    </PublicContext.Provider>
+  );
 }
 
 export function usePublicClient(): PublicTournamentClient {
@@ -66,4 +80,23 @@ export function usePublicSnapshot(): PublicClientSnapshot {
   const client = usePublicClient();
 
   return useSyncExternalStore(client.subscribe, client.getSnapshot, client.getSnapshot);
+}
+
+/**
+ * Which of the mirrored tournaments the visitor is looking at. The choice is
+ * device-local and survives reloads; no command is sent from the public site.
+ */
+export function usePublicViews() {
+  const { publicState } = usePublicSnapshot();
+  const selection = useContext(SelectionContext);
+
+  if (!selection) throw new Error('PublicTournamentProvider is missing');
+
+  const options = useMemo(() => (publicState ? publicViewOptions(publicState) : []), [publicState]);
+
+  const selected = options.some((option) => option.key === selection.stored)
+    ? selection.stored
+    : (options[0]?.key ?? '');
+
+  return { options, selected, setSelected: selection.setStored };
 }

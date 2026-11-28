@@ -3,13 +3,11 @@
  *
  * A Radball competition is ranked group by group, so its standings are the
  * official tables -- the generic participant statistics would flatten groups
- * that never meet each other. That leaves exactly one thing worth putting on
- * this tab: every game the competition has. The tables those games produced
- * answer a different question and are on the Standings tab; everything else that
- * used to sit here -- participant statistics, the bracket tree, the
- * final-ranking list, the export buttons -- answers a question that belongs to
- * another page, and carrying it is what buried those two answers under a
- * screenful of controls.
+ * that never meet each other. The same is true of a custom tournament with
+ * several groups. Both therefore show one table per group here, alongside the
+ * games those tables were played from; a switch hides them when a hall only
+ * wants the fixture list. The data is never recomputed on this page -- the
+ * tables are server state, so every screen reads the same numbers.
  *
  * Every other format falls through to the generic report below, which is
  * derived from the live bracket and therefore already correct mid-tournament.
@@ -22,7 +20,7 @@ import { computeResults } from '../../shared/stats';
 import { resultsCsv } from '../../shared/exports';
 import { useTournamentChoice } from '../lib/tournamentChoice';
 import { asTranslate, useI18n } from '../lib/useI18n';
-import { competitionProgress, gamesForResults, roundNameLabel } from '../lib/radball';
+import { competitionProgress, gamesForResults, roundNameLabel, shootoutScore } from '../lib/radball';
 import { live } from '../lib/live';
 import { navigate } from '../lib/router';
 import { downloadBlob, formatDateTime, formatTime } from '../lib/util';
@@ -32,6 +30,8 @@ import { CrestWithName } from '../components/TeamCrest';
 import { GamesTable } from '../components/GamesTable';
 import { CustomTieBanner } from '../components/CustomTieBanner';
 import { TournamentPicker } from '../components/TournamentPicker';
+import { RadballStandings } from '../components/RadballStandings';
+import { CustomStandings } from '../components/CustomStandings';
 import { CustomPlaceTieBanner } from '../components/CustomPlaceTieBanner';
 import { EndMatchDialog, ScoreCorrectionDialog } from '../components/dialogs';
 import { IconDownload } from '../components/icons';
@@ -50,6 +50,7 @@ export function ResultsPage() {
   const { locale, t } = useI18n();
   const [sort, setSort] = useState<SortKey>('place');
   const [showStats, setShowStats] = useState(true);
+  const [showGroups, setShowGroups] = useState(true);
   const [showBracket, setShowBracket] = useState(false);
   const [filter, setFilter] = useState('');
   // A played game can still be corrected from its history row. The dialog
@@ -126,13 +127,9 @@ export function ResultsPage() {
   const outright = results.status === 'COMPLETED' && results.champion;
 
   // A Radball competition is only ever ranked group by group. The generic
-  // report would merge teams into one ranking that the rules never produce --
-  // and it is not what this tab is for either. So this tab is the games.
-  //
-  // The group tables that used to sit below them are on the Standings tab now.
-  // They are a different question ("where does everyone stand", not "what has
-  // been played"), and holding both meant a page you had to scroll to find
-  // either -- on the one screen a hall reads between games.
+  // report would merge teams into one ranking that the rules never produce, so
+  // a multi-group event gets its own tables below the games. One group needs no
+  // split: its table is the whole competition and lives on the Standings tab.
   if (state.radball) {
     return (
       <div className="scroll stack g4">
@@ -146,11 +143,18 @@ export function ResultsPage() {
             </Badge>
           }
           progress={{ done: progress.finished, total: progress.total, label: t('results.played') }}
+          actions={
+            state.radball.groupOrder.length > 1 ? (
+              <Switch checked={showGroups} onChange={setShowGroups} label={t('results.groupStatistics')} />
+            ) : null
+          }
         />
 
         <Panel title={`${t('results.title')} (${games.length})`} flush>
           <GamesTable state={state} games={games} />
         </Panel>
+
+        {showGroups && state.radball.groupOrder.length > 1 ? <RadballStandings state={state} /> : null}
       </div>
     );
   }
@@ -171,6 +175,9 @@ export function ResultsPage() {
           <>
             <TournamentPicker options={options} value={choice} onChange={setChoice} />
             <Switch checked={showStats} onChange={setShowStats} label={t('results.statistics')} />
+            {state.custom && state.custom.groupOrder.length > 1 ? (
+              <Switch checked={showGroups} onChange={setShowGroups} label={t('results.groupStatistics')} />
+            ) : null}
             <Switch checked={showBracket} onChange={setShowBracket} label={t('results.showBracket')} />
             <Button
               size="sm"
@@ -203,6 +210,9 @@ export function ResultsPage() {
       />
 
       <div className="stack g4">
+        {showGroups && state.custom && state.custom.groupOrder.length > 1 ? (
+          <CustomStandings state={state} showPlaces={false} />
+        ) : null}
         {showStats ? (
           <Panel
             title={t('results.participantStats')}
@@ -312,6 +322,15 @@ export function ResultsPage() {
                   {history.map((match) => {
                     const reopened = isReopenedByCorrection(match);
 
+                    const shootout = match.shootoutDecision
+                      ? { a: match.shootoutDecision.a, b: match.shootoutDecision.b }
+                      : match.radball?.shootout?.decided
+                        ? {
+                            a: shootoutScore(match.radball.shootout).a.hits,
+                            b: shootoutScore(match.radball.shootout).b.hits,
+                          }
+                        : null;
+
                     return (
                       <tr key={match.id}>
                         <td className="mono small">{formatTime(resultTimestamp(match), locale)}</td>
@@ -329,6 +348,11 @@ export function ResultsPage() {
                             <Badge tone="accent" title={t('results.overtimeBadge')}>
                               {t('custom.overtimeShort')}
                             </Badge>
+                          ) : null}
+                          {shootout ? (
+                            <Badge tone="warn" title={t('results.shootoutBadge')}>
+                              {t('custom.shootoutShort')}
+                            </Badge>
                           ) : null}{' '}
                           {match.scoreA} : {match.scoreB}
                           {match.halftimeScore ? (
@@ -342,6 +366,12 @@ export function ResultsPage() {
                               {' '}
                               ({match.scoreA - match.overtime.regulationA} :{' '}
                               {match.scoreB - match.overtime.regulationB})
+                            </span>
+                          ) : null}
+                          {shootout ? (
+                            <span className="results__half" title={t('results.shootoutScore')}>
+                              {' '}
+                              ({shootout.a} : {shootout.b})
                             </span>
                           ) : null}
                         </td>
