@@ -13,7 +13,6 @@ import type { FieldId, TournamentState } from '../../shared/types';
 import { fieldDisplayName, isRealMatch, nameOf } from '../../shared/matchUtils';
 import { asTranslate, useI18n } from '../lib/useI18n';
 import { cx } from '../lib/util';
-import { useMatchStateLabel } from '../components/primitives';
 import { ClockPhaseLabel, DisplayArena, DisplayRows, MatchClock } from '../components/scoreboard';
 
 export function PublicScoreboards({
@@ -24,7 +23,6 @@ export function PublicScoreboards({
   fieldIds: FieldId[];
 }): JSX.Element {
   const { t } = useI18n();
-  const stateLabel = useMatchStateLabel();
   const single = fieldIds.length === 1;
 
   return (
@@ -46,17 +44,7 @@ export function PublicScoreboards({
             <header className="disp-board__head">
               <span className="disp-board__field">{label}</span>
               <span className="disp-board__meta">
-                {match ? (
-                  <>
-                    <span className="disp-board__round">
-                      {match.roundName} · {t('dialog.matchLabel', { n: match.position + 1 })}
-                      {match.isThirdPlace ? ` · ${t('round.thirdPlace')}` : ''}
-                    </span>
-                    <span className={cx('disp-state', `disp-state--${match.state}`)}>{stateLabel(match.state)}</span>
-                  </>
-                ) : (
-                  <span className="disp-state disp-state--WAITING">{t('disp.noMatch')}</span>
-                )}
+                {match ? null : <span className="disp-state disp-state--WAITING">{t('disp.noMatch')}</span>}
               </span>
             </header>
 

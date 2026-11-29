@@ -13,7 +13,7 @@
  * derived from the live bracket and therefore already correct mid-tournament.
  */
 import { useMemo, useState } from 'react';
-import type { Match } from '../../shared/types';
+import type { Match, TournamentState } from '../../shared/types';
 import { isOneOf } from '../../shared/types';
 import { fieldName, isRealMatch, isReopenedByCorrection, logoOf, nameOf, resultTimestamp } from '../../shared/matchUtils';
 import { computeResults } from '../../shared/stats';
@@ -35,6 +35,47 @@ import { CustomStandings } from '../components/CustomStandings';
 import { CustomPlaceTieBanner } from '../components/CustomPlaceTieBanner';
 import { EndMatchDialog, ScoreCorrectionDialog } from '../components/dialogs';
 import { IconDownload } from '../components/icons';
+
+/** Host control for teams that do not show up but must stay in the draw. */
+function AbsentTeamsPanel({ state }: { state: TournamentState }) {
+  const { t } = useI18n();
+  const [busy, setBusy] = useState<string | null>(null);
+
+  const participants = state.participantOrder
+    .map((id) => state.participants[id])
+    .filter((participant): participant is NonNullable<typeof participant> => Boolean(participant));
+
+  if (participants.length === 0) return null;
+
+  const setSick = (id: string, sick: boolean) => {
+    setBusy(id);
+
+    void live.command('participant.update', { id, sick }).then((result) => {
+      setBusy(null);
+
+      if (!result.ok) live.pushToast('error', result.error ?? t('err.generic'));
+    });
+  };
+
+  return (
+    <Panel title={t('results.absentTitle')}>
+      <p className="hint">{t('results.absentHint')}</p>
+      <div className="stack g1">
+        {participants.map((participant) => (
+          <div className="between wrap g2" key={participant.id}>
+            <CrestWithName logo={participant.logo} name={participant.name} size="sm" />
+            <Switch
+              checked={participant.sick === true}
+              disabled={busy === participant.id}
+              onChange={(value) => setSick(participant.id, value)}
+              label={t('setup.sick')}
+            />
+          </div>
+        ))}
+      </div>
+    </Panel>
+  );
+}
 
 type SortKey = 'place' | 'wins' | 'pointsFor' | 'winRate' | 'name';
 
@@ -150,6 +191,8 @@ export function ResultsPage() {
           }
         />
 
+        <AbsentTeamsPanel state={state} />
+
         <Panel title={`${t('results.title')} (${games.length})`} flush>
           <GamesTable state={state} games={games} />
         </Panel>
@@ -208,6 +251,8 @@ export function ResultsPage() {
           { label: t('results.generated'), value: formatDateTime(results.generatedAt, locale) },
         ]}
       />
+
+      <AbsentTeamsPanel state={state} />
 
       <div className="stack g4">
         {showGroups && state.custom && state.custom.groupOrder.length > 1 ? (

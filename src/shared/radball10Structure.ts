@@ -41,7 +41,7 @@
  * ships with it.
  */
 import type { RadballDependency, RadballFinalKey, RadballMatchType, TournamentState } from './types';
-import { ordinal } from './matchUtils';
+import { ordinal } from './ordinal';
 
 /** One dependency endpoint: a group position, or a semifinal's winner/loser. */
 export type Radball10SlotSpec =

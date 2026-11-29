@@ -14,13 +14,20 @@
  */
 import { useEffect, useMemo, useState } from 'react';
 import type { FieldId, Match, TournamentState } from '../../shared/types';
-import { fieldDisplayName, logoOf, matchAtBreak, nameOf } from '../../shared/matchUtils';
+import {
+  fieldDisplayName,
+  logoOf,
+  matchAtBreak,
+  nameOf,
+  nextMatchForField,
+  stateForField,
+} from '../../shared/matchUtils';
 import { computeResults, type TournamentResults } from '../../shared/stats';
 import { useBreakRemaining, useNow } from '../lib/hooks';
 import { clubLogoSrc, useLogos } from '../lib/logos';
 import { intlTag } from '../lib/i18n';
 import { asTranslate, useI18n } from '../lib/useI18n';
-import { competitionFixtures, competitionProgress, gamesForResults, groupNameLabel, isOnNow, roundNameLabel } from '../lib/radball';
+import { competitionFixtures, competitionProgress, gamesForResults, isOnNow, roundNameLabel } from '../lib/radball';
 import { cx, formatClock, formatTime } from '../lib/util';
 import { Empty, MatchStateBadge, useMatchStateLabel } from './primitives';
 import { MatchClock, DigitalReadout, sidesOf } from './scoreboard';
@@ -75,14 +82,13 @@ function tournamentName(state: TournamentState): string {
  * The pause notice, with the game that is stopping.
  *
  * "PAUSE" on its own tells the hall that the game stopped and nothing else.
- * What the hall wants to know then is where *that game* stands: the two teams
- * playing, their position in the table they belong to, and the score they are
- * playing. Not the whole table -- a break lasts a couple of minutes, and the
- * race the other groups are running is not the race the people in front of this
- * screen are watching.
+ * What the hall wants to know then is the game itself: the two teams playing
+ * and the score they are playing. The tables can wait -- a break lasts a
+ * couple of minutes, and the race the other groups are running is not the
+ * race the people in front of this screen are watching.
  *
  * So it is the game on *this* display's field: two fields run two groups in
- * parallel, and the other group's table would be a different answer to the
+ * parallel, and the other group's game would be a different answer to the
  * same question.
  */
 function PauseScreen({
@@ -96,11 +102,42 @@ function PauseScreen({
 }) {
   const { t } = useI18n();
   const text = (message ?? state.settings.displayMessage ?? '').trim();
-  const game = useMemo(() => playingGameFor(state, fieldIds), [state, fieldIds]);
+  // A field can be showing a parked tournament: its matches live in that field's
+  // own state view, not in the global one. Read the game from the same view the
+  // score board uses, or the pause notice ends up with no game to show.
+
+  const paused = useMemo(() => {
+    for (const fieldId of fieldIds) {
+      const fieldState = stateForField(state, fieldId);
+      const game = playingGameFor(fieldState, [fieldId]);
+
+      if (game) return { fieldId, state: fieldState, game };
+    }
+
+    return null;
+  }, [state, fieldIds]);
+
+  const game = paused?.game ?? null;
   // The break counts itself down on the wall, so the hall can see how long
   // the pause has been running.
-  const breakMatch = useMemo(() => matchAtBreak(state, fieldIds), [state, fieldIds]);
-  const breakMs = useBreakRemaining(breakMatch);
+
+  const breakMs = useBreakRemaining(
+    paused ? matchAtBreak(paused.state, [paused.fieldId]) : matchAtBreak(state, fieldIds),
+  );
+
+  // What the hall prepares for while the game is stopped: the fixture behind
+  // this one in the same field's queue.
+  const nextUp = useMemo(() => {
+    if (!paused) return null;
+    const match = nextMatchForField(paused.state, paused.fieldId, paused.game.match.id);
+
+    if (!match) return null;
+
+    return {
+      a: nameOf(paused.state, match.participantAId),
+      b: nameOf(paused.state, match.participantBId),
+    };
+  }, [paused]);
 
   return (
     <div className={cx('dsp dsp--pause', game && 'dsp--pause--game')}>
@@ -110,35 +147,33 @@ function PauseScreen({
           {formatClock(breakMs)}
         </span>
       ) : null}
-      <span className="dsp__subject">{tournamentName(state)}</span>
       {text ? <p className="dsp__message">{text}</p> : null}
-      {game ? <PlayingGamePanel state={state} game={game} /> : null}
+      {paused && game ? <PlayingGamePanel state={paused.state} game={game} nextUp={nextUp} /> : null}
     </div>
   );
 }
 
 /**
- * The game being played, and where its two teams stand.
- *
- * The two sides face each other with the live score between them, the way the
- * score board shows them, and each side carries the number that answers "where
- * do they stand": its place in the table.
+ * The game being played, as a bare duel: the two team names flank the live
+ * score exactly the way the score board shows them. No table heading, no field
+ * label and no standing record -- at a break the hall wants the game itself,
+ * not the paperwork around it. The next fixture on the field sits underneath
+ * as a quiet line, so the hall knows what to get ready for.
  */
-function PlayingGamePanel({ state, game }: { state: TournamentState; game: PlayingGame }) {
+function PlayingGamePanel({
+  state,
+  game,
+  nextUp,
+}: {
+  state: TournamentState;
+  game: PlayingGame;
+  nextUp: { a: string; b: string } | null;
+}) {
   const { t } = useI18n();
-  const say = asTranslate(t);
   const match = game.match;
 
   return (
     <section className="dsp__game">
-      <header className="dsp__game-head">
-        <h2 className="dsp__title">{game.groupName ? groupNameLabel(game.groupName, say) : t('nav.standings')}</h2>
-        {game.fieldId ? (
-          <span className="dsp__subject">
-            {fieldDisplayName(state.fields[game.fieldId]?.name, game.fieldId, say)}
-          </span>
-        ) : null}
-      </header>
       <div className="dsp__game-duel">
         <GameSide state={state} side={game.home} />
         <span className="dsp__game-score tnum">
@@ -146,34 +181,28 @@ function PlayingGamePanel({ state, game }: { state: TournamentState; game: Playi
         </span>
         <GameSide state={state} side={game.away} />
       </div>
+      {nextUp ? (
+        <div className="dsp__next">
+          <span className="dsp__next-label">{t('queue.upNext')}</span>
+          <div className="dsp__next-teams">
+            <span className="dsp__next-side dsp__next-side--a">{nextUp.a}</span>
+            <span className="dsp__next-vs">{t('setup.custom.vs')}</span>
+            <span className="dsp__next-side dsp__next-side--b">{nextUp.b}</span>
+          </div>
+        </div>
+      ) : null}
     </section>
   );
 }
 
-/**
- * One side of the game: its name and its record.
- *
- * The place in the table belongs to the record underneath, not in front of the
- * name: a number stuck to a team name reads as a shirt number.
- */
+/** One side of the duel: its crest and name, with no table record underneath. */
 function GameSide({ state, side }: { state: TournamentState; side: SideStanding | null }) {
-  const { t } = useI18n();
-
   if (!side || !side.teamId) return <span className="dsp__game-side" />;
 
   return (
     <div className="dsp__game-side">
       <TeamCrest logo={logoOf(state, side.teamId)} size="xl" />
       <span className="dsp__game-name">{nameOf(state, side.teamId)}</span>
-      {/* The standing in the table's own shorthand: "Platz 3 · MP 1 · Pkt. 1".
-          Spelling the record out would need a plural in every language --
-          "1 Spiele" is wrong in German -- and the abbreviations are what the
-          standings table itself prints, so the wall and the table speak the
-          same language. */}
-      <span className="dsp__game-record">
-        {side.rank !== null ? `${t('results.rank')} ${side.rank} · ` : null}MP {side.played} ·{' '}
-        {t('results.pts')} {side.points ?? '—'}
-      </span>
     </div>
   );
 }

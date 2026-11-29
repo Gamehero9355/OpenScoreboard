@@ -54,6 +54,7 @@ import {
 } from '../lib/saved';
 import {
   ageGroupLabel,
+  csvCell,
   libraryParticipantLines,
   libraryRosterLines,
   splitCsvLine,
@@ -233,6 +234,8 @@ export interface ParsedRadballTeam {
   logo: string | null;
   fieldId?: string | null;
   line?: number;
+  /** Absent but kept in the draw; its games are awarded 0:5 against it. */
+  sick: boolean;
 }
 
 export interface ParsedParticipant {
@@ -244,6 +247,99 @@ export interface ParsedParticipant {
   logo: string | null;
   fieldId?: string | null;
   line?: number;
+  /** Absent but kept in the draw; its games are awarded 0:5 against it. */
+  sick: boolean;
+}
+
+/** One editable row in the wizard's team list. */
+export interface RosterRow {
+  cells: string[];
+  sick: boolean;
+}
+
+/** The last column of a roster line carries the absence mark. */
+export const SICK_COLUMN = {
+  participants: 4,
+  radball: 5,
+} as const;
+
+export function rosterRowsToText(rows: RosterRow[], sickColumn: number): string {
+  return rows
+    .map((row) => {
+      const cells = [...row.cells];
+
+      while (cells.length <= sickColumn) cells.push('');
+      cells[sickColumn] = row.sick ? 'sick' : '';
+
+      return cells.map(csvCell).join(',');
+    })
+    .join('\n');
+}
+
+/** One editable card per team, instead of a wall of comma-separated text. */
+function RosterRowEditor({
+  rows,
+  columns,
+  onChange,
+}: {
+  rows: RosterRow[];
+  columns: { label: string; placeholder?: string }[];
+  onChange: (rows: RosterRow[]) => void;
+}) {
+  const { t } = useI18n();
+
+  const change = (index: number, patch: Partial<RosterRow>) =>
+    onChange(rows.map((row, i) => (i === index ? { ...row, ...patch } : row)));
+
+  return (
+    <div className="stack g2">
+      {rows.map((row, index) => (
+        <div className="roster-row" key={index}>
+          <span className="roster-row__no tnum" aria-hidden="true">
+            {index + 1}
+          </span>
+          {row.cells.map((cell, cellIndex) => (
+            <input
+              key={cellIndex}
+              className="input input--sm roster-row__cell"
+              value={cell}
+              placeholder={columns[cellIndex]?.placeholder}
+              aria-label={`${columns[cellIndex]?.label ?? ''} ${index + 1}`}
+              onChange={(event) => {
+                const cells = [...row.cells];
+
+                cells[cellIndex] = event.target.value;
+                change(index, { cells });
+              }}
+            />
+          ))}
+          <label className="roster-row__sick" title={t('setup.sickHint')}>
+            <input
+              type="checkbox"
+              checked={row.sick}
+              onChange={(event) => change(index, { sick: event.target.checked })}
+            />
+            {t('setup.sick')}
+          </label>
+          <Button
+            size="sm"
+            tone="ghost"
+            aria-label={t('setup.removeTeam', { n: index + 1 })}
+            onClick={() => onChange(rows.filter((_, i) => i !== index))}
+          >
+            ×
+          </Button>
+        </div>
+      ))}
+      <Button
+        size="sm"
+        tone="ghost"
+        onClick={() => onChange([...rows, { cells: columns.map(() => ''), sick: false }])}
+      >
+        {t('setup.addTeam')}
+      </Button>
+    </div>
+  );
 }
 
 /**
@@ -530,6 +626,7 @@ const hasLegacyClubColumn = cells.length >= 4;
         : [(cells[1] ?? '').trim(), (cells[2] ?? '').trim()],
       logo,
       line: index + 1,
+      sick: /^sick$/i.test((cells[5] ?? '').trim()),
     });
   });
 
@@ -559,6 +656,7 @@ export function parseParticipants(raw: string): ParsedParticipant[] {
       checkedIn: true,
       logo,
       line: index + 1,
+      sick: /^sick$/i.test((cells[4] ?? '').trim()),
     });
   });
 
@@ -1065,6 +1163,7 @@ seed: null,
       players: team.players,
       logo: team.logo,
       fieldId: team.fieldId ?? null,
+      sick: team.sick,
     }));
 
     const finalRound =
@@ -1173,6 +1272,7 @@ seed: null,
       checkedIn: participant.checkedIn,
       logo: participant.logo,
       fieldId: null,
+      sick: participant.sick,
     }));
 
     const groupGames: { a: number; b: number }[] = [];
@@ -1401,6 +1501,7 @@ seed: null,
       checkedIn: participant.checkedIn,
       logo: participant.logo,
       fieldId: participant.fieldId ?? null,
+      sick: participant.sick,
     }));
 
     return {
@@ -1479,6 +1580,7 @@ seed: null,
     checkedIn: participant.checkedIn,
     logo: participant.logo,
     fieldId: participant.fieldId ?? null,
+    sick: participant.sick,
   }));
 
   const payload: TournamentCreatePayload = {
@@ -2416,6 +2518,45 @@ const beginEdit = (entry: SavedTournamentEntry) => {
   }
 
   const activeRosterRows = rosterRowsPerField[activeRosterField] ?? [];
+
+  const genericRosterRows = useMemo<RosterRow[]>(
+    () =>
+      draft.format === 'radball'
+        ? []
+        : parseParticipants(draft.fieldBulk[activeRosterField] ?? '').map((row) => ({
+            cells: [
+              row.name,
+              row.team ?? '',
+              row.seed === null ? '' : String(row.seed),
+              row.logo ?? '',
+              '',
+            ],
+            sick: row.sick,
+          })),
+    [draft.format, draft.fieldBulk, activeRosterField],
+  );
+
+  const radballRosterRows = useMemo<RosterRow[]>(
+    () =>
+      draft.format !== 'radball'
+        ? []
+        : parseRadballTeams(draft.radballBulk[activeRosterField] ?? '').map((row) => ({
+            cells: [row.name, row.club ?? '', row.players[0], row.players[1], row.logo ?? '', ''],
+            sick: row.sick,
+          })),
+    [draft.format, draft.radballBulk, activeRosterField],
+  );
+
+  const commitRosterRows = (rows: RosterRow[]) => {
+    const bulk = draft.format === 'radball' ? draft.radballBulk : draft.fieldBulk;
+
+    setRoster(
+      bulk,
+      activeRosterField,
+      rosterRowsToText(rows, draft.format === 'radball' ? SICK_COLUMN.radball : SICK_COLUMN.participants),
+    );
+  };
+
   /* The panel lists every problem in the whole roster, not only the open tab:
      "Next" is refused for a bad row on Field 4 while the host is looking at
      Field 1, and a list that only covered the visible tab would then be empty --
@@ -2929,28 +3070,29 @@ onLoad={loadSetup}
                   })}
                 </div>
                 <div id="roster-panel" role="tabpanel" aria-labelledby={`roster-tab-${activeRosterField + 1}`} className="stack g2">
-                  <label className="label" htmlFor="roster-input">
+                  <span className="label">
                     {draft.format === 'radball'
-                      ? t('setup.rosterLabelRadball')
-                      : t('setup.rosterLabelParticipants')}
-                  </label>
-                  <textarea
-                    id="roster-input"
-                    className="textarea setup-roster"
-                    value={draft.format === 'radball'
-                      ? (draft.radballBulk[activeRosterField] ?? '')
-                      : (draft.fieldBulk[activeRosterField] ?? '')}
-                    onChange={(event) => setRoster(
-                      draft.format === 'radball' ? draft.radballBulk : draft.fieldBulk,
-                      activeRosterField,
-                      event.target.value,
-                    )}
-                    rows={12}
-                    spellCheck={false}
-                    aria-describedby="roster-format roster-summary"
-                    placeholder={draft.format === 'radball'
-                      ? 'RV Gärtringen I,Max Mustermann,Alexander Muster\nRV Süd I,Anna Weber,Lena Hoffmann'
-                      : t('setup.rosterExample')}
+                      ? t('setup.rosterLabelRadballRows')
+                      : t('setup.rosterLabelParticipantsRows')}
+                  </span>
+                  <RosterRowEditor
+                    rows={draft.format === 'radball' ? radballRosterRows : genericRosterRows}
+                    columns={
+                      draft.format === 'radball'
+                        ? [
+                            { label: t('setup.colTeam'), placeholder: 'RV Gärtringen I' },
+                            { label: t('setup.colPlayer1'), placeholder: t('setup.colPlayer1') },
+                            { label: t('setup.colPlayer2'), placeholder: t('setup.colPlayer2') },
+                            { label: t('setup.colCrest') },
+                          ]
+                        : [
+                            { label: t('setup.colName'), placeholder: t('setup.colName') },
+                            { label: t('setup.colClub'), placeholder: t('setup.colClub') },
+                            { label: t('setup.colSeed'), placeholder: t('setup.colSeed') },
+                            { label: t('setup.colCrest') },
+                          ]
+                    }
+                    onChange={commitRosterRows}
                   />
                   <p className="hint" id="roster-format">
                     {draft.radballSetupMode === 'ten-team' && draft.format === 'radball'
@@ -4516,18 +4658,29 @@ function CustomGroupsStep({
               onChange={(event) => patch(index, { name: event.target.value })}
               placeholder={t('setup.custom.groupNamePlaceholder')}
             />
-            <label className="setup-draw-slot">
+            <div className="setup-draw-slot">
               <span className="label">{t('setup.custom.groupTeams')}</span>
-              <textarea
-                className="textarea setup-roster"
-                value={group.csv}
-                rows={Math.max(4, teamCount + 1)}
-                spellCheck={false}
-                placeholder={t('setup.rosterExample')}
-                onChange={(event) => patch(index, { csv: event.target.value })}
+              <RosterRowEditor
+                rows={parseParticipants(group.csv).map((row) => ({
+                  cells: [
+                    row.name,
+                    row.team ?? '',
+                    row.seed === null ? '' : String(row.seed),
+                    row.logo ?? '',
+                    '',
+                  ],
+                  sick: row.sick,
+                }))}
+                columns={[
+                  { label: t('setup.colName'), placeholder: t('setup.colName') },
+                  { label: t('setup.colClub'), placeholder: t('setup.colClub') },
+                  { label: t('setup.colSeed'), placeholder: t('setup.colSeed') },
+                  { label: t('setup.colCrest') },
+                ]}
+                onChange={(rows) => patch(index, { csv: rosterRowsToText(rows, SICK_COLUMN.participants) })}
               />
               <span className="hint">{t('setup.custom.groupTeamsHint')}</span>
-            </label>
+            </div>
             <label className="setup-draw-slot">
               <span className="label">{t('setup.custom.groupField')}</span>
               <select

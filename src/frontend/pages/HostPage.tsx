@@ -18,6 +18,7 @@ import {
   hasHomeRosters,
   homeFieldOf,
   isOnField,
+  logoOf,
   isRealMatch,
   clock,
   matchTitle,
@@ -53,6 +54,8 @@ import { openDecisionMatches } from '../lib/radball';
 import { CustomTieBanner } from '../components/CustomTieBanner';
 import { CustomPlaceTieBanner } from '../components/CustomPlaceTieBanner';
 import { eventLine } from '../lib/eventText';
+import { CrestWithName } from '../components/TeamCrest';
+import { decidedPlaces, placesDecidedBy } from '../../shared/placeUtils';
 
 interface DialogState {
   kind: 'assign' | 'end' | 'correct' | 'override' | 'schedule' | 'unassign' | 'qr' | 'swap';
@@ -282,12 +285,7 @@ export function HostPage() {
               will be played. Nothing else in the app needs this because every
               other format derives its fixtures from the draw. */}
           {isManualSchedule(state) ? (
-            <SchedulePanel
-              state={state}
-              isAdmin={isAdmin}
-              onEdit={(match) => setDialog({ kind: 'schedule', match })}
-              onAdd={() => setDialog({ kind: 'schedule', match: null })}
-            />
+            <PlacesPanel state={state} />
           ) : isCustomTournament(state) ? (
             /* The custom tournament's structure was authored in the wizard, so
                the desk reads it back instead of offering edits: groups, rounds,
@@ -672,86 +670,33 @@ function isCustomTournament(state: TournamentState): boolean {
 }
 
 /**
- * Every fixture of a manual schedule, in the order the host will play them.
+ * Which team has taken which place, in the desk's side rail.
  *
- * This is the edit surface the format promises: the tree shows the same matches
- * as a picture, but a picture cannot be edited. Each row names the two teams,
- * the round it belongs to and where it sits, and opens the dialog the wizard's
- * builder uses -- so a host who forgot a pairing at half past nine adds it here
- * rather than recreating the event.
+ * Only places that have actually been handed out are listed: a knockout settles
+ * 1/2 at the final and 3/4 at the bronze match, the other formats record each
+ * pair on their own ranking rows. An unfinished event simply has fewer rows.
  */
-function SchedulePanel({
-  state,
-  isAdmin,
-  onEdit,
-  onAdd,
-}: {
-  state: TournamentState;
-  isAdmin: boolean;
-  onEdit: (match: Match) => void;
-  onAdd: () => void;
-}) {
+function PlacesPanel({ state }: { state: TournamentState }) {
   const { t } = useI18n();
 
-  // The host's own queue order, not the tree's: this list is meant to be read
-  // top to bottom as "what is coming next".
-  const matches = useMemo(
-    () => state.matchOrder.map((id) => state.matches[id]).filter((match): match is Match => Boolean(match)),
-    [state],
-  );
-
-  const played = matches.filter((match) => match.state === 'FINISHED').length;
+  const places = useMemo(() => decidedPlaces(state), [state]);
 
   return (
-    <Panel
-      title={`${t('setup.scheduleReview')} (${matches.length})`}
-      flush
-      actions={
-        isAdmin ? (
-          <Button size="sm" tone="primary" onClick={onAdd} title={t('host.scheduleAddHint')}>
-            {t('setup.scheduleAdd')}
-          </Button>
-        ) : null
-      }
-    >
-      {matches.length === 0 ? (
-        <Empty>{t('setup.scheduleEmpty')}</Empty>
+    <Panel title={`${t('host.decidedPlaces')} (${places.length})`} flush>
+      {places.length === 0 ? (
+        <Empty>{t('host.noDecidedPlaces')}</Empty>
       ) : (
         <div className="compact-list scroll" style={{ maxHeight: '28vh' }}>
-          {matches.map((match) => {
-            const field = match.fieldId ? state.fields[match.fieldId] : null;
-
-            return (
-              <button
-                type="button"
-                key={match.id}
-                className={cx('compact-list__row', 'compact-list__row--pick')}
-                disabled={!isAdmin}
-                onClick={() => onEdit(match)}
-              >
-                <span className="tiny faint nowrap">{match.roundName}</span>
-                <span className="grow nowrap">
-                  {nameOf(state, match.participantAId)} <span className="faint">vs</span>{' '}
-                  {nameOf(state, match.participantBId)}
-                </span>
-                <span className="tiny faint nowrap">
-                  {match.fieldId
-                    ? fieldDisplayName(field?.name, match.fieldId, asTranslate(t))
-                    : t('setup.scheduleFieldAny')}
-                </span>
-                <MatchStateBadge state={match.state} />
-              </button>
-            );
-          })}
+          {places.map(({ place, teamId }) => (
+            <div className="compact-list__row" key={`${place}-${teamId}`}>
+              <Badge tone={place === 1 ? 'done' : 'neutral'}>{t('host.place', { n: place })}</Badge>
+              <span className="grow nowrap">
+                <CrestWithName logo={logoOf(state, teamId)} name={nameOf(state, teamId)} size="sm" />
+              </span>
+            </div>
+          ))}
         </div>
       )}
-      {matches.length > 0 ? (
-        <div className="panel__foot">
-          <span className="small faint">
-            {t('host.scheduleProgress', { played, total: matches.length })}
-          </span>
-        </div>
-      ) : null}
     </Panel>
   );
 }
@@ -764,9 +709,8 @@ function SchedulePanel({
  * that mixes two rosters. Another field's matches are never listed, so what is
  * under Field 1 is Field 1's queue and cannot be played from Field 2's tab.
  *
- * For a manual schedule the same question -- "what is coming up?" -- is answered
- * by the schedule panel above, which is the host's own fixture list rather than
- * a field's view of it.
+ * The panel below the queue answers the other question -- who has taken which
+ * place -- from the results the desk has already recorded.
  */
 export function QueuePanel({
   state,
@@ -895,6 +839,7 @@ function QueueRow({
   // unsure which field is actually running it.
   const placed = isOnField(state, match);
   const shared = homeFieldOf(state, match) === null && !placed;
+  const places = placesDecidedBy(state, match);
 
   return (
     <div
@@ -920,6 +865,11 @@ function QueueRow({
         </div>
       </div>
       <div className="queue__actions">
+        {places ? (
+          <Badge tone="accent" title={t('queue.decidesPlace')}>
+            {t('roundName.placePair', { a: places[0], b: places[1] })}
+          </Badge>
+        ) : null}
         {upNext ? <Badge tone="warn">{t('queue.upNext')}</Badge> : null}
         {!upNext || match.state !== 'READY' ? <MatchStateBadge state={match.state} /> : null}
         {isAdmin && playable && !match.fieldId ? (

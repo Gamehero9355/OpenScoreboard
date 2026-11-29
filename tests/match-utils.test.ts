@@ -12,6 +12,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Match, MatchState, ScoreAction, TimerState } from '../src/shared/types';
 import {
+  canEditClock,
   isReopenedByCorrection,
   periodElapsedSec,
   periodLeftSec,
@@ -97,6 +98,28 @@ describe('periodElapsedSec', () => {
   it('counts only this half once the second one starts', () => {
     const second = timer({ period: 2, elapsedMs: 320_000, periodStartElapsedMs: 300_000 });
     expect(periodElapsedSec(second, NOW)).toBe(20);
+  });
+});
+
+describe('canEditClock', () => {
+  function match(state: MatchState, clock: TimerState): Match {
+    // SAFETY: the helper only reads these two fields; the rest is irrelevant.
+    return { state, timer: clock } as Match;
+  }
+
+  it('edits a half only while its clock is stopped', () => {
+    expect(canEditClock(match('RUNNING', timer({ running: true, anchorAt: NOW })))).toBe(false);
+    expect(canEditClock(match('PAUSED', timer()))).toBe(true);
+    expect(canEditClock(match('READY', timer()))).toBe(true);
+  });
+
+  it('edits the break only while it is held', () => {
+    expect(canEditClock(match('HALFTIME', timer({ breakEndsAt: NOW + 120_000 })))).toBe(false);
+    expect(canEditClock(match('HALFTIME', timer({ breakRemainingMs: 45_000 })))).toBe(true);
+  });
+
+  it('treats a break without a clock as stopped', () => {
+    expect(canEditClock(match('HALFTIME', timer()))).toBe(true);
   });
 });
 

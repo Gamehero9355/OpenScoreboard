@@ -68,6 +68,7 @@ import {
   resetMatch,
   reorderQueue,
   resumeMatch,
+  setBreakTime,
   setMatchReady,
   setTimer,
   startMatch,
@@ -512,6 +513,15 @@ export async function dispatchCommand(
         assertOperatorField(scope, match.fieldId);
         execute((s, c, m) => {
           toggleBreak(s, match.id, c, m);
+        });
+        break;
+      }
+
+      case 'break.setTime': {
+        const match = requireMatch(state, resolveMatchId(state, payload));
+        assertOperatorField(scope, match.fieldId);
+        execute((s, c, m) => {
+          setBreakTime(s, match.id, num(payload, 'remainingSec'), c, m);
         });
         break;
       }

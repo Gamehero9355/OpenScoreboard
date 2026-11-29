@@ -6,6 +6,7 @@ import {
   parseParticipants,
   parseRadballTeams,
   rosterIssues,
+  rosterRowsToText,
 } from '../src/frontend/pages/SetupPage';
 
 function empty(size: number): (string | null)[] {
@@ -111,6 +112,29 @@ describe('shuffleKeys', () => {
 });
 
 describe('setup roster parsing', () => {
+  it('reads and writes the sick mark on a participant row', () => {
+    const rows = parseParticipants('Alpha,AC Nord,,logo.png,sick\nBeta,,,');
+    expect(rows.map((row) => row.sick)).toEqual([true, false]);
+    expect(rows[0].name).toBe('Alpha');
+    expect(rows[0].logo).toBe('logo.png');
+
+    const text = rosterRowsToText(
+      [
+        { cells: ['Alpha', 'AC Nord', '', 'logo.png'], sick: true },
+        { cells: ['Beta', '', '', ''], sick: false },
+      ],
+      4,
+    );
+
+    expect(parseParticipants(text).map((row) => row.sick)).toEqual([true, false]);
+  });
+
+  it('reads the sick mark on a Radball team row', () => {
+    const rows = parseRadballTeams('Alpha,AC,Anna,Lena,logo.png,sick\nBeta,,Marie,Clara');
+    expect(rows.map((row) => row.sick)).toEqual([true, false]);
+    expect(rows[0].players).toEqual(['Anna', 'Lena']);
+  });
+
   it('keeps duplicate and overlong Radball rows visible for validation', () => {
     const longName = 'T'.repeat(65);
     const rows = parseRadballTeams(`\uFEFFteam name,player 1,player 2\nAlpha,A1,B1\nalpha,A2,B2\n${longName},A3,B3`);

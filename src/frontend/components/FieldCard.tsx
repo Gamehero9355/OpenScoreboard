@@ -282,6 +282,9 @@ function LiveMatch({
         onEditDuration={(durationSec) =>
           void live.command('match.setTimer', { durationSec, matchId: match.id, fieldId })
         }
+        onEditBreak={(remainingSec) =>
+          void live.command('break.setTime', { remainingSec, matchId: match.id, fieldId })
+        }
       />
 
       <div className="score__controls" role="group" aria-label={t('a11y.score')}>
@@ -310,27 +313,20 @@ function LiveMatch({
       </div>
 
       <div className="row g2 wrap">
+        {/* The clock button always comes first; the half that follows it sits
+            immediately to its right so the host never has to hunt for it. */}
         {halftime ? (
-          <>
-            <Button
-              tone="primary"
-              disabled={!playable || finished}
-              onClick={() => live.command('match.startSecondHalf', { matchId: match.id, fieldId })}
-            >
-              {t('op.startSecondHalf')}
-            </Button>
-            {/* The clock on the card is the break countdown at halftime. The
-                operator can still hold it while the teams are not back yet. */}
-            <Button
-              className={match.timer.breakRemainingMs !== null ? 'btn--paused' : undefined}
-              title={t(match.timer.breakRemainingMs !== null ? 'fc.resumeBreak' : 'fc.holdBreak')}
-              onClick={() =>
-                live.command('break.toggle', { matchId: match.id, fieldId })
-              }
-            >
-              {t('action.resume')}
-            </Button>
-          </>
+          /* The clock on the card is the break countdown at halftime. The
+             operator can still hold it while the teams are not back yet. */
+          <Button
+            className={match.timer.breakRemainingMs !== null ? 'btn--paused' : undefined}
+            title={t(match.timer.breakRemainingMs !== null ? 'fc.resumeBreak' : 'fc.holdBreak')}
+            onClick={() =>
+              live.command('break.toggle', { matchId: match.id, fieldId })
+            }
+          >
+            {t('action.resume')}
+          </Button>
         ) : !running && !paused ? (
           <Button
             tone="primary"
@@ -351,6 +347,29 @@ function LiveMatch({
             {t('action.resume')}
           </Button>
         )}
+        {halftime ? (
+          <Button
+            tone="primary"
+            disabled={!playable || finished}
+            onClick={() => live.command('match.startSecondHalf', { matchId: match.id, fieldId })}
+          >
+            {t('op.startSecondHalf')}
+          </Button>
+        ) : null}
+        {/* During the first half the same slot ends it: the clock stops and the
+            teams change over, but the match goes on. Only the first half can end
+            this way -- the second half is the last period, and ending it is
+            ending the match, which the button further right does with the
+            winner still to be decided. */}
+        {firstHalfLive ? (
+          <Button
+            disabled={!playable}
+            onClick={() => live.command('match.endHalf', { matchId: match.id, fieldId })}
+            title={t('fc.endHalfHint')}
+          >
+            {t('action.endHalf')}
+          </Button>
+        ) : null}
         <Button
           disabled={match.history.length === 0}
           onClick={() => live.command('match.undo', { matchId: match.id, fieldId })}
@@ -368,20 +387,6 @@ function LiveMatch({
         <Button disabled={finished} onClick={() => live.command('match.reset', { matchId: match.id, fieldId })}>
           {t('action.reset')}
         </Button>
-        {/* The break, when the host calls it: the clock stops and the teams
-            change over, but the match goes on. Only the first half can end
-            this way -- the second half is the last period, and ending it is
-            ending the match, which the button next to it does with the winner
-            still to be decided. */}
-        {firstHalfLive ? (
-          <Button
-            disabled={!playable}
-            onClick={() => live.command('match.endHalf', { matchId: match.id, fieldId })}
-            title={t('fc.endHalfHint')}
-          >
-            {t('action.endHalf')}
-          </Button>
-        ) : null}
         <Button
           disabled={!canPlayOvertime(match, now)}
           onClick={() => onEndMatch(match, 'overtime')}

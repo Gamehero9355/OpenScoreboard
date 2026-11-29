@@ -9,6 +9,8 @@ import {
   DISPLAY_SCREENS,
   PUBLIC_DISPLAY_SCREENS,
   MAX_BREAK_DURATION_SEC,
+  MAX_DISPLAY_FONT_SCALE_PCT,
+  MIN_DISPLAY_FONT_SCALE_PCT,
   MAX_FIELDS,
   MIN_BREAK_DURATION_SEC,
   MIN_FIELDS,
@@ -365,6 +367,19 @@ export function validateSettingsPatch(
       case 'clockStyle': {
         if (!isClockStyle(raw)) return invalid(`clockStyle must be one of ${CLOCK_STYLES.join(', ')}`);
         out.clockStyle = raw;
+        break;
+      }
+
+      case 'displayFontScalePct': {
+        const v = asInt(raw, MIN_DISPLAY_FONT_SCALE_PCT, MAX_DISPLAY_FONT_SCALE_PCT);
+
+        if (v === null) {
+          return invalid(
+            `displayFontScalePct must be ${MIN_DISPLAY_FONT_SCALE_PCT}..${MAX_DISPLAY_FONT_SCALE_PCT}`,
+          );
+        }
+
+        out.displayFontScalePct = v;
         break;
       }
 

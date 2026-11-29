@@ -20,6 +20,7 @@
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import type { TournamentState } from '../src/shared/types';
+import { computeResults } from '../src/shared/stats';
 import { adminCtx, createTestStore, playMatch, run, type TestStore } from './helpers';
 import { createTournament, resetTournament, type CreateTournamentInput } from '../src/backend/tournament/engine';
 import {
@@ -41,6 +42,7 @@ import {
 } from '../src/shared/customTies';
 import { EngineError } from '../src/backend/util/errors';
 import { TournamentStore } from '../src/backend/store/store';
+import { fieldQueue, homeFieldOf } from '../src/shared/matchUtils';
 import { COMMANDS } from '../src/shared/commands';
 
 const stores: TestStore[] = [];
@@ -206,6 +208,25 @@ describe('custom tournament', () => {
     expect(state.matches[semifinalId]?.nextWinMatchId).toBe(finalId);
   });
 
+  it('leaves authored round games on all fields of a two-field event', async () => {
+    const test = await makeStore();
+    createCustom(
+      test.store,
+      customInput(['A1', 'A2', 'A3', 'B1', 'B2', 'B3'], { fieldsToPlay: ['1', '2'] }),
+    );
+    const state = test.store.state;
+    const roundGames = Object.values(state.matches).filter((match) => match.custom && !match.custom.groupId);
+
+    expect(roundGames).toHaveLength(4);
+    expect(roundGames.every((match) => match.fieldId === null)).toBe(true);
+    expect(roundGames.every((match) => homeFieldOf(state, match) === null)).toBe(true);
+    // They are not field-owned: neither desk's own queue claims them. Slots
+    // fed by group rankings are still TBD here, so they wait in the shared
+    // pool until those results arrive.
+    expect(roundGames.every((match) => fieldQueue(state, '1').every((row) => row.id !== match.id))).toBe(true);
+    expect(roundGames.every((match) => fieldQueue(state, '2').every((row) => row.id !== match.id))).toBe(true);
+  });
+
   it('publishes a completed group ranking and fills the round games waiting on it', async () => {
     const test = await makeStore();
     createCustom(test.store, customInput(['A1', 'A2', 'A3', 'B1', 'B2', 'B3']));
@@ -270,6 +291,23 @@ describe('custom tournament', () => {
       `4:${nameToId(test.store.state, 'A2')}`,
     ]);
     expect(test.store.state.tournament?.championId).toBe(nameToId(test.store.state, 'A1'));
+
+    // The archived statistics can show those same places after the event has
+    // been filed and the live custom state is gone.
+    const results = computeResults(test.store.state);
+
+    expect(results.finalPlaces).toEqual([
+      { place: 1, participantId: nameToId(test.store.state, 'A1'), name: 'A1' },
+      { place: 2, participantId: nameToId(test.store.state, 'B1'), name: 'B1' },
+      { place: 3, participantId: nameToId(test.store.state, 'B2'), name: 'B2' },
+      { place: 4, participantId: nameToId(test.store.state, 'A2'), name: 'A2' },
+    ]);
+    expect(results.rows.slice(0, 4).map((row) => [row.place, row.name])).toEqual([
+      [1, 'A1'],
+      [2, 'B1'],
+      [3, 'B2'],
+      [4, 'A2'],
+    ]);
 
     // Correcting a game whose consequences already ran is refused.
     const semiId = findRoundGame(test.store.state, 'Semifinals', 0);

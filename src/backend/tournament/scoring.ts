@@ -405,6 +405,7 @@ function restoreConfiguredDuration(state: TournamentState, match: Match): void {
 
     match.timer.durationSec = expected;
     match.timer.periodDurationSec = expected / match.timer.periodCount;
+    match.timer.configuredPeriodDurationSec = expected / match.timer.periodCount;
 
     return;
   }
@@ -414,5 +415,6 @@ function restoreConfiguredDuration(state: TournamentState, match: Match): void {
   if (Number.isFinite(configured) && configured > 0) {
     match.timer.durationSec = configured;
     match.timer.periodDurationSec = configured / match.timer.periodCount;
+    match.timer.configuredPeriodDurationSec = configured / match.timer.periodCount;
   }
 }

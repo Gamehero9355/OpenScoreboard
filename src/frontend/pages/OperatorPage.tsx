@@ -131,9 +131,11 @@ export function OperatorPage({ fieldId }: { fieldId: FieldId }) {
     else setOverlay(null);
   };
 
-  const startNext = async () => {
+  // The finish overlay only puts the next fixture on this field. Starting it
+  // stays a separate tap, so the host can check the teams before the clock runs.
+  const loadNext = async () => {
     if (!nextAvailable) return;
-    const result = await run('match.start', { matchId: nextAvailable.id });
+    const result = await run('match.assign', { matchId: nextAvailable.id });
 
     if (result && !result.ok) {
       live.pushToast('warn', result.error ?? t('err.generic'));
@@ -338,7 +340,7 @@ export function OperatorPage({ fieldId }: { fieldId: FieldId }) {
           match={state.matches[overlay.matchId] ?? match}
           next={nextAvailable}
           canControl={canControl}
-          onStartNext={startNext}
+          onLoadNext={loadNext}
           onStartOvertime={startOvertime}
           onClose={() => setOverlay(null)}
         />
@@ -352,7 +354,7 @@ function WinnerOverlay({
   match,
   next,
   canControl,
-  onStartNext,
+  onLoadNext,
   onStartOvertime,
   onClose,
 }: {
@@ -360,7 +362,7 @@ function WinnerOverlay({
   match: Match | null;
   next: Match | null;
   canControl: boolean;
-  onStartNext: () => void;
+  onLoadNext: () => void;
   onStartOvertime: () => void;
   onClose: () => void;
 }) {
@@ -411,10 +413,10 @@ function WinnerOverlay({
           <button
             type="button"
             className="op-btn op-btn--start"
-            onClick={onStartNext}
+            onClick={onLoadNext}
             disabled={!next || !canControl}
           >
-            {t('op.startNext')}
+            {t('op.loadNext')}
           </button>
         </div>
       </div>

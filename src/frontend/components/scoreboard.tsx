@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { FieldId, Match, TournamentState } from '../../shared/types';
 import {
   canChangeSides,
+  canEditClock,
   fieldDisplayName,
   isRealMatch,
   logoOf,
@@ -17,7 +18,7 @@ import {
   timerMs,
   waitingReason,
 } from '../../shared/matchUtils';
-import { useMatchClock } from '../lib/hooks';
+import { useBreakRemaining, useMatchClock } from '../lib/hooks';
 import { live } from '../lib/live';
 import { asTranslate, useI18n } from '../lib/useI18n';
 import { cx, durationForTimeLeft, formatClock, formatDurationInput, parseDurationInput } from '../lib/util';
@@ -139,6 +140,7 @@ export function ScoreBlock({
   size = 'md',
   showClock = true,
   onEditDuration,
+  onEditBreak,
 }: {
   state: TournamentState;
   match: Match;
@@ -146,24 +148,32 @@ export function ScoreBlock({
   showClock?: boolean;
   /** When given, a stopped clock becomes a button that opens the length editor. */
   onEditDuration?: (durationSec: number) => void;
+  /** At halftime the clock shows the break, so editing it sets the break time. */
+  onEditBreak?: (remainingSec: number) => void;
 }) {
   const [a, b] = sidesOf(state, match);
   const leader = leaderOf(match);
   const { t } = useI18n();
 
+  const editable =
+    canEditClock(match) &&
+    (match.state === 'HALFTIME' ? onEditBreak !== undefined : onEditDuration !== undefined);
+
   return (
     <div className={cx('score', size === 'sm' && 'score--sm')}>
       <div className={cx('score__side', 'score__side--a', leader === a.side && 'score__side--leading')}>
-        <TeamCrest logo={a.logo} size="sm" />
-        <span className="score__name">{a.name}</span>
-        {a.team ? <span className="score__team">{a.team}</span> : null}
+        <span className="score__identity">
+          <span className="score__name">{a.name}</span>
+          <TeamCrest logo={a.logo} size="lg" />
+          {a.team ? <span className="score__team">{a.team}</span> : null}
+        </span>
         <span className="score__points tnum">{a.points}</span>
       </div>
       <div className="score__mid">
         {showClock ? <ClockPhaseLabel match={match} /> : null}
         {showClock ? (
-          onEditDuration && !match.timer.running ? (
-            <EditableClock match={match} onEditDuration={onEditDuration} />
+          editable ? (
+            <EditableClock match={match} onEditDuration={onEditDuration} onEditBreak={onEditBreak} />
           ) : (
             <MatchClock match={match} className="score__clock" />
           )
@@ -188,9 +198,11 @@ export function ScoreBlock({
         ) : null}
       </div>
       <div className={cx('score__side', 'score__side--b', leader === b.side && 'score__side--leading')}>
-        <TeamCrest logo={b.logo} size="sm" />
-        <span className="score__name">{b.name}</span>
-        {b.team ? <span className="score__team">{b.team}</span> : null}
+        <span className="score__identity">
+          <span className="score__name">{b.name}</span>
+          <TeamCrest logo={b.logo} size="lg" />
+          {b.team ? <span className="score__team">{b.team}</span> : null}
+        </span>
         <span className="score__points tnum">{b.points}</span>
       </div>
     </div>
@@ -199,18 +211,24 @@ export function ScoreBlock({
 
 /**
  * The field card's clock when the timer is stopped: tap the number to type a
- * new length for the half. The editor works on the time the board shows (time
- * left in this half), so the typed number and the clock agree to the second.
+ * new time. Outside the break that is the time left in the half; at halftime it
+ * is the time left on the break clock, which is the number the card shows. Both
+ * editors open on the time the board shows, so the typed number and the clock
+ * agree to the second.
  */
 function EditableClock({
   match,
   onEditDuration,
+  onEditBreak,
 }: {
   match: Match;
-  onEditDuration: (durationSec: number) => void;
+  onEditDuration?: (durationSec: number) => void;
+  onEditBreak?: (remainingSec: number) => void;
 }) {
   const { t } = useI18n();
   const timer = match.timer;
+  const atBreak = match.state === 'HALFTIME';
+  const breakMs = useBreakRemaining(match);
   const halves = timer.periodCount === 1 ? 1 : 2;
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
@@ -229,10 +247,9 @@ function EditableClock({
   }, [editing]);
 
   const open = () => {
-    const left =
-      match.state === 'HALFTIME'
-        ? Math.floor(timer.periodDurationSec)
-        : Math.floor(periodLeftSec(timer, Date.now()));
+    const left = atBreak
+      ? Math.floor((breakMs ?? 0) / 1000)
+      : Math.floor(periodLeftSec(timer, Date.now()));
 
     openedRef.current = left;
     setDraft(formatDurationInput(left));
@@ -253,8 +270,16 @@ function EditableClock({
     setEditing(false);
 
     if (!commit || typed === null || typed === openedRef.current) return;
-    const played = match.state === 'HALFTIME' ? 0 : periodElapsedSec(timer, Date.now());
-    onEditDuration(durationForTimeLeft(typed, halves, played));
+
+    if (atBreak) {
+      onEditBreak?.(typed);
+
+      return;
+    }
+
+    if (onEditDuration) {
+      onEditDuration(durationForTimeLeft(typed, halves, periodElapsedSec(timer, Date.now())));
+    }
   };
 
   if (editing) {
@@ -293,7 +318,7 @@ function EditableClock({
       className="score__clock score__clock--editable"
       onClick={open}
       title={t('op.editClock')}
-      aria-label={`${t('op.editClock')} — ${formatClock(timerMs(timer, Date.now()))}`}
+      aria-label={`${t('op.editClock')} — ${formatClock(atBreak ? (breakMs ?? 0) : timerMs(timer, Date.now()))}`}
     >
       <MatchClock match={match} />
     </button>
@@ -370,17 +395,11 @@ export function DigitalReadout({
   );
 }
 
-function DisplayTeam({ side, data, leading }: { side: 'A' | 'B'; data: ScoreSide; leading: boolean }) {
+function DisplayTeam({ side, data }: { side: 'A' | 'B'; data: ScoreSide }) {
   const { t } = useI18n();
 
   return (
-    <section
-      className={cx(
-        'arena__team',
-        `arena__team--${side.toLowerCase()}`,
-        leading && 'arena__team--leading',
-      )}
-    >
+    <section className={cx('arena__team', `arena__team--${side.toLowerCase()}`)}>
       <div className="arena__identity">
         {/* The crest sits above the name rather than beside it: on a projector
             the name is set in a centred column, and a mark to its left would
@@ -400,11 +419,6 @@ function DisplayTeam({ side, data, leading }: { side: 'A' | 'B'; data: ScoreSide
         label={t('a11y.points', { name: data.name, points: data.points })}
         animate
       />
-      {/* Only the leader is captioned. A "Score" line under both readouts said
-          nothing at 10 metres, and printing it under a tie was a label for the
-          absence of a lead. The live ring on the panel is the mark; this is the
-          label that keeps it from being colour alone. */}
-      {leading ? <span className="arena__standing">{t('score.leading')}</span> : null}
     </section>
   );
 }
@@ -430,12 +444,11 @@ function DisplayClock({ match }: { match: Match }) {
 
 export function DisplayArena({ state, match }: { state: TournamentState; match: Match }) {
   const [a, b] = sidesOf(state, match);
-  const leader = leaderOf(match);
   const { t } = useI18n();
 
   return (
     <div className="arena">
-      <DisplayTeam side="A" data={a} leading={leader === a.side} />
+      <DisplayTeam side="A" data={a} />
       <div className="arena__center">
         <DisplayClock match={match} />
         {match.state === 'FINISHED' ? (
@@ -447,7 +460,7 @@ export function DisplayArena({ state, match }: { state: TournamentState; match: 
           <span className="arena__result">{t('disp.noScore')}</span>
         ) : null}
       </div>
-      <DisplayTeam side="B" data={b} leading={leader === b.side} />
+      <DisplayTeam side="B" data={b} />
     </div>
   );
 }
@@ -455,7 +468,6 @@ export function DisplayArena({ state, match }: { state: TournamentState; match: 
 /** Full-width row pair used by the projector display. */
 export function DisplayRows({ state, match }: { state: TournamentState; match: Match }) {
   const [a, b] = sidesOf(state, match);
-  const leader = leaderOf(match);
   const { t } = useI18n();
 
   return (
@@ -464,7 +476,7 @@ export function DisplayRows({ state, match }: { state: TournamentState; match: M
         { side: 'A' as const, data: a },
         { side: 'B' as const, data: b },
       ].map(({ side, data }) => (
-        <div key={side} className={cx('disp-row', leader === data.side && 'disp-row--leading')}>
+        <div key={side} className="disp-row">
           <span className="disp-row__name">
             <TeamCrest logo={data.logo} size="lg" className="disp-row__crest" />
             <span className="disp-row__label">

@@ -20,6 +20,7 @@ import type {
 } from '../../shared/types';
 import {
   DEFAULT_BREAK_DURATION_SEC,
+  DEFAULT_DISPLAY_FONT_SCALE_PCT,
   isClockStyle,
   isDisplayScreen,
   isBoolean,
@@ -29,7 +30,9 @@ import {
   isRecord,
   isString,
   MAX_BREAK_DURATION_SEC,
+  MAX_DISPLAY_FONT_SCALE_PCT,
   MIN_BREAK_DURATION_SEC,
+  MIN_DISPLAY_FONT_SCALE_PCT,
 } from '../../shared/types';
 import { sentenceMessage, type EventSentence } from '../../shared/eventMessages';
 import { isRecordKeySafe } from '../../shared/protocol';
@@ -1184,6 +1187,9 @@ function sanitiseState(input: Partial<TournamentState>): TournamentState {
     // Backups written before team logos carry no crest, which means the folder
     // default rather than a missing image on every screen.
     if (participant.logo === undefined) participant.logo = null;
+
+    // Snapshots written before the absence flag existed carry no sick mark.
+    if (participant.sick === undefined) participant.sick = false;
   }
 
   // The competition slice travels with backups and snapshots verbatim.
@@ -1208,6 +1214,19 @@ function sanitiseState(input: Partial<TournamentState>): TournamentState {
   // clock rather than leaving the wall rendering nothing.
   if (!isClockStyle(state.settings.clockStyle)) {
     state.settings.clockStyle = 'classic';
+  }
+
+  // The wire bounds the text size to 75..150%, but this path is a text
+  // editor's: a snapshot with a string or an out-of-range number must not put
+  // an unreadable wall on the projector.
+  const fontScale = state.settings.displayFontScalePct;
+
+  if (
+    !Number.isFinite(fontScale) ||
+    fontScale < MIN_DISPLAY_FONT_SCALE_PCT ||
+    fontScale > MAX_DISPLAY_FONT_SCALE_PCT
+  ) {
+    state.settings.displayFontScalePct = DEFAULT_DISPLAY_FONT_SCALE_PCT;
   }
 
   // Likewise the break length: a snapshot written before the break had a clock

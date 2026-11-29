@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { COMMANDS } from '../src/shared/commands';
 import { asFieldId, validateSettingsPatch } from '../src/shared/protocol';
-import { fieldQueue, homeFieldOf, isOnField, sharedQueue } from '../src/shared/matchUtils';
+import { fieldQueue, homeFieldOf, isOnField, nextMatchForField, sharedQueue } from '../src/shared/matchUtils';
 import { MAX_FIELDS, type Match, type TournamentState } from '../src/shared/types';
 import type { TournamentStore } from '../src/backend/store/store';
 import { EngineError } from '../src/backend/util/errors';
@@ -144,6 +144,19 @@ describe('home-field queues', () => {
     expect(homeFieldOf(state, forOne!)).toBe('1');
     expect(homeFieldOf(state, forTwo!)).toBe('2');
     expect(forOne?.id).not.toBe(forTwo?.id);
+  });
+
+  it('names the fixture behind the one on the field as that field’s next match', () => {
+    createFieldSplitTournament(env.store);
+    const state = env.store.state;
+    const onOne = state.fields['1'].matchId;
+    const onTwo = state.fields['2'].matchId;
+
+    expect(nextMatchForField(state, '1', onOne)?.id).toBe(at(state, 0, 1).id);
+    expect(nextMatchForField(state, '2', onTwo)?.id).toBe(at(state, 0, 3).id);
+    // The paused game is where the reading starts, never the answer.
+    expect(nextMatchForField(state, '1', onOne)?.id).not.toBe(onOne);
+    expect(nextMatchForField(state, '1', onTwo)?.id).not.toBe(onTwo);
   });
 
   it('pre-loads each field with a match of its own, never the other field’s', () => {
@@ -1099,6 +1112,19 @@ describe('field validation', () => {
     expect(COMMANDS['match.swapFields'].validate({ fieldA: '1', fieldB: '3' }).ok).toBe(true);
     expect(COMMANDS['match.swapFields'].validate({ fieldA: '1', fieldB: '1' }).ok).toBe(false);
     expect(COMMANDS['match.swapFields'].validate({ fieldA: '1', fieldB: '9' }).ok).toBe(false);
+  });
+
+  it('validates the break time payload', () => {
+    const command = COMMANDS['break.setTime'];
+
+    expect(command.validate({ matchId: 'match-1', remainingSec: 45 }).ok).toBe(true);
+    expect(command.validate({ matchId: 'match-1', remainingSec: 45.5 }).ok).toBe(true);
+    expect(command.validate({ matchId: 'match-1', remainingSec: 9 }).ok).toBe(false);
+    expect(command.validate({ matchId: 'match-1', remainingSec: 3601 }).ok).toBe(false);
+    expect(command.validate({ matchId: 'match-1' }).ok).toBe(false);
+    expect(command.validate({ remainingSec: 45 }).ok).toBe(false);
+    expect(command.validate({ matchId: 'match-1', remainingSec: 45, fieldId: '3' }).ok).toBe(true);
+    expect(command.validate({ matchId: 'match-1', remainingSec: 45, fieldId: '9' }).ok).toBe(false);
   });
 
   it('preserves exact timer durations', () => {

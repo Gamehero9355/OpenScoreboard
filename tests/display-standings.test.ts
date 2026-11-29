@@ -14,7 +14,9 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { playingGameFor } from '../src/frontend/lib/displayStandings';
 import { buildRadball10Demo } from '../src/backend/tournament/demo';
 import { createTournament } from '../src/backend/tournament/engine';
-import { assignMatchToField, unassignField } from '../src/backend/tournament/matchops';
+import { assignMatchToField, endHalf, startMatch, unassignField } from '../src/backend/tournament/matchops';
+import { parkFieldRun } from '../src/backend/tournament/fieldRuns';
+import { stateForField } from '../src/shared/matchUtils';
 import type { ParticipantInput } from '../src/shared/commands';
 import { adminCtx, createTestStore, run, type TestStore } from './helpers';
 
@@ -185,5 +187,70 @@ describe('the game a paused display shows', () => {
     expect(game?.groupName).toBeNull();
     expect(game?.home?.teamId).toBe(game?.match.participantAId);
     expect(game?.home?.points).toBeNull();
+  });
+
+  it('finds a parked tournament at halftime through that field state', async () => {
+    const store = await makeStore('pause-game-parked');
+
+    const participants: ParticipantInput[] = [
+      { name: 'Home', team: null, seed: null, checkedIn: true },
+      { name: 'Away', team: null, seed: null, checkedIn: true },
+    ];
+
+    run(store.store, adminCtx(store.store), (state, ctx, mut) => {
+      createTournament(
+        state,
+        {
+          name: 'Parked Cup',
+          format: 'single-elimination',
+          participants,
+          thirdPlaceMatch: false,
+          seeded: true,
+          seedValue: null,
+          settings: null,
+          generateBracketNow: true,
+          fieldsToPlay: ['1'],
+        },
+        ctx,
+        mut,
+      );
+      const id = state.matchOrder[0] ?? '';
+
+      assignMatchToField(state, id, '1', ctx, mut);
+      startMatch(state, id, '1', ctx, mut);
+      endHalf(state, id, ctx, mut);
+    });
+    const parkedId = store.store.state.fields['1']?.matchId;
+
+    expect(store.store.state.matches[parkedId ?? '']?.state).toBe('HALFTIME');
+
+    run(store.store, adminCtx(store.store), (state, ctx, mut) => {
+      parkFieldRun(state, '1', mut, ctx.now);
+      createTournament(
+        state,
+        {
+          name: 'Other Cup',
+          format: 'single-elimination',
+          participants,
+          thirdPlaceMatch: false,
+          seeded: true,
+          seedValue: null,
+          settings: null,
+          generateBracketNow: true,
+          fieldsToPlay: ['2'],
+        },
+        ctx,
+        mut,
+      );
+    });
+
+    const global = store.store.state;
+    const game = playingGameFor(stateForField(global, '1'), ['1']);
+
+    expect(game?.match.id).toBe(parkedId);
+    expect(game?.match.state).toBe('HALFTIME');
+    // The live slices no longer hold that match, which is why reading the
+    // global state alone left the pause screen with nothing but PAUSE.
+    expect(global.matches[parkedId ?? '']).toBeUndefined();
   });
 });

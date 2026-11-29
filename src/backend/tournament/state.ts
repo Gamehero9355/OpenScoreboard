@@ -157,6 +157,7 @@ export function createTimerState(
     expired: false,
     breakEndsAt: null,
     breakRemainingMs: null,
+    configuredPeriodDurationSec: periodCount === 1 ? durationSec : durationSec / 2,
   };
 }
 
@@ -218,6 +219,12 @@ export function normaliseTimerState(
       isNumber(input?.breakRemainingMs) && Number.isFinite(input.breakRemainingMs)
         ? Math.max(0, input.breakRemainingMs)
         : null,
+    configuredPeriodDurationSec:
+      isNumber(input?.configuredPeriodDurationSec) &&
+      Number.isFinite(input.configuredPeriodDurationSec) &&
+      input.configuredPeriodDurationSec > 0
+        ? input.configuredPeriodDurationSec
+        : defaultPeriodDuration,
   };
 }
 
@@ -283,6 +290,7 @@ export function resetTimer(timer: TimerState, now: number): void {
   // Extra time re-bases the clock on one half. Without restoring the period
   // length too, Reset would show that shortened half as the new full game.
   timer.periodDurationSec = timer.periodCount === 1 ? timer.durationSec : timer.durationSec / 2;
+  timer.configuredPeriodDurationSec = timer.periodDurationSec;
   timer.running = false;
   timer.anchorAt = null;
   timer.expired = false;

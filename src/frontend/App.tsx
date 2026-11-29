@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { FieldId, Role, Tournament } from '../shared/types';
+import { DEFAULT_DISPLAY_FONT_SCALE_PCT } from '../shared/types';
 import { installConnectivityHandlers, live } from './lib/live';
 import { resolveAccess, rememberScope } from './lib/token';
 import { useLive, useDocumentTitle, useSelectionPill } from './lib/hooks';
@@ -127,9 +128,15 @@ export function App() {
     if (settings?.primaryColor) root.style.setProperty('--brand', settings.primaryColor);
 
     if (settings?.accentColor) root.style.setProperty('--accent', settings.accentColor);
+    // One number for every hall screen. The display stylesheet multiplies its
+    // font sizes by this, so changing it on the host repaints the projectors
+    // with the next settings delta -- no reload, no local setting per TV.
+    const scale = settings?.displayFontScalePct ?? DEFAULT_DISPLAY_FONT_SCALE_PCT;
+
+    root.style.setProperty('--dsp-font-scale', String(scale / 100));
     const meta = document.querySelector('meta[name="theme-color"]');
     meta?.setAttribute('content', theme === 'light' ? '#eef1f5' : '#0b0d10');
-  }, [settings?.theme, settings?.primaryColor, settings?.accentColor]);
+  }, [settings?.theme, settings?.primaryColor, settings?.accentColor, settings?.displayFontScalePct]);
 
   /* --- service worker (production only, so dev reloads stay instant) ------- */
   useEffect(() => {

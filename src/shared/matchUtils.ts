@@ -9,6 +9,10 @@ import {
   type TimerState,
   type TournamentState,
 } from './types';
+import { placesDecidedBy } from './placeUtils';
+import { ordinal } from './ordinal';
+
+export { ordinal };
 
 /**
  * A match that was actually played. Byes and cancelled matches are part of the
@@ -174,6 +178,20 @@ export function matchAtBreak(state: TournamentState, fieldIds: FieldId[]): Match
   return null;
 }
 
+/**
+ * Whether the field card's clock may be edited.
+ *
+ * A stopped match clock is editable. At halftime the card shows the break
+ * instead, so the same rule applies to the break clock: only a held break -- or
+ * an old snapshot with no break clock at all -- may be retyped. While the break
+ * is counting down, the number on screen is live and the editor stays closed.
+ */
+export function canEditClock(match: Match): boolean {
+  if (match.state === 'HALFTIME') return match.timer.breakEndsAt === null;
+
+  return !match.timer.running;
+}
+
 export const MATCH_STATE_LABEL: Record<MatchState, string> = {
   WAITING: 'Waiting',
   READY: 'Ready',
@@ -319,6 +337,13 @@ export function homeFieldOf(state: TournamentState, match: Match): FieldId | nul
 
   if (fields.length === 0) return null;
 
+  // A custom tournament played on several fields treats its authored rounds as
+  // "all fields": they are neither pinned to a group nor derived from a roster,
+  // so either operator must be able to load them. Without this the section
+  // heuristic below would hand a final to one field just because a feeder came
+  // from there, and the other desk could not pick it up.
+  if (match.custom && match.custom.groupId === null && tournamentFieldIds(state).length >= 2) return null;
+
   // A group pinned to a field outranks everything below: in the 10-team format
   // Group A *is* Field 1 and Group B *is* Field 2, so every fixture of a group
   // belongs to that field's queue and one A match and one B match can run side
@@ -386,7 +411,8 @@ export function openMatches(state: TournamentState): Match[] {
  * A field's own matches: every player who can still turn up in them was
  * registered on that field, plus anything already sitting on it. Includes the
  * later rounds that field feeds, so the semifinal sits in the queue from the
- * moment the draw is made.
+ * moment the draw is made. Games that hand out final places are the exception:
+ * they are offered to both fields through `sharedQueue` instead.
  */
 export function fieldQueue(state: TournamentState, fieldId: FieldId): Match[] {
   return openMatches(state).filter((match) => {
@@ -397,13 +423,18 @@ export function fieldQueue(state: TournamentState, fieldId: FieldId): Match[] {
     // run for an assigned match would list the same game in two fields' queues.
     if (isOnField(state, match)) return false;
 
+    // A game that hands out places belongs to both fields, whatever the home
+    // rosters suggest: the desk and either operator must be able to load it.
+    if (placesDecidedBy(state, match) !== null) return false;
+
     return homeFieldOf(state, match) === fieldId;
   });
 }
 
 /**
  * Matches neither field owns *and* nobody has taken yet: both players are known,
- * and either field may play them.
+ * and either field may play them. A game that decides final places is always
+ * here, even when both teams happen to be registered on the same field.
  *
  * "Nobody has taken yet" is the load-bearing clause. A match that has been
  * assigned to a field is that field's match now, whatever it was before --
@@ -412,9 +443,34 @@ export function fieldQueue(state: TournamentState, fieldId: FieldId): Match[] {
  * how a host ends up unsure which ring is running the match.
  */
 export function sharedQueue(state: TournamentState): Match[] {
-  return openMatches(state).filter(
-    (match) => homeFieldOf(state, match) === null && isPlayable(match) && !isOnField(state, match),
-  );
+  return openMatches(state).filter((match) => {
+    if (!isPlayable(match) || isOnField(state, match)) return false;
+
+    return homeFieldOf(state, match) === null || placesDecidedBy(state, match) !== null;
+  });
+}
+
+/**
+ * The fixture behind the one on this field -- the same row the host marks
+ * "Up next" in its queue, skipping games that still have a TBD side.
+ *
+ * The field's own queue comes first, then the matches either field may play;
+ * the one currently on the field is where the reading starts, not a candidate.
+ * A field whose current match is no longer in the queue simply shows its first
+ * playable fixture.
+ */
+export function nextMatchForField(
+  state: TournamentState,
+  fieldId: FieldId,
+  currentMatchId?: string | null,
+): Match | null {
+  const queue = [...fieldQueue(state, fieldId), ...sharedQueue(state)].filter(isPlayable);
+  const current = currentMatchId ?? state.fields[fieldId]?.matchId ?? null;
+  const index = current ? queue.findIndex((match) => match.id === current) : -1;
+
+  if (index >= 0) return queue[index + 1] ?? null;
+
+  return queue.find((match) => match.id !== current) ?? null;
 }
 
 /**
@@ -764,13 +820,7 @@ function englishWaiting(key: string, params?: Record<string, string | number>): 
   }
 }
 
-/** 1 -> "1st", 2 -> "2nd", 4 -> "4th". */
-export function ordinal(value: number): string {
-  const suffixes = ['th', 'st', 'nd', 'rd'];
-  const mod = value % 100;
 
-  return `${value}${suffixes[(mod - 20) % 10] ?? suffixes[mod] ?? 'th'}`;
-}
 
 /**
  * The group a match belongs to, when it has one. The 10-team format reads this

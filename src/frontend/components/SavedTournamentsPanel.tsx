@@ -15,6 +15,7 @@
  */
 import { useState } from 'react';
 import { EXAMPLE_SETUPS, type ExampleSetup } from '../../shared/examples';
+import { ordinal } from '../../shared/ordinal';
 import { savedTournamentsJson, savedSetupFilename } from '../../shared/exports';
 import type { SavedTournamentCategory, SavedTournamentEntry, SavedTournamentLibrary } from '../../shared/types';
 import type { TournamentResults } from '../../shared/stats';
@@ -419,6 +420,18 @@ function FinishedStatsDialog({
           {t('results.for')} {results.finishedMatches}/{results.totalMatches} · {t('results.participantStats')} ·{' '}
           {formatDateTime(results.generatedAt, locale)}
         </p>
+        {results.finalPlaces?.length ? (
+          <Panel title={t('custom.finalPlaces')} flush>
+            <div className="stack g1">
+              {results.finalPlaces.map((entry) => (
+                <div key={entry.place} className="row g2">
+                  <span className="badge tnum">{ordinal(entry.place)}</span>
+                  <span>{entry.name}</span>
+                </div>
+              ))}
+            </div>
+          </Panel>
+        ) : null}
         <div className="scroll" style={{ maxHeight: '50vh' }}>
           <table className="table">
             <thead>

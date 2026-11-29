@@ -24,7 +24,13 @@ import type {
   TournamentState,
   RadballFinalKey,
 } from '../../shared/types';
-import { defaultRadballConfig, isDisplayScreen, isFieldId, isPublicDisplayScreen } from '../../shared/types';
+import {
+  DEFAULT_DISPLAY_FONT_SCALE_PCT,
+  defaultRadballConfig,
+  isDisplayScreen,
+  isFieldId,
+  isPublicDisplayScreen,
+} from '../../shared/types';
 import type {
   PublicChanges,
   PublicField,
@@ -51,6 +57,7 @@ const DEFAULT_SETTINGS: Settings = {
   displayMessages: {},
   displayMessage: null,
   clockStyle: 'classic',
+  displayFontScalePct: DEFAULT_DISPLAY_FONT_SCALE_PCT,
   defaultMatchDurationSec: 180,
   breakDurationSec: 120,
   scoringIncrements: [1, 2, 3],

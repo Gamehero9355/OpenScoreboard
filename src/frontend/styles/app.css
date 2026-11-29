@@ -1171,23 +1171,38 @@
 
 .score {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 96px minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) 160px minmax(0, 1fr);
   align-items: stretch;
   gap: var(--space-3);
 }
 
 .score__side {
   display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 4px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
   min-width: 0;
-  padding: var(--space-4);
+  padding: var(--space-3);
   border: 1px solid var(--line);
   border-radius: var(--radius);
   background: color-mix(in srgb, var(--surface-2) 65%, transparent);
   position: relative;
   transition: border-color 160ms var(--ease), background 160ms var(--ease), box-shadow 160ms var(--ease);
+}
+
+/* The name sits at the top of the panel's left group, the larger crest under
+   it; the score keeps the right edge, so both panels read the same way. */
+.score__identity {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  min-width: 0;
+  align-self: flex-start;
+}
+.score__identity .score__name {
+  order: -1;
 }
 
 .score__side--leading {
@@ -1196,13 +1211,6 @@
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35), 0 8px 20px color-mix(in srgb, var(--live) 12%, transparent);
 }
 
-.score__side--a {
-  text-align: left;
-}
-.score__side--b {
-  text-align: right;
-  align-items: flex-end;
-}
 
 .score__name {
   font-size: var(--step-2);
@@ -1226,7 +1234,7 @@
   font-variant-numeric: tabular-nums lining-nums;
   font-feature-settings: 'tnum' 1, 'lnum' 1;
   font-weight: 800;
-  font-size: clamp(2.5rem, 5vw, 3.75rem);
+  font-size: clamp(2rem, 4vw, 3rem);
   line-height: 1;
   letter-spacing: -0.03em;
   color: var(--score-ink);
@@ -1262,7 +1270,7 @@
 .score__clock {
   font-family: var(--font-num);
   font-variant-numeric: tabular-nums lining-nums;
-  font-size: var(--step-3);
+  font-size: var(--step-4);
   font-weight: 800;
   letter-spacing: 0;
   background: var(--bg-elevated);
@@ -1309,14 +1317,14 @@
   font: inherit;
   font-family: var(--font-num);
   font-variant-numeric: tabular-nums lining-nums;
-  font-size: var(--step-3);
+  font-size: var(--step-4);
   font-weight: 800;
 }
 .score__clock--editable:hover {
   background: color-mix(in srgb, var(--warn) 14%, var(--bg-elevated));
 }
 .score__clock-input {
-  width: 96px;
+  width: 120px;
   text-align: center;
   font-family: var(--font-num);
   font-variant-numeric: tabular-nums lining-nums;
@@ -1324,10 +1332,9 @@
   font-weight: 800;
 }
 
-/* The caption under the clock ("Halbzeit 1/2 · Herunterzählen") is wider than
-   the 96px middle column, so without containment it bleeds into the team
-   panels on either side. It wraps centered instead, breaking even the long
-   word if the column gets any narrower. */
+/* The caption under the clock is wider than the middle column on a narrow
+   screen, so without containment it bleeds into the team panels on either
+   side. It wraps centered instead. */
 .score__caption {
   max-width: 100%;
   text-align: center;
@@ -1342,7 +1349,7 @@
 
 .score__controls {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 96px minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) 160px minmax(0, 1fr);
   gap: var(--space-3);
   align-items: stretch;
 }
@@ -1504,6 +1511,7 @@
 .queue__actions {
   display: flex;
   gap: var(--space-1);
+  flex-wrap: wrap;
 }
 
 /* On a phone the row cannot hold an index, both names and an assign button:
@@ -1588,6 +1596,13 @@
   font-size: var(--step-0);
   box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.25);
   transition: border-color 140ms var(--ease), box-shadow 140ms var(--ease);
+}
+/* The hall text-size control is a native range: one branded thumb, no custom
+   widget to keep in sync with the rest of the settings controls. */
+.settings-range {
+  flex: 1 1 auto;
+  min-width: 0;
+  accent-color: var(--brand);
 }
 .textarea {
   min-height: 120px;
@@ -3036,6 +3051,47 @@ button.setup-shelf__name--link:hover {
 
 .setup-roster {
   min-height: 260px;
+}
+
+/* One card per team in the setup wizard. The number stays narrow so the
+   editable cells line up down the list, including on a phone. */
+.roster-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  padding: var(--space-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md, 10px);
+  background: var(--surface-2);
+}
+
+.roster-row__no {
+  width: 1.75rem;
+  flex: none;
+  color: var(--text-faint);
+  font-size: 0.75rem;
+  text-align: right;
+}
+
+.roster-row__cell {
+  flex: 1 1 8rem;
+  min-width: 0;
+}
+
+.roster-row__sick {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex: none;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+
+.roster-row__sick input {
+  accent-color: var(--live);
 }
 
 .setup-roster-summary {

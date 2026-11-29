@@ -44,7 +44,7 @@ import {
   type SeedGroup,
 } from './bracket';
 import { MAX_EVENTS, createField } from './defaults';
-import { assignMatchToField, autoAssign } from './matchops';
+import { applySickForfeits, assignMatchToField, autoAssign } from './matchops';
 import {
   createRadballCompetition,
   recalculateRadball,
@@ -193,6 +193,7 @@ export function addParticipant(
     createdAt: ctx.now,
     fieldId,
     players,
+    sick: input.sick === true,
   };
 
   state.participants[participant.id] = participant;
@@ -244,6 +245,11 @@ export function updateParticipant(
   if ('seed' in patch) participant.seed = numOrNull(patch, 'seed');
 
   if (isBoolean(patch.checkedIn)) participant.checkedIn = patch.checkedIn;
+
+  if ('sick' in patch) {
+    participant.sick = isBoolean(patch.sick) && patch.sick;
+    applySickForfeits(state, ctx, mut);
+  }
 
   if ('fieldId' in patch) participant.fieldId = nextFieldId;
 
@@ -929,6 +935,9 @@ export function createTournament(
 
   if (input.fieldsToPlay?.length) placeTournamentOnFields(draft, input.fieldsToPlay, ctx, mut);
   Object.assign(state, draft);
+  // A team brought in as absent loses its opening fixtures straight away, so
+  // the draw it was kept in for balance still resolves on creation day.
+  applySickForfeits(state, ctx, mut);
 
   return tournament;
 }
@@ -1343,9 +1352,16 @@ function manualScheduleEntries(
  * needs a team that is already playing, and the queue is where it waits.
  */
 function preloadManualSchedule(state: TournamentState, ctx: Ctx, mut: Mutation): void {
+  // On a multi-field custom tournament, games authored under Rounds belong to
+  // every field. Only group games -- which carry their own field pin -- are
+  // loaded onto a field here; the rounds stay in the shared queue.
+  const roundsAreShared =
+    state.tournament?.format === 'custom-tournament' && tournamentFieldIds(state).length >= 2;
+
   const candidates = state.matchOrder
     .map((id) => state.matches[id])
-    .filter((match): match is Match => Boolean(match));
+    .filter((match): match is Match => Boolean(match))
+    .filter((match) => !(roundsAreShared && match.custom && match.custom.groupId === null));
 
   for (const fieldId of tournamentFieldIds(state)) {
     const field = state.fields[fieldId];

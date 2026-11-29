@@ -9,9 +9,11 @@ import {
   CLOCK_STYLES,
   DISPLAY_SCREENS,
   PUBLIC_DISPLAY_SCREENS,
+  MAX_BREAK_DURATION_SEC,
   MAX_FIELDS,
   MAX_MANUAL_MATCHES,
   MAX_PARTICIPANTS,
+  MIN_BREAK_DURATION_SEC,
   MIN_FIELDS,
   isClockStyle,
   isDisplayScreen,
@@ -53,6 +55,8 @@ export type ParticipantInput = {
   players?: [string, string] | null;
   /** Logo file name from the host's logos folder. Optional; absent means default. */
   logo?: string | null;
+  /** Absent but kept in the draw; its games are awarded 0:5 against it. */
+  sick?: boolean;
 };
 
 export type RadballGroupInput = {
@@ -296,7 +300,16 @@ function parseParticipantInput(raw: JsonValue | CommandPayload | undefined): Val
     players = [first, second];
   }
 
-  return valid({ name, team, seed, checkedIn, fieldId, players, logo: parseLogoName(raw.logo) });
+  let sick = false;
+
+  if (raw.sick !== undefined && raw.sick !== null) {
+    const b = asBool(raw.sick);
+
+    if (b === null) return invalid('Participant sick must be a boolean');
+    sick = b;
+  }
+
+  return valid({ name, team, seed, checkedIn, fieldId, players, sick, logo: parseLogoName(raw.logo) });
 }
 
 function parseParticipantList(raw: JsonValue | CommandPayload | undefined, max: number): ValidationResult<ParticipantInput[]> {
@@ -1115,6 +1128,28 @@ export const COMMANDS = {
       return valid({ matchId, fieldId });
     },
   },
+  /** The clock at halftime shows the break, so editing it sets the break's remaining time. */
+  'break.setTime': {
+    permission: 'operator',
+    fieldScoped: true,
+    validate: (payload) => {
+      const p = obj(payload);
+      const matchId = reqId(p, 'matchId');
+
+      if (!matchId) return invalid('matchId is required');
+      const remainingSec = asNumber(p.remainingSec, MIN_BREAK_DURATION_SEC, MAX_BREAK_DURATION_SEC);
+
+      if (remainingSec === null) {
+        return invalid(`remainingSec must be ${MIN_BREAK_DURATION_SEC}..${MAX_BREAK_DURATION_SEC}`);
+      }
+
+      const fieldId = p.fieldId === undefined ? undefined : asFieldId(p.fieldId);
+
+      if (p.fieldId !== undefined && !fieldId) return invalid('fieldId must be a playing field ("1".."8")');
+
+      return valid({ matchId, remainingSec, fieldId });
+    },
+  },
   'match.reset': {
     permission: 'operator',
     fieldScoped: true,
@@ -1599,6 +1634,13 @@ export const COMMANDS = {
 
         if (b === null) return invalid('checkedIn must be a boolean');
         out.checkedIn = b;
+      }
+
+      if (p.sick !== undefined) {
+        const b = asBool(p.sick);
+
+        if (b === null) return invalid('sick must be a boolean');
+        out.sick = b;
       }
 
       if (p.fieldId !== undefined) {

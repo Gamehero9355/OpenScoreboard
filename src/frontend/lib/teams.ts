@@ -296,7 +296,7 @@ export function libraryIssueSummary(issues: LibraryTeamIssue[]): string {
 /* ------------------------------------------------------------------ */
 
 /** Quote a cell only when it would otherwise break the column split. */
-function csvCell(value: string): string {
+export function csvCell(value: string): string {
   return /[,;"]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value;
 }
 

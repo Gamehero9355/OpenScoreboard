@@ -30,7 +30,7 @@ import {
   type SavedTournamentSetup,
   type TournamentState,
 } from '../../shared/types';
-import { computeResults, type ParticipantStats, type TournamentResults } from '../../shared/stats';
+import { computeResults, type FinalPlace, type ParticipantStats, type TournamentResults } from '../../shared/stats';
 import { EngineError } from '../util/errors';
 import { isRecordKeySafe } from '../../shared/protocol';
 import { isBoolean, isFieldId, isNumber, isRecord, isString } from '../../shared/types';
@@ -838,7 +838,22 @@ function sanitiseArchivedResults(value: JsonValue | undefined): TournamentResult
     });
   }
 
-  return {
+  // Custom tournaments carry their placement-game ranking alongside the
+  // statistics. Keep only well-formed entries: a hand-edited shelf must not be
+  // able to put a nonsense place on the Finished card.
+  const finalPlaces: FinalPlace[] | undefined = Array.isArray(value.finalPlaces)
+    ? value.finalPlaces.flatMap((raw) => {
+        if (!isRecord(raw)) return [];
+        const participantId = isString(raw.participantId) ? raw.participantId : '';
+        const place = isNumber(raw.place) ? raw.place : 0;
+
+        if (!participantId || !Number.isInteger(place) || place < 1) return [];
+
+        return [{ place, participantId, name: isString(raw.name) ? raw.name : '' }];
+      })
+    : undefined;
+
+  const results: TournamentResults = {
     tournamentName: isString(value.tournamentName) ? value.tournamentName : '',
     status: isString(value.status) ? value.status : 'COMPLETED',
     champion: null,
@@ -850,6 +865,10 @@ function sanitiseArchivedResults(value: JsonValue | undefined): TournamentResult
     rows,
     generatedAt: num(value.generatedAt),
   };
+
+  if (finalPlaces) results.finalPlaces = finalPlaces;
+
+  return results;
 }
 
 export function sanitiseSavedTournamentLibrary(

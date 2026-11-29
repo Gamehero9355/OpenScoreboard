@@ -123,7 +123,7 @@ describe('record-key ids are refused at the wire', () => {
           exportedAt: 0,
           state: {
             seq: 5,
-            settings: { autoBackupIntervalMin: 'abc' },
+            settings: { autoBackupIntervalMin: 'abc', displayFontScalePct: 'huge' },
             participants: { p1: { id: 'p1', name: 'Anna', team: null, seed: null, checkedIn: true } },
             matches: { m1: { id: 'm1', round: 0, position: 0, state: 'READY', fieldId: '9' } },
           },
@@ -142,6 +142,7 @@ describe('record-key ids are refused at the wire', () => {
     expect(Object.keys(state.participants)).toEqual(['p1']);
     expect(state.matches.m1?.fieldId).toBeNull();
     expect(state.settings.autoBackupIntervalMin).toBe(30);
+    expect(state.settings.displayFontScalePct).toBe(100);
   });
 });
 

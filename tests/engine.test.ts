@@ -15,6 +15,7 @@ import {
   recordShootoutDecision,
   resetMatch,
   resumeMatch,
+  setBreakTime,
   setTimer,
   startMatch,
   startOvertime,
@@ -206,6 +207,93 @@ describe('tournament creation', () => {
       generateBracketForTournament(state, { seeded: false, seedValue: 99, thirdPlaceMatch: true, order: null }, c, mut);
     });
     expect(layout()).not.toEqual(first);
+  });
+});
+
+describe('absent teams', () => {
+  it('finishes the games of a sick team 0:5 against it and advances the opponent', () => {
+    createQuickTournament(env.store, { participants: 4 });
+    const ctx = adminCtx(env.store);
+    const sickId = idOf(env.store, 'Player 01');
+
+    const first = Object.values(env.store.state.matches).find(
+      (m) => m.participantAId === sickId || m.participantBId === sickId,
+    );
+
+    expect(first).toBeTruthy();
+    const opponentId = first?.participantAId === sickId ? first?.participantBId : first?.participantAId;
+
+    run(env.store, ctx, (state, c, mut) => {
+      updateParticipant(state, sickId, { sick: true }, c, mut);
+    });
+
+    const after = env.store.state.matches[first?.id ?? ''];
+    expect(after.state).toBe('FINISHED');
+    expect(after.scoreA).toBe(after.participantAId === sickId ? 0 : 5);
+    expect(after.scoreB).toBe(after.participantBId === sickId ? 0 : 5);
+    expect(after.winnerId).toBe(opponentId);
+    expect(after.loserId).toBe(sickId);
+    const later = Object.values(env.store.state.matches).find((m) => m.round === 1);
+
+    expect(later?.participantAId === opponentId || later?.participantBId === opponentId).toBe(true);
+  });
+
+  it('keeps an awarded result when the team is marked fit again', () => {
+    createQuickTournament(env.store, { participants: 4 });
+    const ctx = adminCtx(env.store);
+    const sickId = idOf(env.store, 'Player 01');
+
+    const match = Object.values(env.store.state.matches).find(
+      (m) => m.participantAId === sickId || m.participantBId === sickId,
+    );
+
+    run(env.store, ctx, (state, c, mut) => {
+      updateParticipant(state, sickId, { sick: true }, c, mut);
+    });
+    run(env.store, ctx, (state, c, mut) => {
+      updateParticipant(state, sickId, { sick: false }, c, mut);
+    });
+
+    const after = env.store.state.matches[match?.id ?? ''];
+    expect(after.state).toBe('FINISHED');
+    expect(env.store.state.participants[sickId].sick).toBe(false);
+  });
+
+  it('awards forfeits as the tournament is created when a team arrives sick', () => {
+    const ctx = adminCtx(env.store);
+
+    run(env.store, ctx, (state, c, mut) => {
+      createTournament(
+        state,
+        {
+          name: 'Absent Cup',
+          format: 'single-elimination',
+          participants: [
+            { name: 'Absent', team: null, seed: null, checkedIn: true, sick: true },
+            { name: 'B', team: null, seed: null, checkedIn: true },
+            { name: 'C', team: null, seed: null, checkedIn: true },
+            { name: 'D', team: null, seed: null, checkedIn: true },
+          ],
+          thirdPlaceMatch: false,
+          seeded: false,
+          seedValue: 99,
+          settings: null,
+          generateBracketNow: true,
+        },
+        c,
+        mut,
+      );
+    });
+
+    const sickId = idOf(env.store, 'Absent');
+
+    const forfeits = Object.values(env.store.state.matches).filter(
+      (m) => m.state === 'FINISHED' && (m.participantAId === sickId || m.participantBId === sickId),
+    );
+
+    expect(forfeits).toHaveLength(1);
+    expect(forfeits[0]?.scoreA).toBe(forfeits[0]?.participantAId === sickId ? 0 : 5);
+    expect(forfeits[0]?.scoreB).toBe(forfeits[0]?.participantBId === sickId ? 0 : 5);
   });
 });
 
@@ -714,6 +802,30 @@ describe('timer', () => {
     expect(timerRemaining(second, second.anchorAt ?? Date.now())).toBe(second.periodDurationSec * 1000);
   });
 
+  it('starts the second half on the configured length after a clock edit', () => {
+    createQuickTournament(env.store, { participants: 4 });
+    const ctx = adminCtx(env.store);
+    const matchId = matchOrderFirst(env.store);
+    const configuredHalf = env.store.state.settings.defaultMatchDurationSec / 2;
+    const editedHalf = configuredHalf + 15;
+
+    run(env.store, ctx, (state, c, mut) => {
+      assignMatchToField(state, matchId, '1', c, mut);
+      startMatch(state, matchId, '1', c, mut);
+      // Retyping the clock mid-game drifts the period length of both halves.
+      setTimer(state, matchId, { durationSec: editedHalf * 2 }, mut, c.now);
+      endHalf(state, matchId, c, mut);
+    });
+    expect(env.store.state.matches[matchId].timer.periodDurationSec).toBe(editedHalf);
+
+    run(env.store, ctx, (state, c, mut) => {
+      startSecondHalf(state, matchId, c, mut);
+    });
+    const second = env.store.state.matches[matchId].timer;
+    expect(second.periodDurationSec).toBe(configuredHalf);
+    expect(timerRemaining(second, second.anchorAt ?? Date.now())).toBe(configuredHalf * 1000);
+  });
+
   it('starts extra time from full time without first recording a result', () => {
     createQuickTournament(env.store, { participants: 4 });
     const ctx = adminCtx(env.store);
@@ -875,6 +987,76 @@ describe('timer', () => {
     const resumed = env.store.state.matches[matchId].timer;
     expect(resumed.breakEndsAt).not.toBeNull();
     expect(resumed.breakRemainingMs).toBeNull();
+  });
+
+  it('lets the operator retype the time left on the break clock', () => {
+    createQuickTournament(env.store, { participants: 4 });
+    const ctx = adminCtx(env.store);
+    const matchId = matchOrderFirst(env.store);
+
+    run(env.store, ctx, (state, c, mut) => {
+      assignMatchToField(state, matchId, '1', c, mut);
+      startMatch(state, matchId, '1', c, mut);
+      endHalf(state, matchId, c, mut);
+    });
+
+    const before = Date.now();
+    const halfLength = env.store.state.matches[matchId].timer.periodDurationSec;
+    run(env.store, ctx, (state, c, mut) => {
+      setBreakTime(state, matchId, 45, c, mut);
+    });
+
+    const changed = env.store.state.matches[matchId].timer;
+    expect(env.store.state.matches[matchId].state).toBe('HALFTIME');
+    expect(changed.breakRemainingMs).toBeNull();
+    expect(changed.breakEndsAt ?? 0).toBeGreaterThanOrEqual(before + 45_000);
+    expect(changed.breakEndsAt ?? 0).toBeLessThan(before + 50_000);
+    // Editing the break must not touch the half -- that was the old editor bug.
+    expect(changed.periodDurationSec).toBe(halfLength);
+  });
+
+  it('retypes a held break without resuming it', () => {
+    createQuickTournament(env.store, { participants: 4 });
+    const ctx = adminCtx(env.store);
+    const matchId = matchOrderFirst(env.store);
+
+    run(env.store, ctx, (state, c, mut) => {
+      assignMatchToField(state, matchId, '1', c, mut);
+      startMatch(state, matchId, '1', c, mut);
+      endHalf(state, matchId, c, mut);
+      toggleBreak(state, matchId, c, mut);
+    });
+
+    run(env.store, ctx, (state, c, mut) => {
+      setBreakTime(state, matchId, 30, c, mut);
+    });
+
+    const held = env.store.state.matches[matchId].timer;
+    expect(held.breakEndsAt).toBeNull();
+    expect(held.breakRemainingMs).toBe(30_000);
+    expect(env.store.state.matches[matchId].state).toBe('HALFTIME');
+
+    const before = Date.now();
+    run(env.store, ctx, (state, c, mut) => {
+      toggleBreak(state, matchId, c, mut);
+    });
+    const resumed = env.store.state.matches[matchId].timer;
+    expect(resumed.breakRemainingMs).toBeNull();
+    expect(resumed.breakEndsAt ?? 0).toBeGreaterThanOrEqual(before + 30_000);
+  });
+
+  it('refuses to change break time outside the break', () => {
+    createQuickTournament(env.store, { participants: 4 });
+    const ctx = adminCtx(env.store);
+    const matchId = matchOrderFirst(env.store);
+
+    expectEngineError(
+      () =>
+        run(env.store, ctx, (state, c, mut) => {
+          setBreakTime(state, matchId, 30, c, mut);
+        }),
+      'INVALID_STATE',
+    );
   });
 
   it('ends the first half on demand and leaves the match to be played out', () => {

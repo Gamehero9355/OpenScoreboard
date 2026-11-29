@@ -11,6 +11,10 @@
   --font-num: system-ui, 'Segoe UI Variable Display', 'Segoe UI', -apple-system, sans-serif;
   --font-mono: 'Cascadia Mono', 'JetBrains Mono', Consolas, ui-monospace, SFMono-Regular, monospace;
 
+  /* Display text scale. The host sets this from Settings → Appearance; 1 keeps
+     every hall screen at the size it was designed for. */
+  --dsp-font-scale: 1;
+
   --step--1: 0.75rem;
   --step-0: 0.875rem;
   --step-1: 1rem;

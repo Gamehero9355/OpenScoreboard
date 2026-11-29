@@ -25,6 +25,13 @@ export interface ParticipantStats {
   place: number | null;
 }
 
+/** A finishing place captured with the results, so a Finished card can show it later. */
+export interface FinalPlace {
+  place: number;
+  participantId: string;
+  name: string;
+}
+
 export interface TournamentResults {
   tournamentName: string;
   status: string;
@@ -35,6 +42,8 @@ export interface TournamentResults {
   totalMatches: number;
   totalPoints: number;
   rows: ParticipantStats[];
+  /** The custom tournament's placement-game ranking. Absent for other formats. */
+  finalPlaces?: FinalPlace[];
   generatedAt: number;
 }
 
@@ -179,6 +188,35 @@ export function computeResults(state: TournamentState): TournamentResults {
 
   if (thirdId && rows.has(thirdId)) rows.get(thirdId)!.place = 3;
 
+  // A custom tournament decides its places in placement games, not in a
+  // knockout decider. Its ranking is the authoritative answer for its rows too:
+  // without it the table numbers teams by wins and name, which contradicts the
+  // final places the hall just watched being played off.
+  let finalPlaces: FinalPlace[] | undefined;
+
+  if (state.custom) {
+    finalPlaces = [];
+
+    for (const entry of state.custom.places) {
+      const teamId = entry.teamId;
+
+      if (!teamId || !Number.isInteger(entry.place) || entry.place < 1) continue;
+      finalPlaces.push({
+        place: entry.place,
+        participantId: teamId,
+        name: state.participants[teamId]?.name ?? '',
+      });
+    }
+
+    finalPlaces.sort((a, b) => a.place - b.place);
+
+    for (const entry of finalPlaces) {
+      const row = rows.get(entry.participantId);
+
+      if (row) row.place = entry.place;
+    }
+  }
+
   const ordered = [...rows.values()].sort((a, b) => {
     const placeA = a.place ?? Number.MAX_SAFE_INTEGER;
     const placeB = b.place ?? Number.MAX_SAFE_INTEGER;
@@ -219,7 +257,7 @@ export function computeResults(state: TournamentState): TournamentResults {
     }
   }
 
-  return {
+  const results: TournamentResults = {
     tournamentName: state.tournament?.name ?? state.settings.tournamentName,
     status: state.tournament?.status ?? 'DRAFT',
     champion: championId ? (state.participants[championId] ?? null) : null,
@@ -231,4 +269,8 @@ export function computeResults(state: TournamentState): TournamentResults {
     rows: ordered,
     generatedAt: Date.now(),
   };
+
+  if (finalPlaces) results.finalPlaces = finalPlaces;
+
+  return results;
 }

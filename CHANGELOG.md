@@ -14,6 +14,27 @@ claimed to do, not as a list of regressions that were shipped and later patched.
 
 ### Added
 
+- **Custom-tournament rounds are *All Fields* on multi-field events.** Games authored under Rounds are
+  no longer pre-loaded onto a field at creation and are offered to both fields' queues, so whichever
+  desk is free can take the next semifinal or final. Group games keep their own field pins.
+- **The host dashboard now has a *Places* panel under the queue.** It replaces the manual schedule
+  list there and shows only the places that have actually been handed out — place and team, with the
+  crest — so the desk can see who finished where. Fixture editing stays available from the bracket
+  header's Add button.
+- **The queue shows which place a game decides.** A small badge beside a fixture in the host and
+  operator queue reads e.g. *1 / 2 place*, *3 / 4 place* or *Platz 9 / 10* for a Radball placement
+  game. It uses the same place metadata as the result sheet; games that only advance a team get no badge.
+  On a two-field event those games also move into the *Gemeinsam · beide Plätze* / *Shared · either field*
+  section, so either operator can load a final or a placement game instead of it being stuck in one
+  field's queue. A game already on a field still belongs to that field.
+- **The setup wizard now lists each team as its own row.** The roster step shows an editable card per
+  team (name, club or players, seed and crest) with add/remove buttons, instead of one large CSV text
+  field. The library picker and CSV import still fill those rows.
+- **Teams can be marked sick / *krank* instead of being removed.** Tick *Sick / Krank* on a roster row
+  at creation, or use the new *Absent teams* panel on the Results page during the event. A sick team
+  stays in the draw for balance and every one of its games is finished immediately at 0:5 against it;
+  the opponent advances normally and the result counts as an ordinary loss in the standings. Games
+  already finished keep their score, and marking the team fit again only affects games still to play.
 - **The field card's *4 Meterschießen* button only marks the game, it does not finish it.** Pressing
   it saves the score currently on the board as the shootout score with no popup; the match keeps
   running and is finished through the usual flow. Match history then shows a *4 Meterschießen*
@@ -40,6 +61,43 @@ claimed to do, not as a list of regressions that were shipped and later patched.
 
 ### Changed
 
+- **The text size on the displays is now a setting.** Settings → Appearance has a 75–150% slider that
+  scales the text on every hall screen — score boards, pause, clock, standings and schedule — on all
+  connected screens at once. At 100% nothing changes from the sizes the projector layout was drawn for.
+- **Ending the first half and starting the second sit beside the clock button on the field card.**
+  *End 1st half* was previously all the way at the end of the control row, past Undo, Redo and Reset,
+  while *Start second half* was up next to the break clock. Both now occupy the same slot immediately
+  to the right of the clock button (*Zeitstopp*), so the host always finds the next half in the same place.
+- **The finish panel on the operator's field control now *loads* the next match instead of starting it.**
+  The *Start next match* button is now *Load next match / Nächstes Match laden*: it places the next ready
+  fixture on this field only. Starting it is still a separate tap on the field's start button, so the
+  teams can be checked before the clock runs.
+- **The display score boards no longer mark the leading team.** The green frame and the
+  *Leading / Führt* caption are gone from both the arena layout and the full-width rows; the two teams
+  are shown the same way, so the score itself tells who is ahead. The field card's leading highlight
+  on the host screens is unchanged.
+- **The display header no longer prints the round and match number.** The line that read
+  *Match 1 · Match 1* on a handwritten schedule (and *Round 3 · Match 1* on a bracket) is gone from
+  both the hall display and the public display; the field name remains.
+- **The scores display no longer prints the *On field / Playing* state badge.** The field name is the
+  only thing in the board header beside a match; an empty field still says *No match*. The badge stays
+  on the host and operator screens and in the results list.
+- **The team panels on the host dashboard are more compact.** Each panel now puts the name with its
+  crest underneath on the left and the score on the right, with tighter padding; the freed width goes
+  to the clock in the middle, which is drawn larger. The crest is now the larger one and the name sits
+  at the top of the group.
+- **The *vs / gegen* on the pause screen's next match sits in the middle.** The two team names flank
+  it in equal columns, so a short name beside a long one no longer pushes the separator off centre.
+- **A game placed on a field but not started reads *On field / Auf dem Platz*, not *Scheduled*.** The
+  match-state badge now agrees with the shared state label; *Scheduled* remains only for a tournament
+  that is still a draft.
+- **The pause display shows only the game on the field: the two teams and the score.** The
+  *Standings* heading, the *Field 1/2/3* label, the tournament name and the *Rank · MP · Pts* record
+  underneath each team name are gone from the wall; the real tables and the field name remain
+  everywhere else.
+  The lines have more breathing room, with a wider gap between the notice and the game. The pause screen
+  now also shows the next fixture on that field below the duel — the same row the host marks *Up next* — so
+  the hall can see what to get ready for while the game is stopped.
 - **A new tournament is set up by field count, not by field names.** The wizard's Fields step has
   a simple count control: a fresh event always plays on the first N fields of the hall, so the
   fixtures can no longer be authored for one set of fields and dealt onto another. The shelf's
@@ -537,6 +595,28 @@ third-party action is trusted with a token that can write to the repository.
 
 ### Fixed
 
+- **A finished Custom Tournament's Statistics now show the teams' final places.** The placement-game
+  ranking is archived with the results when the event is filed, so the Finished card's dialog lists
+  every decided place instead of numbers derived from wins and names. The `#` column uses the same
+  ranking as well.
+- **The pause screen shows the game again when a field is running a parked tournament.** The notice
+  read the live state, but a parked event's matches live in that field's own state view, so no game
+  was found and the screen fell back to the word PAUSE alone. The game, score, break countdown and
+  next-match line now come from the field's view, the same one the score board uses.
+- **Editing the clock during the break now changes the break, not the half.** The field card shows
+  the break countdown at halftime, but tapping that clock opened the match-length editor: it showed
+  the length of a half (a completely different number) and its save rewrote the half's length, so
+  the break kept counting down exactly as before. The editor now opens on the time the board shows
+  and a new `break.setTime` command moves the break's own anchor, keeping a held break held. Just
+  like a half, the break clock is editable only while it is stopped: hold it from the field card
+  before retyping it. The configured break length in Settings → Scoring → Clock still applies to
+  future breaks only.
+- **The second half always starts on the configured match length.** An edited clock -- either the old
+  break editor or a clock retyped while the first half was paused -- rewrote the period length, and
+  *Start second half* reused that value verbatim. That is why the new half could open at 5:15, 4:15
+  or 0:30 instead of the configured 5:00. Each match now keeps the half length it was set up with
+  (including a length typed into a handwritten schedule before kickoff); the second half restores
+  that length, while a clock correction made during play still changes only the half in progress.
 - **The change-of-ends choice survives saving and re-loading a setup.** A one-click shelf load
   created the event from the loaded setup but filed it with the wizard's still-empty draft, so the
   setup kept on the host (and later on the Finished shelf) lost *Teams change sides after the

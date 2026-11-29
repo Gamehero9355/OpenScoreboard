@@ -85,6 +85,12 @@ export interface Participant {
    * points, ranking and progression always belong to it, never to a player.
    */
   players: [string, string] | null;
+  /**
+   * The team is absent but stays in the draw for balance. Every one of its
+   * games is awarded 0:5 against it; games already finished are left alone.
+   * Absent on snapshots written before the flag existed.
+   */
+  sick?: boolean;
 }
 
 /**
@@ -217,6 +223,13 @@ export interface TimerState {
    * the field panel, which swaps this for `breakEndsAt` and back.
    */
   breakRemainingMs: number | null;
+  /**
+   * The half length the match was set up with. Retyping a clock during play
+   * changes `periodDurationSec` so the typed time lands on the board, but the
+   * half that has not been played yet keeps this length. Absent on snapshots
+   * written before the field existed.
+   */
+  configuredPeriodDurationSec?: number;
 }
 
 export type ScoreActionKind =
@@ -1215,6 +1228,17 @@ export function isClockStyle(value: unknown): value is ClockStyle {
 }
 
 /**
+ * Text size on the hall displays, in percent of the projector layout's own
+ * sizes. 100 is the untouched design; the ends of the range are still readable
+ * from the back of a hall and small enough for a short wall.
+ */
+export const MIN_DISPLAY_FONT_SCALE_PCT = 75;
+
+export const MAX_DISPLAY_FONT_SCALE_PCT = 150;
+
+export const DEFAULT_DISPLAY_FONT_SCALE_PCT = 100;
+
+/**
  * Which screen a display shows: its own per-field value when set, otherwise
  * the hall-wide fallback. `target` is a field id ('1', '2', ...) or 'both' for
  * the combined display. Unknown targets read as the fallback, so an older
@@ -1339,6 +1363,13 @@ export interface Settings {
    * existed; the hall clock is what an older snapshot keeps showing.
    */
   clockStyle?: ClockStyle;
+  /**
+   * Text size on the hall displays, as a percentage. One value drives every
+   * display screen — boards, pause, clock, standings and schedule — so a hall
+   * that changes the size on one projector does not get a different look from
+   * the next game. 100 keeps the sizes the layout was designed for.
+   */
+  displayFontScalePct: number;
   /* Scoring */
   defaultMatchDurationSec: number;
   /**

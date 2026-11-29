@@ -463,6 +463,17 @@ export function startSecondHalf(
   // A stale `running` flag otherwise leaves `startTimer` no-oping with the old
   // anchor, which folds the whole break into the second half.
   stopTimer(match.timer, ctx.now);
+  // The second half is a fresh period on the length the match was set up with.
+  // A clock retyped during the first half rewrote `periodDurationSec` so the
+  // typed time landed on the board; without this restore that drift surfaced
+  // here as a 5:15, 4:15 or 0:30 second half.
+  const configuredHalf = match.timer.configuredPeriodDurationSec;
+
+  if (configuredHalf !== undefined && Number.isFinite(configuredHalf) && configuredHalf > 0) {
+    match.timer.periodDurationSec = configuredHalf;
+    match.timer.durationSec = configuredHalf * match.timer.periodCount;
+  }
+
   match.timer.period = 2;
   match.timer.periodStartElapsedMs = match.timer.elapsedMs;
   match.timer.expired = false;
@@ -554,6 +565,47 @@ export function toggleBreak(
 
   touchMatch(mut, match.id);
   pushEvent(mut, 'TIMER_UPDATED', { key: 'event.breakHeld', params: {} }, {
+    matchId,
+    fieldId: match.fieldId,
+  });
+}
+
+/**
+ * Set the time left on the break clock.
+ *
+ * At halftime the field card's clock shows the break, not the match time, so
+ * editing that clock has to move the break countdown. A running break gets a
+ * fresh anchor; a held break keeps its remaining time as data. The half and its
+ * length are untouched -- the host still decides when the second half starts.
+ */
+export function setBreakTime(
+  state: TournamentState,
+  matchId: string,
+  remainingSec: number,
+  ctx: Ctx,
+  mut: Mutation,
+): void {
+  const match = requirePlayable(state, matchId);
+
+  if (match.state !== 'HALFTIME') {
+    throw new EngineError('INVALID_STATE', 'Only a match at its break can have its break time changed.');
+  }
+
+  const timer = match.timer;
+  const remainingMs = Math.max(0, remainingSec) * 1000;
+
+  if (timer.breakRemainingMs !== null) {
+    // A held break stays held: only the frozen time changes.
+    timer.breakRemainingMs = remainingMs;
+  } else {
+    // A running break -- or an old snapshot without a break anchor -- starts
+    // from the moment the operator typed the new length.
+    timer.breakEndsAt = ctx.now + remainingMs;
+    timer.breakRemainingMs = null;
+  }
+
+  touchMatch(mut, match.id);
+  pushEvent(mut, 'TIMER_UPDATED', { key: 'event.breakTimeUpdated', params: { round: match.roundName } }, {
     matchId,
     fieldId: match.fieldId,
   });
@@ -1014,6 +1066,8 @@ export function finishMatch(
   // finalized result. A settled decision match also unlocks the next step.
   recalculateRadball(state, ctx, mut);
   recalculateCustomTournament(state, ctx, mut);
+  // A team may have been marked absent while this match was being played.
+  applySickForfeits(state, ctx, mut);
 
   if (state.settings.autoAssignNext && fieldId && !state.fields[fieldId]?.matchId) {
     // Only the finished field's own matches (or a match either field may host)
@@ -1026,6 +1080,79 @@ export function finishMatch(
   mut.urgency = 'immediate';
 
   return match;
+}
+
+/**
+ * Award every game of an absent team 0:5 against it.
+ *
+ * The team stays in the draw for balance, so its games are finished rather than
+ * cancelled and the opponent advances through the normal bracket rules. Games
+ * already finished keep their result, and a fixture whose opponent is still a
+ * TBD slot waits until that slot is filled -- the next resolution pass finishes
+ * it. Marking a team fit again only affects games that have not been played.
+ */
+export function applySickForfeits(state: TournamentState, ctx: Ctx, mut: Mutation): void {
+  const sick = new Set(state.participantOrder.filter((id) => state.participants[id]?.sick === true));
+
+  if (sick.size === 0) return;
+  let changed = false;
+
+  // Finishing one match fills a TBD slot in a later one, so walk the draw
+  // again until a pass awards nothing new.
+  for (let pass = 0; pass <= state.matchOrder.length; pass++) {
+    let applied = false;
+
+    for (const id of state.matchOrder) {
+      const match = state.matches[id];
+
+      if (!match || match.state === 'FINISHED' || match.state === 'CANCELLED') continue;
+      const aId = match.participantAId;
+      const bId = match.participantBId;
+
+      if (!aId || !bId) continue;
+
+      const aSick = sick.has(aId);
+      const bSick = sick.has(bId);
+
+      if (!aSick && !bSick) continue;
+      const scoreA = aSick ? 0 : 5;
+      const scoreB = bSick ? 0 : 5;
+      const winnerId = aSick ? bId : bSick ? aId : null;
+      const loserId = aSick ? aId : bSick ? bId : null;
+      const absentId = aSick ? aId : bId;
+      const fieldId = match.fieldId;
+
+      match.scoreA = scoreA;
+      match.scoreB = scoreB;
+      completeMatch(match, winnerId, loserId, ctx, mut);
+
+      if (fieldId) {
+        releaseField(state, fieldId, mut);
+        mut.fields.add(fieldId);
+      }
+
+      pushEvent(
+        mut,
+        'MATCH_FINISHED',
+        {
+          key: 'event.sickForfeit',
+          params: { round: match.roundName, a: scoreA, b: scoreB, team: state.participants[absentId]?.name ?? '' },
+        },
+        { matchId: match.id, fieldId, data: { winnerId, scoreA, scoreB, sickForfeit: true } },
+      );
+      applied = true;
+      changed = true;
+    }
+
+    if (!applied) break;
+    resolveBracket(state, ctx, mut);
+  }
+
+  if (!changed) return;
+  finaliseTournament(state, ctx, mut);
+  recalculateRadball(state, ctx, mut);
+  recalculateCustomTournament(state, ctx, mut);
+  mut.urgency = 'immediate';
 }
 
 export function setTimer(
@@ -1054,6 +1181,13 @@ export function setTimer(
     match.timer.durationSec = patch.durationSec;
     match.timer.periodDurationSec = patch.durationSec / match.timer.periodCount;
     match.timer.expired = false;
+    // A length typed before kickoff is the match's configuration (a handwritten
+    // schedule, for instance). A retype once play is under way only corrects
+    // the clock of the half in progress and must not shorten the one to come.
+
+    if (!isLiveMatchState(match.state)) {
+      match.timer.configuredPeriodDurationSec = match.timer.periodDurationSec;
+    }
 
     if (match.state === 'HALFTIME') {
       match.timer.elapsedMs = match.timer.periodDurationSec * 1000;

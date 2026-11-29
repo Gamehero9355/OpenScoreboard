@@ -54,6 +54,8 @@ describe('the display screen value', () => {
     expect(DEFAULT_SETTINGS.displayScreen).toBe('scores');
     expect(DEFAULT_SETTINGS.publicDisplayScreen).toBe('scores');
     expect(DEFAULT_SETTINGS.displayMessage).toBeNull();
+    // 100% keeps every display at the size the projector layout was drawn for.
+    expect(DEFAULT_SETTINGS.displayFontScalePct).toBe(100);
   });
 });
 
@@ -302,5 +304,21 @@ describe('the clock style', () => {
 
     expect(validateSettingsPatch({ clockStyle: 'sundial' }, DEFAULT_SETTINGS).ok).toBe(false);
     expect(DEFAULT_SETTINGS.clockStyle).toBe('classic');
+  });
+});
+
+describe('the display text size', () => {
+  it('accepts whole percentages in the 75..150 range and nothing outside it', () => {
+    for (const pct of [75, 80, 100, 125, 150]) {
+      const result = validateSettingsPatch({ displayFontScalePct: pct }, DEFAULT_SETTINGS);
+
+      expect(result.ok, String(pct)).toBe(true);
+
+      if (result.ok) expect(result.value.displayFontScalePct).toBe(pct);
+    }
+
+    for (const bad of [74, 151, 0, null, 'big', {}]) {
+      expect(validateSettingsPatch({ displayFontScalePct: bad }, DEFAULT_SETTINGS).ok, JSON.stringify(bad)).toBe(false);
+    }
   });
 });

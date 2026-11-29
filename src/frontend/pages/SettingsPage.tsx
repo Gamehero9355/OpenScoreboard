@@ -9,7 +9,15 @@
  */
 import { useEffect, useId, useState } from 'react';
 import type { JsonValue, PublicSyncStatus, Settings, SystemStatus } from '../../shared/types';
-import { isBoolean, isNumber, isRecord, isString, MAX_FIELDS } from '../../shared/types';
+import {
+  isBoolean,
+  isNumber,
+  isRecord,
+  isString,
+  MAX_DISPLAY_FONT_SCALE_PCT,
+  MAX_FIELDS,
+  MIN_DISPLAY_FONT_SCALE_PCT,
+} from '../../shared/types';
 import { live } from '../lib/live';
 import { useLive, useNow } from '../lib/hooks';
 import { clubLogoFile, clubLogoSrc, refreshLogos, useLogos } from '../lib/logos';
@@ -508,6 +516,15 @@ function AppearanceTab({ settings, patch }: { settings: Settings; patch: Patch }
   const { t } = useI18n();
   const logos = useLogos();
   const [logoBusy, setLogoBusy] = useState(false);
+  // The slider is local while it moves so dragging does not send a command per
+  // pixel; the ack on release is the one that changes the hall.
+  const [fontScale, setFontScale] = useState(settings.displayFontScalePct);
+
+  useEffect(() => setFontScale(settings.displayFontScalePct), [settings.displayFontScalePct]);
+
+  const commitFontScale = () => {
+    if (fontScale !== settings.displayFontScalePct) void patch({ displayFontScalePct: fontScale });
+  };
 
   const readLogo = async (file: File) => {
     if (file.size > 300_000) {
@@ -553,6 +570,30 @@ function AppearanceTab({ settings, patch }: { settings: Settings; patch: Patch }
             />
           </div>
           <p className="hint">{t('settings.themeHint')}</p>
+        </div>
+      </Panel>
+
+      <Panel title={t('settings.displayFontPanel')}>
+        <div className="stack g4">
+          <div className="field-row">
+            <span className="label">{t('settings.displayFontScale')}</span>
+            <div className="row g2">
+              <input
+                className="settings-range"
+                type="range"
+                min={MIN_DISPLAY_FONT_SCALE_PCT}
+                max={MAX_DISPLAY_FONT_SCALE_PCT}
+                step={5}
+                value={fontScale}
+                aria-label={t('settings.displayFontScale')}
+                onChange={(event) => setFontScale(Number(event.target.value))}
+                onPointerUp={commitFontScale}
+                onKeyUp={commitFontScale}
+              />
+              <span className="mono small">{fontScale}%</span>
+            </div>
+          </div>
+          <p className="hint">{t('settings.displayFontHint')}</p>
         </div>
       </Panel>
 

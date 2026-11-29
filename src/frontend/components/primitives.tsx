@@ -99,7 +99,7 @@ export function Badge({
 const MATCH_STATE_KEY: Record<MatchState, MessageKey> = {
   WAITING: 'match.pending',
   READY: 'match.ready',
-  ASSIGNED: 'match.scheduled',
+  ASSIGNED: 'match.onField',
   RUNNING: 'match.running',
   PAUSED: 'match.paused',
   HALFTIME: 'match.halftime',

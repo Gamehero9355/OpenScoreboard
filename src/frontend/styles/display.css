@@ -56,11 +56,11 @@
   margin: 0;
   padding: var(--space-2) clamp(var(--space-4), 3vw, var(--space-6));
   color: var(--text-faint);
-  font-size: clamp(0.75rem, 1.2vw, 1rem);
+  font-size: calc(clamp(0.75rem, 1.2vw, 1rem) * var(--dsp-font-scale));
 }
 
 .disp__title {
-  font-size: clamp(1rem, 2.2vw, 1.6rem);
+  font-size: calc(clamp(1rem, 2.2vw, 1.6rem) * var(--dsp-font-scale));
   font-weight: 800;
   text-transform: uppercase;
   letter-spacing: 0.1em;
@@ -79,7 +79,7 @@
 }
 
 .disp__hint {
-  font-size: clamp(0.75rem, 1.2vw, 1rem);
+  font-size: calc(clamp(0.75rem, 1.2vw, 1rem) * var(--dsp-font-scale));
   color: var(--text-faint);
   text-transform: uppercase;
   letter-spacing: 0.08em;
@@ -152,7 +152,7 @@
 .disp-board__field {
   flex: none;
   white-space: nowrap;
-  font-size: clamp(1.1rem, 2.6vw, 2.2rem);
+  font-size: calc(clamp(1.1rem, 2.6vw, 2.2rem) * var(--dsp-font-scale));
   font-weight: 800;
   text-transform: uppercase;
   letter-spacing: 0.09em;
@@ -163,21 +163,11 @@
   align-items: center;
   gap: clamp(var(--space-2), 1.2vw, var(--space-4));
   min-width: 0;
-  font-size: clamp(0.7rem, 1.3vw, 1.1rem);
+  font-size: calc(clamp(0.7rem, 1.3vw, 1.1rem) * var(--dsp-font-scale));
   text-transform: uppercase;
   letter-spacing: 0.08em;
   font-weight: 700;
   color: var(--text-dim);
-}
-
-/* The round name is the one elastic part of the header: it truncates rather
-   than reflowing, because a two-line "QUARTERFINALS / MATCH 3" is read as two
-   separate facts by anyone standing at the back of a hall. */
-.disp-board__round {
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 .disp--single {
@@ -215,8 +205,9 @@
      one squeezed into a column sized for a label. The cap moved to 480px when
      the readout's inter-digit gap grew (see `.digital__glyphs`): the clock is
      450px wide at 1920x1080, so 460px left it 5px off the column rules. Only
-     viewports wider than ~1714px reach the cap; below that 28vw still decides. */
-  grid-template-columns: minmax(0, 1fr) clamp(280px, 28vw, 480px) minmax(0, 1fr);
+     viewports wider than ~1714px reach the cap; below that 28vw still decides.
+     The hall's text-size setting scales the column with the readout it holds. */
+  grid-template-columns: minmax(0, 1fr) calc(clamp(280px, 28vw, 480px) * var(--dsp-font-scale)) minmax(0, 1fr);
   min-width: 0;
   min-height: 0;
   overflow: hidden;
@@ -239,11 +230,6 @@
   transition: background 180ms var(--ease), box-shadow 180ms var(--ease);
 }
 
-.arena__team--leading {
-  background: color-mix(in srgb, var(--live) 9%, var(--surface));
-  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--live) 62%, var(--line-strong));
-}
-
 .arena__identity {
   display: flex;
   width: min(100%, 32rem);
@@ -261,7 +247,7 @@
 
 .arena__name {
   max-width: 100%;
-  font-size: clamp(1.45rem, 3.1vw, 3.4rem);
+  font-size: calc(clamp(1.45rem, 3.1vw, 3.4rem) * var(--dsp-font-scale));
   font-weight: 800;
   line-height: 1.04;
   letter-spacing: -0.025em;
@@ -272,7 +258,7 @@
 .arena__team-name {
   max-width: 100%;
   color: var(--text-dim);
-  font-size: clamp(0.8rem, 1.4vw, 1.3rem);
+  font-size: calc(clamp(0.8rem, 1.4vw, 1.3rem) * var(--dsp-font-scale));
   font-weight: 700;
   line-height: 1.2;
   letter-spacing: 0.06em;
@@ -289,19 +275,7 @@
   display: inline-flex;
   margin-block: clamp(var(--space-4), 2vw, var(--space-6));
   color: var(--score-ink);
-  font-size: min(clamp(5.5rem, 15vw, 15rem), 22vh);
-}
-
-.arena__standing {
-  color: var(--text-faint);
-  font-size: clamp(0.7rem, 1vw, 0.9rem);
-  font-weight: 800;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-}
-
-.arena__team--leading .arena__standing {
-  color: var(--live);
+  font-size: calc(min(clamp(5.5rem, 15vw, 15rem), 22vh) * var(--dsp-font-scale));
 }
 
 .arena__center {
@@ -321,7 +295,7 @@
 .arena__result {
   max-width: 100%;
   color: var(--text-faint);
-  font-size: clamp(0.68rem, 1vw, 0.92rem);
+  font-size: calc(clamp(0.68rem, 1vw, 0.92rem) * var(--dsp-font-scale));
   font-weight: 800;
   letter-spacing: 0.12em;
   line-height: 1.25;
@@ -335,7 +309,7 @@
 .arena__clock {
   display: inline-flex;
   color: var(--warn);
-  font-size: min(clamp(3rem, 8vw, 9rem), 18vh);
+  font-size: calc(min(clamp(3rem, 8vw, 9rem), 18vh) * var(--dsp-font-scale));
 }
 
 .digital {
@@ -522,7 +496,6 @@
 
 @media (max-width: 760px) {
   .disp--single .disp__hint,
-  .disp--single .disp-board__round,
   .disp--single .disp__foot > span:first-child,
   .disp--single .disp__foot > span:nth-child(2) {
     display: none;
@@ -563,24 +536,18 @@
   }
 
   .arena__name {
-    font-size: clamp(1.25rem, 5.4vw, 2.2rem);
+    font-size: calc(clamp(1.25rem, 5.4vw, 2.2rem) * var(--dsp-font-scale));
   }
 
   .arena__team-name {
-    font-size: clamp(0.72rem, 2.6vw, 1rem);
+    font-size: calc(clamp(0.72rem, 2.6vw, 1rem) * var(--dsp-font-scale));
   }
 
   .arena__score {
     grid-column: 2;
     grid-row: 1 / 3;
     margin: 0;
-    font-size: clamp(4.5rem, 20vw, 7rem);
-  }
-
-  .arena__standing {
-    grid-column: 1;
-    grid-row: 2;
-    justify-self: start;
+    font-size: calc(clamp(4.5rem, 20vw, 7rem) * var(--dsp-font-scale));
   }
 
   .arena__center {
@@ -595,7 +562,7 @@
   }
 
   .arena__clock {
-    font-size: clamp(2.5rem, 12vw, 4rem);
+    font-size: calc(clamp(2.5rem, 12vw, 4rem) * var(--dsp-font-scale));
   }
 
   .arena__result {
@@ -615,16 +582,16 @@
   }
 
   .arena__name {
-    font-size: clamp(1.2rem, 2.4vw, 2rem);
+    font-size: calc(clamp(1.2rem, 2.4vw, 2rem) * var(--dsp-font-scale));
   }
 
   .arena__score {
     margin-block: var(--space-3);
-    font-size: clamp(4.5rem, 19vh, 7rem);
+    font-size: calc(clamp(4.5rem, 19vh, 7rem) * var(--dsp-font-scale));
   }
 
   .arena__clock {
-    font-size: clamp(2.5rem, 12vh, 4.5rem);
+    font-size: calc(clamp(2.5rem, 12vh, 4.5rem) * var(--dsp-font-scale));
   }
 }
 
@@ -656,18 +623,12 @@
   transition: border-color 160ms var(--ease), background 160ms var(--ease), box-shadow 160ms var(--ease);
 }
 
-.disp-row--leading {
-  border-color: color-mix(in srgb, var(--live) 55%, var(--line-strong));
-  background: color-mix(in srgb, var(--live) 10%, var(--surface-2));
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 10px 28px color-mix(in srgb, var(--live) 14%, transparent);
-}
-
 .disp-row__name {
   display: flex;
   align-items: center;
   gap: clamp(var(--space-2), 1.2vw, var(--space-4));
   min-width: 0;
-  font-size: clamp(1.4rem, 3.4vw, 4rem);
+  font-size: calc(clamp(1.4rem, 3.4vw, 4rem) * var(--dsp-font-scale));
   font-weight: 750;
   line-height: 1.05;
   letter-spacing: -0.015em;
@@ -685,7 +646,7 @@
   font-feature-settings: 'tnum' 1, 'lnum' 1;
   /* Height-bounded like the single-field readouts, and raised past the old 7.5rem
      ceiling: with the rows now filling the board there is room for it. */
-  font-size: min(clamp(3rem, 8vw, 9rem), 16vh);
+  font-size: calc(min(clamp(3rem, 8vw, 9rem), 16vh) * var(--dsp-font-scale));
   font-weight: 800;
   line-height: 0.9;
   letter-spacing: -0.04em;
@@ -712,14 +673,14 @@
 
 /* On a hall display the phase has to be read from across the room. */
 .disp-clock .clock-phase {
-  font-size: clamp(0.85rem, 1.4vw, 1.15rem);
+  font-size: calc(clamp(0.85rem, 1.4vw, 1.15rem) * var(--dsp-font-scale));
   letter-spacing: 0.1em;
 }
 
 .disp-clock__value {
   font-family: var(--font-num);
   font-variant-numeric: tabular-nums lining-nums;
-  font-size: min(clamp(2.4rem, 6vw, 6rem), 11vh);
+  font-size: calc(min(clamp(2.4rem, 6vw, 6rem), 11vh) * var(--dsp-font-scale));
   font-weight: 800;
   line-height: 1;
   letter-spacing: -0.02em;
@@ -738,7 +699,7 @@
   border-color: color-mix(in srgb, var(--warn) 55%, var(--line-strong));
 }
 .disp-clock__label {
-  font-size: clamp(0.7rem, 1.2vw, 1rem);
+  font-size: calc(clamp(0.7rem, 1.2vw, 1rem) * var(--dsp-font-scale));
   text-transform: uppercase;
   letter-spacing: 0.1em;
   font-weight: 750;
@@ -751,7 +712,7 @@
   gap: 8px;
   flex: none;
   white-space: nowrap;
-  font-size: clamp(0.75rem, 1.5vw, 1.15rem);
+  font-size: calc(clamp(0.75rem, 1.5vw, 1.15rem) * var(--dsp-font-scale));
   font-weight: 800;
   text-transform: uppercase;
   letter-spacing: 0.12em;
@@ -844,7 +805,7 @@
 }
 
 .dsp__headline {
-  font-size: clamp(3rem, 15vw, 12rem);
+  font-size: calc(clamp(3rem, 15vw, 12rem) * var(--dsp-font-scale));
   font-weight: 800;
   line-height: 0.95;
   letter-spacing: -0.03em;
@@ -856,7 +817,7 @@
 }
 
 .dsp__subject {
-  font-size: clamp(1rem, 2.2vw, 2rem);
+  font-size: calc(clamp(1rem, 2.2vw, 2rem) * var(--dsp-font-scale));
   font-weight: 750;
   letter-spacing: 0.14em;
   text-transform: uppercase;
@@ -868,7 +829,7 @@
    running, which is the one number the waiting teams and the audience read
    while they wait. Amber like the headline, because it says the same thing. */
 .dsp__break {
-  font-size: clamp(2.4rem, 8vw, 7rem);
+  font-size: calc(clamp(2.4rem, 8vw, 7rem) * var(--dsp-font-scale));
   font-weight: 800;
   line-height: 1;
   letter-spacing: -0.02em;
@@ -878,7 +839,7 @@
 .dsp__message {
   max-width: 26ch;
   margin: 0;
-  font-size: clamp(1.3rem, 3.6vw, 3.2rem);
+  font-size: calc(clamp(1.3rem, 3.6vw, 3.2rem) * var(--dsp-font-scale));
   font-weight: 700;
   line-height: 1.15;
 }
@@ -888,17 +849,19 @@
    together, so the whole block sits in the middle of the wall instead of
    leaving a void under the notice and another above the floor. The headline
    gives up some of its size for the game: a break is read at a glance, the
-   standing of the game is read closely. */
+   game is read closely. Every line gets a full step of the spacing scale --
+   type shrinks to fit a projector, and tight gaps make the wall read as one
+   crowded block. */
 .dsp--pause--game {
   align-items: stretch;
   justify-content: center;
   text-align: left;
-  gap: var(--space-4);
+  gap: var(--space-5);
 }
 .dsp--pause--game .dsp__headline {
   width: 100%;
   text-align: center;
-  font-size: clamp(2.6rem, 9vw, 7rem);
+  font-size: calc(clamp(2.6rem, 9vw, 7rem) * var(--dsp-font-scale));
 }
 .dsp--pause--game .dsp__subject {
   width: 100%;
@@ -911,15 +874,19 @@
 .dsp--pause--game .dsp__break {
   width: 100%;
   text-align: center;
-  font-size: clamp(2rem, 6vw, 5rem);
+  font-size: calc(clamp(2rem, 6vw, 5rem) * var(--dsp-font-scale));
 }
 .dsp--pause--game .dsp__message {
   margin-inline: auto;
   text-align: center;
 }
+/* The notice and the game are two statements, not one list of five lines:
+   the interval between them is wider than the ones inside either group. */
+.dsp--pause--game .dsp__game {
+  margin-top: var(--space-3);
+}
 
-/* The game: the two teams with the live score between them, each carrying the
-   number that answers "where do they stand" -- its place in the table.
+/* The game: the two teams with the live score between them, nothing else.
    No card behind them: the pause screen is one statement on the wall, and a
    panel with an edge and a shadow around two names reads as a second box on a
    projector. The teams sit straight on the screen's own background.
@@ -936,46 +903,34 @@
   justify-content: center;
   gap: var(--space-4);
 }
-.dsp__game-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: center;
-  flex-wrap: wrap;
-  gap: var(--space-2) var(--space-4);
-}
 .dsp__game-duel {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
   /* Each side sits in the middle of its own third, so the three parts of the
      picture -- team, score, team -- are spread evenly instead of leaving a
-     dead band in the middle of the wall. */
+     dead band in the middle of the wall. The column gap opens up on a wide
+     projector but holds at its old width on a laptop, where a wider gap would
+     wrap a long team name into two lines. */
   justify-items: center;
-  gap: var(--space-4) var(--space-6);
+  gap: var(--space-5) clamp(var(--space-6), 3vw, var(--space-7));
   width: 100%;
 }
 .dsp__game-side {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-3);
   min-width: 0;
   text-align: center;
 }
 .dsp__game-name {
-  font-size: clamp(1.8rem, min(5vw, 11vh), 5rem);
+  font-size: calc(clamp(1.8rem, min(5vw, 11vh), 5rem) * var(--dsp-font-scale));
   font-weight: 800;
   line-height: 1.1;
 }
-.dsp__game-record {
-  font-size: clamp(0.95rem, min(1.8vw, 3.4vh), 1.6rem);
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--text-faint);
-}
 .dsp__game-score {
-  font-size: clamp(3.5rem, min(11vw, 24vh), 13rem);
+  font-size: calc(clamp(3.5rem, min(11vw, 24vh), 13rem) * var(--dsp-font-scale));
   font-weight: 800;
   line-height: 1;
   letter-spacing: -0.03em;
@@ -987,6 +942,52 @@
   width: clamp(56px, min(10vw, 20vh), 160px);
   height: clamp(56px, min(10vw, 20vh), 160px);
 }
+/* The next fixture on this field. Deliberately quieter than the duel: it is
+   what the hall prepares for, not what the hall is watching. A full step of
+   space above it keeps it a separate statement from the paused game. */
+.dsp__next {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-5);
+  text-align: center;
+}
+.dsp__next-label {
+  font-size: calc(clamp(0.8rem, 1.6vw, 1.6rem) * var(--dsp-font-scale));
+  font-weight: 750;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+}
+/* The separator owns its own middle column, so "vs" / "gegen" stays centred
+   between the two names however uneven their lengths are. */
+.dsp__next-teams {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: clamp(var(--space-2), 1vw, var(--space-4));
+  width: 100%;
+  max-width: min(90vw, 70rem);
+  font-size: calc(clamp(1.1rem, 2.6vw, 2.6rem) * var(--dsp-font-scale));
+  font-weight: 750;
+}
+.dsp__next-side {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.dsp__next-side--a {
+  text-align: right;
+}
+.dsp__next-side--b {
+  text-align: left;
+}
+.dsp__next-vs {
+  font-size: 0.7em;
+  font-weight: 600;
+  color: var(--text-faint);
+  white-space: nowrap;
+}
 
 /* --- logo --- */
 
@@ -997,7 +998,7 @@
 }
 
 .dsp__logo-name {
-  font-size: clamp(1.3rem, 3.2vw, 2.8rem);
+  font-size: calc(clamp(1.3rem, 3.2vw, 2.8rem) * var(--dsp-font-scale));
   font-weight: 800;
   letter-spacing: 0.1em;
   text-transform: uppercase;
@@ -1006,14 +1007,14 @@
 /* --- clock --- */
 
 .dsp__clock {
-  font-size: clamp(3.5rem, 17vw, 15rem);
+  font-size: calc(clamp(3.5rem, 17vw, 15rem) * var(--dsp-font-scale));
   font-weight: 800;
   line-height: 0.95;
   letter-spacing: -0.04em;
 }
 
 .dsp__clock-date {
-  font-size: clamp(1rem, 2.2vw, 2rem);
+  font-size: calc(clamp(1rem, 2.2vw, 2rem) * var(--dsp-font-scale));
   font-weight: 750;
   letter-spacing: 0.12em;
   text-transform: uppercase;
@@ -1026,7 +1027,7 @@
    and the wall's height second. */
 .dsp__digital-readout {
   color: var(--warn);
-  font-size: min(clamp(4rem, 15vw, 17rem), 26vh);
+  font-size: calc(min(clamp(4rem, 15vw, 17rem), 26vh) * var(--dsp-font-scale));
 }
 
 /* The analog wall clock: a drawn face, sized to the wall. */
@@ -1057,7 +1058,7 @@
 }
 .dsp__analog-numeral {
   fill: var(--text);
-  font-size: 17px;
+  font-size: calc(17px * var(--dsp-font-scale));
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   text-anchor: middle;
@@ -1135,7 +1136,7 @@
   grid-row: 2;
 }
 .dsp__analog-side-field {
-  font-size: clamp(1rem, 1.8vw, 1.5rem);
+  font-size: calc(clamp(1rem, 1.8vw, 1.5rem) * var(--dsp-font-scale));
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -1147,13 +1148,13 @@
   padding: var(--space-4) var(--space-6);
 }
 .dsp__analog-side .dsp__clocks-team {
-  font-size: clamp(1.3rem, 2.8vw, 2.4rem);
+  font-size: calc(clamp(1.3rem, 2.8vw, 2.4rem) * var(--dsp-font-scale));
 }
 .dsp__analog-side .dsp__clocks-score {
-  font-size: clamp(2.2rem, 5.5vw, 4.6rem);
+  font-size: calc(clamp(2.2rem, 5.5vw, 4.6rem) * var(--dsp-font-scale));
 }
 .dsp__analog-side .dsp__clocks-time {
-  font-size: clamp(1.6rem, 3.4vw, 2.7rem);
+  font-size: calc(clamp(1.6rem, 3.4vw, 2.7rem) * var(--dsp-font-scale));
 }
 /* A wall that is not wide enough for three columns stacks them: the clock on
    top, the games under it. */
@@ -1198,7 +1199,7 @@
 }
 
 .dsp__clocks-field {
-  font-size: clamp(0.95rem, 1.5vw, 1.25rem);
+  font-size: calc(clamp(0.95rem, 1.5vw, 1.25rem) * var(--dsp-font-scale));
   font-weight: 750;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -1220,7 +1221,7 @@
   box-shadow: var(--shadow-1);
 }
 .dsp__clocks-team {
-  font-size: clamp(1.35rem, 2.9vw, 2.5rem);
+  font-size: calc(clamp(1.35rem, 2.9vw, 2.5rem) * var(--dsp-font-scale));
   font-weight: 700;
 }
 
@@ -1233,11 +1234,11 @@
   line-height: 1.05;
 }
 .dsp__clocks-score {
-  font-size: clamp(1.55rem, 3.3vw, 2.8rem);
+  font-size: calc(clamp(1.55rem, 3.3vw, 2.8rem) * var(--dsp-font-scale));
   font-weight: 800;
 }
 .dsp__clocks-time {
-  font-size: clamp(1.25rem, 2.6vw, 2.2rem);
+  font-size: calc(clamp(1.25rem, 2.6vw, 2.2rem) * var(--dsp-font-scale));
   font-weight: 800;
 }
 
@@ -1245,7 +1246,7 @@
 
 .dsp__title {
   margin: 0;
-  font-size: clamp(1.05rem, 2.2vw, 2rem);
+  font-size: calc(clamp(1.05rem, 2.2vw, 2rem) * var(--dsp-font-scale));
   font-weight: 800;
   letter-spacing: 0.1em;
   text-transform: uppercase;
@@ -1270,7 +1271,7 @@
    rows taller and figures heavier, but no second table built for the screen. */
 .dsp-table {
   width: 100%;
-  font-size: clamp(0.95rem, 1.5vw, 1.4rem);
+  font-size: calc(clamp(0.95rem, 1.5vw, 1.4rem) * var(--dsp-font-scale));
 }
 
 .dsp-table th,
@@ -1314,7 +1315,7 @@
   align-items: center;
   gap: var(--space-2);
   margin: 0;
-  font-size: clamp(0.8rem, 1.4vw, 1.1rem);
+  font-size: calc(clamp(0.8rem, 1.4vw, 1.1rem) * var(--dsp-font-scale));
   font-weight: 750;
   letter-spacing: 0.1em;
   text-transform: uppercase;
@@ -1348,7 +1349,7 @@
 
 .dsp-now__field {
   flex: 0 0 auto;
-  font-size: clamp(0.7rem, 1.1vw, 0.9rem);
+  font-size: calc(clamp(0.7rem, 1.1vw, 0.9rem) * var(--dsp-font-scale));
   font-weight: 750;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -1358,7 +1359,7 @@
 .dsp-now__teams {
   flex: 1 1 auto;
   min-width: 0;
-  font-size: clamp(1.1rem, 2.4vw, 2.2rem);
+  font-size: calc(clamp(1.1rem, 2.4vw, 2.2rem) * var(--dsp-font-scale));
   font-weight: 750;
   white-space: nowrap;
   overflow: hidden;
@@ -1367,7 +1368,7 @@
 
 .dsp-now__score {
   flex: 0 0 auto;
-  font-size: clamp(1.4rem, 3vw, 2.8rem);
+  font-size: calc(clamp(1.4rem, 3vw, 2.8rem) * var(--dsp-font-scale));
   font-weight: 800;
   font-variant-numeric: tabular-nums;
 }
@@ -1383,7 +1384,7 @@
   /* A phone is not a projector: the headline sizes come down, and the running
      order drops its field column rather than wrapping every row. */
   .dsp__headline {
-    font-size: clamp(2.4rem, 18vw, 5rem);
+    font-size: calc(clamp(2.4rem, 18vw, 5rem) * var(--dsp-font-scale));
   }
 
   .dsp-table--fixtures th:last-child,
@@ -1397,7 +1398,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: clamp(1.2rem, 3vw, 2.4rem);
+  font-size: calc(clamp(1.2rem, 3vw, 2.4rem) * var(--dsp-font-scale));
   color: var(--text-faint);
   text-transform: uppercase;
   letter-spacing: 0.12em;
@@ -1416,7 +1417,7 @@
   padding: var(--space-2) clamp(var(--space-3), 3vw, var(--space-6));
   border-top: 1px solid var(--line-strong);
   background: color-mix(in srgb, var(--bg-elevated) 85%, transparent);
-  font-size: clamp(0.7rem, 1.1vw, 1rem);
+  font-size: calc(clamp(0.7rem, 1.1vw, 1rem) * var(--dsp-font-scale));
   color: var(--text-faint);
   text-transform: uppercase;
   letter-spacing: 0.08em;

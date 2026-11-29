@@ -454,6 +454,34 @@ describe('filing a finished tournament', () => {
     expect(clean.entries[entry.id]?.results?.rows).toHaveLength(entry.results?.rows.length ?? 0);
   });
 
+  it('keeps the custom final places in the archived statistics', () => {
+    const s = finishedState();
+    const [first, second] = s.participantOrder;
+
+    if (!first || !second) throw new Error('two participants expected');
+
+    s.custom = {
+      groups: {},
+      groupOrder: [],
+      tables: {},
+      rankings: {},
+      places: [
+        { place: 1, teamId: first, source: 'Final', matchId: null },
+        { place: 2, teamId: second, source: 'Final', matchId: null },
+      ],
+      issues: [],
+      tieBreaks: [],
+    };
+
+    const entry = fileFinishedTournament(s, ctx(), createMutation());
+    const clean = sanitiseSavedTournamentLibrary({ entries: { [entry.id]: entry }, order: [entry.id] });
+
+    expect(clean.entries[entry.id]?.results?.finalPlaces).toEqual([
+      { place: 1, participantId: first, name: 'Anna' },
+      { place: 2, participantId: second, name: 'Ben' },
+    ]);
+  });
+
   it('routes setup.finish to the field holding the completed event', () => {
     const withField = COMMANDS['setup.finish'].validate({ fieldId: '2' });
 
