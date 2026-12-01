@@ -4400,14 +4400,15 @@ button.setup-shelf__name--link:hover {
   box-shadow: var(--shadow-1);
 }
 
-/* The list scrolls, so say so: a fade at the bottom edge of the list rather
-   than a squad sliced in half with nothing to explain it. */
+/* A scrolling list gets a fade at its bottom edge rather than a squad sliced
+   in half with nothing to explain it. A list that fits needs no fade over its
+   last row -- that just looks like something is covering the buttons. */
 .library-picker__scroll {
   position: relative;
   min-height: 0;
 }
 
-.library-picker__scroll::after {
+.library-picker__scroll--more::after {
   content: '';
   position: absolute;
   left: 0;

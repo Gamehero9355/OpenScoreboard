@@ -18,6 +18,7 @@ import {
 import {
   ageGroupCounts,
   ageGroupLabel,
+  appendLibraryTeamsToGroupCsv,
   libraryIssueSummary,
   libraryParticipantLines,
   libraryRosterLines,
@@ -579,6 +580,32 @@ describe('library teams into a tournament roster', () => {
     expect(parseParticipants('Alpha,AC Nord,3,nord.png')).toMatchObject([{ logo: 'nord.png', seed: 3 }]);
     expect(parseParticipants('Alpha,AC Nord,3,')).toMatchObject([{ logo: null, seed: 3 }]);
     expect(parseParticipants('Alpha,AC Nord,3,../../access.json')).toMatchObject([{ logo: null }]);
+  });
+
+  it('appends library squads to a group roster without placing one twice', () => {
+    // The Groups step copies squads into a group's CSV by hand-equivalent lines:
+    // name, club, empty seed, crest. A squad already in any group is left out.
+    const library = sanitiseTeamLibrary({
+      teams: {
+        alpha: {
+          id: 'alpha', name: 'Alpha Crew', club: 'AC Nord', players: ['Anna', 'Ben'],
+          ageCategory: 'U15', logo: 'nord.png',
+        },
+        beta: { id: 'beta', name: 'Beta, Crew', players: ['Cal', 'Dan'], ageCategory: 'U15' },
+        taken: { id: 'taken', name: 'Taken Team', club: 'AC Sud', players: ['Eve', 'Finn'], ageCategory: 'U15' },
+      },
+      order: ['alpha', 'beta', 'taken'],
+    });
+
+    const result = appendLibraryTeamsToGroupCsv(libraryTeams(library), 'Hand,Club', new Set(['taken team|ac sud']));
+
+    expect(result.added).toBe(2);
+    expect(result.skipped).toBe(1);
+    expect(parseParticipants(result.csv)).toMatchObject([
+      { name: 'Hand', team: 'Club' },
+      { name: 'Alpha Crew', team: 'AC Nord', logo: 'nord.png' },
+      { name: 'Beta, Crew', team: null },
+    ]);
   });
 });
 

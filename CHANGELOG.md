@@ -14,6 +14,12 @@ claimed to do, not as a list of regressions that were shipped and later patched.
 
 ### Added
 
+- **Groups in a Custom Tournament can be filled from the team library.** Each group has a *Load from
+  team library* picker that copies the picked squads' name, club and crest into its roster as if they
+  had been typed by hand. Squads already placed in any group are marked as taken and skipped, so a
+  team still plays in exactly one group. The list's bottom fade only appears when the list really
+  scrolls, so the last squad's card is not greyed over by the buttons below it.
+
 - **Custom-tournament rounds are *All Fields* on multi-field events.** Games authored under Rounds are
   no longer pre-loaded onto a field at creation and are offered to both fields' queues, so whichever
   desk is free can take the next semifinal or final. Group games keep their own field pins.
@@ -595,6 +601,10 @@ third-party action is trusted with a token that can write to the repository.
 
 ### Fixed
 
+- **The setup wizard's *Add team* button works again in the groups and field rosters.** The new blank
+  row was written to the roster's CSV form, where the parser drops nameless lines on the next render,
+  so nothing appeared. The row editor now keeps visible rows locally and only reloads them when the
+  CSV changes from outside — a saved setup or a different field tab.
 - **A finished Custom Tournament's Statistics now show the teams' final places.** The placement-game
   ranking is archived with the results when the event is filed, so the Finished card's dialog lists
   every decided place instead of numbers derived from wins and names. The `#` column uses the same

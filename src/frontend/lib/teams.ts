@@ -346,3 +346,44 @@ export function libraryParticipantLines(entries: TeamLibraryEntry[]): string[] {
     return cells.map(csvCell).join(',');
   });
 }
+
+/**
+ * Append picked library squads to a group's roster text.
+ *
+ * `usedKeys` holds the participant keys already placed in *any* group, in the
+ * wizard's `name|team` lower-case form, so one squad can never be copied into
+ * two groups. Keys are added for the entries in this call as well, so picking
+ * the same squad twice in one go adds it once. The caller owns the CSV and
+ * decides which group it lands in; this helper only produces the new text.
+ */
+export function appendLibraryTeamsToGroupCsv(
+  entries: TeamLibraryEntry[],
+  existingCsv: string,
+  usedKeys: ReadonlySet<string>,
+) {
+  const seen = new Set(usedKeys);
+  const pickable: TeamLibraryEntry[] = [];
+  let skipped = 0;
+
+  for (const entry of entries) {
+    if (!entry.name.trim()) {
+      skipped += 1;
+      continue;
+    }
+
+    const key = `${entry.name.toLowerCase()}|${(entry.club ?? '').toLowerCase()}`;
+
+    if (seen.has(key)) {
+      skipped += 1;
+      continue;
+    }
+
+    seen.add(key);
+    pickable.push(entry);
+  }
+
+  const lines = libraryParticipantLines(pickable);
+  const csv = existingCsv.trim() ? `${existingCsv.trim()}\n${lines.join('\n')}` : lines.join('\n');
+
+  return { csv, added: lines.length, skipped };
+}

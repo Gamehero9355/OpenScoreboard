@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { Ref } from 'react';
+import type { ReactNode, Ref } from 'react';
 import {
   NullableSettings,
   parseLogoName,
@@ -22,6 +22,8 @@ import type {
   SavedTournamentEntry,
   SavedTournamentSetup,
   Settings,
+  TeamLibrary,
+  TeamLibraryEntry,
   TournamentFormat,
 } from '../../shared/types';
 import {
@@ -54,9 +56,11 @@ import {
 } from '../lib/saved';
 import {
   ageGroupLabel,
+  appendLibraryTeamsToGroupCsv,
   csvCell,
   libraryParticipantLines,
   libraryRosterLines,
+  libraryTeams,
   splitCsvLine,
   teamsInAgeGroup,
 } from '../lib/teams';
@@ -276,6 +280,22 @@ export function rosterRowsToText(rows: RosterRow[], sickColumn: number): string 
     .join('\n');
 }
 
+/** The editor's view of a participant roster: five cells, the last one the sick mark. */
+function participantRowsFromCsv(csv: string): RosterRow[] {
+  return parseParticipants(csv).map((row) => ({
+    cells: [row.name, row.team ?? '', row.seed === null ? '' : String(row.seed), row.logo ?? ''],
+    sick: row.sick,
+  }));
+}
+
+/** The editor's view of a Radball roster. */
+function radballRowsFromCsv(csv: string): RosterRow[] {
+  return parseRadballTeams(csv).map((row) => ({
+    cells: [row.name, row.club ?? '', row.players[0], row.players[1], row.logo ?? '', ''],
+    sick: row.sick,
+  }));
+}
+
 /** One editable card per team, instead of a wall of comma-separated text. */
 function RosterRowEditor({
   rows,
@@ -340,6 +360,47 @@ function RosterRowEditor({
       </Button>
     </div>
   );
+}
+
+/**
+ * A row editor over a CSV string. The CSV is the saved form and deliberately
+ * drops rows with no name, but the editor must be able to hold a blank row
+ * while the host fills it in -- otherwise "Add team" appears to do nothing.
+ * Keep the visible rows as local state and only reload them when the CSV is
+ * changed from outside (a saved setup, a field switch).
+ */
+function CsvRosterEditor({
+  csv,
+  parse,
+  sickColumn,
+  columns,
+  onChange,
+}: {
+  csv: string;
+  parse: (csv: string) => RosterRow[];
+  sickColumn: number;
+  columns: { label: string; placeholder?: string }[];
+  onChange: (csv: string) => void;
+}) {
+  const [rows, setRows] = useState<RosterRow[]>(() => parse(csv));
+  const emitted = useRef({ csv, parse });
+
+  useEffect(() => {
+    if (csv === emitted.current.csv && parse === emitted.current.parse) return;
+
+    emitted.current = { csv, parse };
+    setRows(parse(csv));
+  }, [csv, parse]);
+
+  const commit = (next: RosterRow[]) => {
+    const text = rosterRowsToText(next, sickColumn);
+
+    setRows(next);
+    emitted.current = { csv: text, parse };
+    onChange(text);
+  };
+
+  return <RosterRowEditor rows={rows} columns={columns} onChange={commit} />;
 }
 
 /**
@@ -2519,42 +2580,12 @@ const beginEdit = (entry: SavedTournamentEntry) => {
 
   const activeRosterRows = rosterRowsPerField[activeRosterField] ?? [];
 
-  const genericRosterRows = useMemo<RosterRow[]>(
-    () =>
-      draft.format === 'radball'
-        ? []
-        : parseParticipants(draft.fieldBulk[activeRosterField] ?? '').map((row) => ({
-            cells: [
-              row.name,
-              row.team ?? '',
-              row.seed === null ? '' : String(row.seed),
-              row.logo ?? '',
-              '',
-            ],
-            sick: row.sick,
-          })),
-    [draft.format, draft.fieldBulk, activeRosterField],
-  );
+  const activeRosterCsv = (draft.format === 'radball' ? draft.radballBulk : draft.fieldBulk)[activeRosterField] ?? '';
 
-  const radballRosterRows = useMemo<RosterRow[]>(
-    () =>
-      draft.format !== 'radball'
-        ? []
-        : parseRadballTeams(draft.radballBulk[activeRosterField] ?? '').map((row) => ({
-            cells: [row.name, row.club ?? '', row.players[0], row.players[1], row.logo ?? '', ''],
-            sick: row.sick,
-          })),
-    [draft.format, draft.radballBulk, activeRosterField],
-  );
-
-  const commitRosterRows = (rows: RosterRow[]) => {
+  const commitRosterRows = (csv: string) => {
     const bulk = draft.format === 'radball' ? draft.radballBulk : draft.fieldBulk;
 
-    setRoster(
-      bulk,
-      activeRosterField,
-      rosterRowsToText(rows, draft.format === 'radball' ? SICK_COLUMN.radball : SICK_COLUMN.participants),
-    );
+    setRoster(bulk, activeRosterField, csv);
   };
 
   /* The panel lists every problem in the whole roster, not only the open tab:
@@ -2940,9 +2971,8 @@ onLoad={loadSetup}
                           }}
                           options={RADBALL_AGE_CATEGORIES.map((age) => ({ value: age, label: age }))}
                         />
-                        <div className="library-picker__scroll">
-                          <div className="library-picker__list" role="group" aria-label={t('setup.libraryAgeTeams', { age: libraryAgeGroup })}>
-                            {libraryTeams.map((entry) => {
+                        <LibraryPickerList label={t('setup.libraryAgeTeams', { age: libraryAgeGroup })}>
+                          {libraryTeams.map((entry) => {
                               const onField = activeRosterNames.has(entry.name.toLowerCase());
                               const checked = libraryPicked.has(entry.id);
 
@@ -2974,9 +3004,8 @@ onLoad={loadSetup}
                                   ) : null}
                                 </label>
                               );
-                            })}
-                          </div>
-                        </div>
+                          })}
+                        </LibraryPickerList>
                         <div className="between wrap g3">
                           <div className="row g2 wrap">
                             <Button
@@ -3075,8 +3104,10 @@ onLoad={loadSetup}
                       ? t('setup.rosterLabelRadballRows')
                       : t('setup.rosterLabelParticipantsRows')}
                   </span>
-                  <RosterRowEditor
-                    rows={draft.format === 'radball' ? radballRosterRows : genericRosterRows}
+                  <CsvRosterEditor
+                    csv={activeRosterCsv}
+                    parse={draft.format === 'radball' ? radballRowsFromCsv : participantRowsFromCsv}
+                    sickColumn={draft.format === 'radball' ? SICK_COLUMN.radball : SICK_COLUMN.participants}
                     columns={
                       draft.format === 'radball'
                         ? [
@@ -3592,6 +3623,7 @@ onLoad={loadSetup}
                     roster tabs the other formats use. */}
                 <CustomGroupsStep
                   groups={draft.customGroups}
+                  library={snapshot.state?.teamLibrary}
                   fieldNames={draft.fieldNames}
                   playFields={playFields}
                   error={stepError}
@@ -4607,15 +4639,173 @@ function SlotSelect({
   );
 }
 
+/**
+ * The library list with a scroll hint only when it really scrolls. Measuring
+ * the list rather than guessing from a team count keeps the bottom row clear
+ * when a handful of squads fit, and still marks a long shelf as scrollable.
+ */
+function LibraryPickerList({ label, children }: { label: string; children: ReactNode }) {
+  const list = useRef<HTMLDivElement>(null);
+  const [more, setMore] = useState(false);
+
+  useEffect(() => {
+    const element = list.current;
+
+    if (!element) return;
+    const measure = () => setMore(element.scrollHeight > element.clientHeight + 2);
+
+    measure();
+    const observer = new ResizeObserver(measure);
+
+    observer.observe(element);
+
+    return () => observer.disconnect();
+  }, []);
+
+  return (
+    <div className={cx('library-picker__scroll', more && 'library-picker__scroll--more')}>
+      <div ref={list} className="library-picker__list" role="group" aria-label={label}>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * One group's shortcut to the team library. The shelf holds squads, so picking
+ * one copies its name, club and crest into this group's roster text — the same
+ * text the host could type by hand. A squad already placed in any group is
+ * shown as taken: every team plays in exactly one group.
+ */
+function GroupLibraryPicker({
+  library,
+  group,
+  usedKeys,
+  onAdd,
+}: {
+  library: TeamLibrary | null | undefined;
+  group: string;
+  usedKeys: ReadonlySet<string>;
+  onAdd: (entries: TeamLibraryEntry[]) => void;
+}) {
+  const { t } = useI18n();
+  const [open, setOpen] = useState(false);
+  const [picked, setPicked] = useState<Set<string>>(() => new Set());
+  const [note, setNote] = useState<string | null>(null);
+  const entries = useMemo(() => libraryTeams(library), [library]);
+
+  const taken = (entry: TeamLibraryEntry) =>
+    usedKeys.has(`${entry.name.toLowerCase()}|${(entry.club ?? '').toLowerCase()}`);
+
+  const chosen = entries.filter((entry) => picked.has(entry.id));
+  const pickable = chosen.filter((entry) => !taken(entry));
+
+  const add = () => {
+    if (pickable.length === 0) return;
+
+    onAdd(pickable);
+    setPicked(new Set());
+    setNote(
+      tr('setup.custom.libraryAdded', { count: pickable.length, group }) +
+        (chosen.length > pickable.length
+          ? ` ${tr('setup.custom.librarySkipped', { count: chosen.length - pickable.length })}`
+          : ''),
+    );
+  };
+
+  return (
+    <div className="library-picker">
+      <div className="row g2 wrap">
+        <Button size="sm" tone="ghost" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
+          {t('setup.custom.libraryFromLibrary')}
+        </Button>
+        {note ? <span className="hint">{note}</span> : null}
+      </div>
+      {open ? (
+        <div className="stack g2">
+          <div className="between wrap g3">
+            <span className="label">{t('team.title')}</span>
+            <Link to="/teams" className="btn btn--ghost btn--small">
+              {t('setup.manageLibrary')}
+            </Link>
+          </div>
+          {entries.length === 0 ? (
+            <p className="hint">
+              {t('setup.custom.libraryEmpty')} <Link to="/teams">{t('setup.openLibrary')}</Link>
+            </p>
+          ) : (
+            <>
+              <LibraryPickerList label={t('team.title')}>
+                {entries.map((entry) => (
+                    <label
+                      key={entry.id}
+                      className={cx('library-pick', picked.has(entry.id) && 'library-pick--on', taken(entry) && 'library-pick--dup')}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={picked.has(entry.id)}
+                        disabled={taken(entry)}
+                        onChange={() =>
+                          setPicked((current) => {
+                            const next = new Set(current);
+
+                            if (next.has(entry.id)) next.delete(entry.id);
+                            else next.add(entry.id);
+
+                            return next;
+                          })
+                        }
+                      />
+                      <span className="grow">
+                        <CrestWithName logo={entry.logo} name={entry.name} size="sm" />
+                        <span className="library-pick__players">
+                          {entry.players[0]} &amp; {entry.players[1]}
+                          {entry.club ? <span className="faint"> · {entry.club}</span> : null}
+                        </span>
+                      </span>
+                      {taken(entry) ? <span className="badge">{t('setup.custom.libraryTaken')}</span> : null}
+                    </label>
+                ))}
+              </LibraryPickerList>
+              <div className="between wrap g3">
+                <div className="row g2 wrap">
+                  <Button
+                    size="sm"
+                    tone="ghost"
+                    onClick={() => setPicked(new Set(entries.filter((entry) => !taken(entry)).map((entry) => entry.id)))}
+                  >
+                    {t('action.selectAll')}
+                  </Button>
+                  <Button size="sm" tone="ghost" onClick={() => setPicked(new Set())}>
+                    {t('action.clear')}
+                  </Button>
+                </div>
+                <Button size="sm" tone="primary" disabled={pickable.length === 0} onClick={add}>
+                  {t('setup.custom.libraryAddToGroup', { group })}
+                  <span className="btn__count" aria-hidden="true">
+                    {pickable.length}
+                  </span>
+                </Button>
+              </div>
+            </>
+          )}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 /** Step 3 for the custom tournament: the groups and who plays in them. */
 function CustomGroupsStep({
   groups,
+  library,
   fieldNames,
   playFields,
   error,
   onChange,
 }: {
   groups: { name: string; csv: string; fieldId: string | null }[];
+  library: TeamLibrary | null | undefined;
   fieldNames: string[];
   /** Only these fields can carry a group of this tournament. */
   playFields: string[];
@@ -4623,6 +4813,20 @@ function CustomGroupsStep({
   onChange: (groups: { name: string; csv: string; fieldId: string | null }[]) => void;
 }) {
   const { t } = useI18n();
+
+  // One squad can only play in one group. Collect the keys of everyone already
+  // placed so the picker can mark them taken in every group, not just this one.
+  const usedKeys = useMemo(() => {
+    const keys = new Set<string>();
+
+    for (const group of groups) {
+      for (const participant of parseParticipants(group.csv)) {
+        keys.add(participantKey({ name: participant.name, team: participant.team }));
+      }
+    }
+
+    return keys;
+  }, [groups]);
 
   const patch = (index: number, next: Partial<{ name: string; csv: string; fieldId: string | null }>) => {
     onChange(groups.map((group, position) => (position === index ? { ...group, ...next } : group)));
@@ -4633,11 +4837,12 @@ function CustomGroupsStep({
       {groups.length === 0 ? <p className="hint">{t('setup.custom.groupsEmpty')}</p> : null}
       {groups.map((group, index) => {
         const teamCount = parseParticipants(group.csv).length;
+        const groupLabel = group.name.trim() || t('setup.custom.groupFallback', { n: index + 1 });
 
         return (
           <div key={`group-${index}`} className="setup-draw-match setup-custom__group">
             <div className="between wrap g3">
-              <strong>{group.name.trim() || t('setup.custom.groupFallback', { n: index + 1 })}</strong>
+              <strong>{groupLabel}</strong>
               <div className="row g2">
                 <span className="badge">{t('setup.countTeams', { n: teamCount })}</span>
                 <Button
@@ -4660,27 +4865,30 @@ function CustomGroupsStep({
             />
             <div className="setup-draw-slot">
               <span className="label">{t('setup.custom.groupTeams')}</span>
-              <RosterRowEditor
-                rows={parseParticipants(group.csv).map((row) => ({
-                  cells: [
-                    row.name,
-                    row.team ?? '',
-                    row.seed === null ? '' : String(row.seed),
-                    row.logo ?? '',
-                    '',
-                  ],
-                  sick: row.sick,
-                }))}
+              <CsvRosterEditor
+                csv={group.csv}
+                parse={participantRowsFromCsv}
+                sickColumn={SICK_COLUMN.participants}
                 columns={[
                   { label: t('setup.colName'), placeholder: t('setup.colName') },
                   { label: t('setup.colClub'), placeholder: t('setup.colClub') },
                   { label: t('setup.colSeed'), placeholder: t('setup.colSeed') },
                   { label: t('setup.colCrest') },
                 ]}
-                onChange={(rows) => patch(index, { csv: rosterRowsToText(rows, SICK_COLUMN.participants) })}
+                onChange={(csv) => patch(index, { csv })}
               />
               <span className="hint">{t('setup.custom.groupTeamsHint')}</span>
             </div>
+            <GroupLibraryPicker
+              library={library}
+              group={groupLabel}
+              usedKeys={usedKeys}
+              onAdd={(entries) => {
+                const result = appendLibraryTeamsToGroupCsv(entries, group.csv, usedKeys);
+
+                patch(index, { csv: result.csv });
+              }}
+            />
             <label className="setup-draw-slot">
               <span className="label">{t('setup.custom.groupField')}</span>
               <select

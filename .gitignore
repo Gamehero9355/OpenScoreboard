@@ -41,3 +41,7 @@ desktop.ini
 /*.png
 /*.jpg
 /*.jpeg
+# future uploads
+logos/*.png
+logos/*.jpg
+logos/*.jpeg
