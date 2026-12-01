@@ -14,6 +14,18 @@ claimed to do, not as a list of regressions that were shipped and later patched.
 
 ### Added
 
+- **An *Infos* wall (`/display/infos`).** A display of its own, listed in the console's *Field* row
+  beside the field pages and *All fields*, and switched from the same tile grid a field uses — but
+  only between the screens a field can show minus the score board and the pause notice: crest,
+  wall clock, tables, schedule, and *Standings & Schedule*. That last one is the default, so an
+  untouched wall takes turns through the crest, the clock, the tables and the running order on the
+  same 15-second beat as the field rotation. The choice is stored per wall, survives a reload, and
+  a field operator's control link cannot change it.
+- **A half-end horn on the field operator's phone.** Drop `horn.mp3` into a `sounds` folder beside
+  the app (or pass `--sound-dir`); the operator panel plays it when the first half ends and when
+  the second half's clock runs out. Ending the match itself stays silent. The file is served by the
+  backend from the host's own folder, so no build or upload is needed, and a missing file or blocked
+  autoplay is silent.
 - **Groups in a Custom Tournament can be filled from the team library.** Each group has a *Load from
   team library* picker that copies the picked squads' name, club and crest into its roster as if they
   had been typed by hand. Squads already placed in any group are marked as taken and skipped, so a
@@ -67,6 +79,14 @@ claimed to do, not as a list of regressions that were shipped and later patched.
 
 ### Changed
 
+- **The wizard's *Match* step now fills its width.** The two clocks (one half and the halftime break)
+  sit side by side, with the scoring buttons and the two next-match switches beneath them. Both
+  clocks used to be stacked in the left column, which left the scoring field alone in a tall right
+  column with a large empty area under it. The same controls, in the same order.
+- **The setup wizard's clock settings now read “Halbzeit 2 mal” with the time for one half.** The entered
+  half is doubled into the match total the engine stores, so a 07:00 entry gives two seven-minute
+  halves. Directly below it the wizard sets the halftime break, using the same break length the
+  match clock already observes. The review step prints both values.
 - **The text size on the displays is now a setting.** Settings → Appearance has a 75–150% slider that
   scales the text on every hall screen — score boards, pause, clock, standings and schedule — on all
   connected screens at once. At 100% nothing changes from the sizes the projector layout was drawn for.

@@ -27,6 +27,7 @@ import { DisplayScreenPicker } from '../components/DisplayScreenPicker';
 import { FieldCard } from '../components/FieldCard';
 import { IconLock } from '../components/icons';
 import { QueuePanel } from './HostPage';
+import { playHalfEndSound, primeHalfEndSound } from '../lib/halfEndSound';
 
 type Overlay = { matchId: string; winner: 'A' | 'B' | null } | null;
 
@@ -52,6 +53,80 @@ export function OperatorPage({ fieldId }: { fieldId: FieldId }) {
   const field = state?.fields[fieldId] ?? null;
   const match = field?.matchId ? state?.matches[field.matchId] ?? null : null;
   const canControl = snapshot.role === 'admin' || snapshot.role === 'operator';
+
+  // Browsers refuse sound until the page has been touched. The first real tap
+  // on this phone unlocks later horns, which arrive from a background effect.
+  useEffect(() => {
+    const unlock = () => {
+      primeHalfEndSound();
+      window.removeEventListener('pointerdown', unlock);
+      window.removeEventListener('keydown', unlock);
+    };
+
+    window.addEventListener('pointerdown', unlock);
+    window.addEventListener('keydown', unlock);
+
+    return () => {
+      window.removeEventListener('pointerdown', unlock);
+      window.removeEventListener('keydown', unlock);
+    };
+  }, []);
+
+  // The horn marks the end of a half, never the final whistle. Two engine
+  // events say it: the break starting (halftime) and a half's clock running
+  // out. Reading the audit log catches halves ended here or on another device.
+  const halfEndEvents = useMemo(
+    () =>
+      (snapshot.state?.events ?? []).filter(
+        (event) =>
+          event.fieldId === fieldId &&
+          (event.type === 'MATCH_HALFTIME' ||
+            (event.type === 'TIMER_UPDATED' && event.text?.key === 'event.matchTimeUp')),
+      ),
+    [snapshot.state, fieldId],
+  );
+
+  const lastHalfEndSeqRef = useRef(0);
+
+  const seenStateRef = useRef(false);
+
+  const playedHalvesRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    // The first snapshot is the baseline: halves that ended before this page
+    // opened must stay quiet. A fresh tournament has no earlier half events, so
+    // the first live whistle still has seq > baseline once the page is connected.
+    if (!snapshot.state) return;
+
+    if (!seenStateRef.current) {
+      seenStateRef.current = true;
+      lastHalfEndSeqRef.current = halfEndEvents.reduce((max, event) => Math.max(max, event.seq), 0);
+
+      return;
+    }
+
+    const latest = halfEndEvents.reduce((max, event) => Math.max(max, event.seq), 0);
+    const previous = lastHalfEndSeqRef.current;
+
+    lastHalfEndSeqRef.current = latest;
+
+    if (latest <= previous) return;
+
+    for (const event of halfEndEvents.filter((row) => row.seq > previous)) {
+      const id = event.matchId;
+
+      if (!id) continue;
+      const matchAtEvent = snapshot.state?.matches[id];
+      const period = matchAtEvent?.timer.period ?? (event.type === 'MATCH_HALFTIME' ? 1 : 2);
+      const key = `${id}:half${period}`;
+
+      // The first half's clock can run out before the host calls halftime;
+      // both events describe the same whistle, so sound it only once.
+      if (playedHalvesRef.current.has(key)) continue;
+      playedHalvesRef.current.add(key);
+      playHalfEndSound(key);
+    }
+  }, [halfEndEvents, snapshot.state]);
 
   useWakeLock(Boolean(match && match.state === 'RUNNING'));
 
@@ -308,6 +383,7 @@ export function OperatorPage({ fieldId }: { fieldId: FieldId }) {
           initialPanel={dialog.panel}
           onClose={() => setDialog(null)}
           onFinished={(winnerId) => {
+            // Ending the match is the final whistle, not a half end: no horn.
             setOverlay({
               matchId: dialog.match.id,
               winner:

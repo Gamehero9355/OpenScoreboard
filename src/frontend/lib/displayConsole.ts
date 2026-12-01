@@ -17,6 +17,15 @@ import type { DisplayScreen, FieldId } from '../../shared/types';
 /** What the picker is editing: one field's screen, or every field at once. */
 export type DisplayTarget = FieldId | 'all';
 
+/**
+ * Every display the console can edit: a field, all fields, or the Infos wall.
+ *
+ * The wall is a display of its own rather than a screen a field can be switched
+ * to, so it is a target here and not a `DisplayScreen`; the rules above stay
+ * about fields, which is what they were written for.
+ */
+export type DisplayEditTarget = DisplayTarget | 'infos';
+
 /** One field and the picture on its wall. */
 export interface FieldScreen {
   fieldId: FieldId;

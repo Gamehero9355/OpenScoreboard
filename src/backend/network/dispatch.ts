@@ -25,9 +25,11 @@ import type {
   TournamentState,
 } from '../../shared/types';
 import {
+  INFOS_TARGET,
   isBoolean,
   isClockStyle,
   isDisplayScreen,
+  isFieldId,
   isNumber,
   isPublicDisplayScreen,
   isRecord,
@@ -1074,6 +1076,7 @@ export async function dispatchCommand(
           const allowed = new Set([
             'tournamentName',
             'defaultMatchDurationSec',
+            'breakDurationSec',
             'scoringIncrements',
             'autoLoadNext',
             'autoAssignNext',
@@ -1374,13 +1377,18 @@ export async function dispatchCommand(
        */
       case 'display.setScreen': {
         const rawTarget = strOrNull(payload, 'target');
-        const target: FieldId | null = rawTarget ? rawTarget : null;
+
+        // `infos` is the information wall: a display of its own beside the
+        // fields, kept in the same map. A field operator's token names a field,
+        // so the scope check below refuses the wall without a second rule.
+        const target: FieldId | typeof INFOS_TARGET | null =
+          rawTarget === INFOS_TARGET ? INFOS_TARGET : isFieldId(rawTarget) ? rawTarget : null;
 
         if (target !== null && scope.role === 'operator' && scope.fieldId !== target) {
           return { ok: false, code: 'FORBIDDEN', error: 'This control link can only switch its own field display.' };
         }
 
-        if (target !== null && !store.state.fields[target]) {
+        if (target !== null && target !== INFOS_TARGET && !store.state.fields[target]) {
           return { ok: false, code: 'FIELD_NOT_FOUND', error: 'That field does not exist.' };
         }
 

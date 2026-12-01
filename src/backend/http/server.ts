@@ -28,6 +28,7 @@ import { createHttpLimiters, rateLimitMiddleware } from './ratelimit';
 import { qrPngDataUrl, qrSvg } from '../net/qr';
 import { adminLinks, type LinkContext } from '../net/links';
 import { listLogos, readLogo, type LogoFolder } from '../net/logos';
+import { readSound } from '../net/sounds';
 import type { WsHub } from '../network/hub';
 import type { PublicSyncManager } from '../sync/manager';
 import { buildPublicState } from '../network/publicState';
@@ -41,6 +42,8 @@ export interface HttpOptions {
   dataDir: string;
   /** The host's folder of team crests, and whether it is there. */
   logoFolder: LogoFolder;
+  /** Absolute path to the host's sounds folder, or null when there is none. */
+  soundFolder: string | null;
   getNetwork: () => PublicState['network'];
   linkContext: () => LinkContext;
   createBackupFile: (kind: 'manual' | 'auto' | 'pre-restore') => Promise<string>;
@@ -330,6 +333,27 @@ export function createHttpServer(options: HttpOptions): HttpHandle {
       // An SVG opened directly must not be able to run anything.
       .setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; sandbox")
       .send(logo.body);
+  }));
+
+  /* ---------------- host sounds ---------------- */
+
+  // The field operator plays the finish horn straight from this URL. Only a
+  // plain audio file name from the host's folder is ever served, so the route
+  // cannot be turned into a reader for anything else on the machine.
+  app.get('/sounds/:file', asyncRoute(async (request, response) => {
+    const sound = await readSound(options.soundFolder, String(request.params.file ?? ''));
+
+    if (!sound) {
+      response.status(404).json({ ok: false, code: 'NOT_FOUND', error: 'That sound is not in the folder.' });
+
+      return;
+    }
+
+    response
+      .type(sound.contentType)
+      // The host can replace the file under the same name between events.
+      .setHeader('Cache-Control', 'no-store')
+      .send(sound.body);
   }));
 
   /* ---------------- exports ---------------- */

@@ -1178,6 +1178,10 @@ export type WinCondition = 'manual' | 'points' | 'timer' | 'either';
  * each one can show something different: Field 1 the running game while Field 2
  * shows the clock, or either one the standings. The combined display
  * (`/display`) follows the hall-wide `displayScreen` value.
+ *
+ * The information wall (`/display/infos`) is deliberately not in this
+ * catalogue: it is a display of its own, like a field page, and always runs the
+ * informational views in turn, so it has no screen to be switched to.
  */
 export type DisplayScreen = 'scores' | 'pause' | 'logo' | 'clock' | 'standings' | 'results' | 'rotation';
 
@@ -1211,6 +1215,40 @@ export const PUBLIC_DISPLAY_SCREENS: PublicDisplayScreen[] = [...DISPLAY_SCREENS
 /** True for a well-formed public display screen. */
 export function isPublicDisplayScreen(value: unknown): value is PublicDisplayScreen {
   return isString(value) && isOneOf(PUBLIC_DISPLAY_SCREENS, value);
+}
+
+/**
+ * The screens the Infos wall (`/display/infos`) may show: every picture a
+ * playing field can be switched to, except the score board and the pause
+ * notice. The wall is a display of its own, so it never carries a score and
+ * never takes a field's break.
+ */
+export const INFO_SCREENS: DisplayScreen[] = ['logo', 'clock', 'standings', 'results', 'rotation'];
+
+/** True for a screen the Infos wall may show. */
+export function isInfoScreen(value: unknown): value is DisplayScreen {
+  return isString(value) && isOneOf(INFO_SCREENS, value);
+}
+
+/**
+ * The key the Infos wall keeps its picture under in `displayScreens` and
+ * `displayMessages`, beside the field ids ('1', '2', ...). It is not a playing
+ * field: the wall is its own page, with no match and no break of its own.
+ */
+export const INFOS_TARGET = 'infos';
+
+/**
+ * What the Infos wall shows: the host's choice when it is one of `INFO_SCREENS`,
+ * and the rotation of all of them otherwise -- which is what the wall showed
+ * before it could be chosen.
+ */
+export function infosScreenFor(
+  settings: { displayScreens?: JsonValue } | null | undefined,
+): DisplayScreen {
+  const maps: Record<string, JsonValue> = isRecord(settings?.displayScreens) ? settings.displayScreens : {};
+  const own = maps[INFOS_TARGET];
+
+  return isInfoScreen(own) ? own : 'rotation';
 }
 
 /**

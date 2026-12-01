@@ -2,11 +2,11 @@
  * The display screen switcher.
  *
  * Every playing field owns a TV page (`/display/1`, ...) and the host can put
- * any of the six screens on it. This used to be a native <select>: a closed
+ * any of its screens on it. This used to be a native <select>: a closed
  * dropdown that hid every option behind a click, and -- worse for the person
  * standing at the desk -- a label in faint 12px capitals naming the field that
- * was about to be changed, with the six possible screens reduced to six
- * unfamiliar names behind that dropdown.
+ * was about to be changed, with the possible screens reduced to unfamiliar
+ * names behind that dropdown.
  *
  * Now every option is on the table, and the two questions the host actually
  * has are kept apart:
@@ -34,9 +34,12 @@ import { isString } from '../../shared/types';
 import {
   CLOCK_STYLES,
   DISPLAY_SCREENS,
+  INFO_SCREENS,
+  INFOS_TARGET,
   PUBLIC_DISPLAY_SCREENS,
   displayMessageFor,
   displayScreenFor,
+  infosScreenFor,
   screenAtBreak,
 } from '../../shared/types';
 import { fieldDisplayName } from '../../shared/matchUtils';
@@ -51,6 +54,7 @@ import {
   displayFieldChoice,
   displayStatusFor,
   displayTargetFor,
+  type DisplayEditTarget,
   type DisplayTarget,
 } from '../lib/displayConsole';
 
@@ -123,22 +127,35 @@ export function DisplayScreenPicker({
   // host is on -- "every field" is a deliberate step, not a mode that follows
   // the tab around, or a tap meant for one field would quietly change both.
   const [showAll, setShowAll] = useState(false);
+  // The Infos wall is a display of its own, not one field's screen: picking it
+  // leaves the field scope without a screen to edit and explains the wall
+  // instead. It is a choice in the same row, because it answers the same
+  // question -- which wall am I looking at -- with one more wall.
+  const [showInfos, setShowInfos] = useState(false);
   const [shownField, setShownField] = useState<FieldId>(choice.field);
 
   if (shownField !== choice.field) {
     setShownField(choice.field);
     setShowAll(false);
+    setShowInfos(false);
   }
 
-  const target: DisplayTarget = displayTargetFor(choice.field, showAll, allAllowed);
+  const fieldTarget: DisplayTarget = displayTargetFor(choice.field, showAll, allAllowed);
 
-  const messageOf = (id: FieldId): string => (settings ? (displayMessageFor(settings, id) ?? '') : '');
+  // The Infos wall is a display of its own, so it is a target of its own: its
+  // picture is stored beside the fields' in `displayScreens`, under `infos`.
+  const target: DisplayEditTarget = showInfos ? INFOS_TARGET : fieldTarget;
+
+  const messageOf = (id: DisplayEditTarget): string =>
+    settings ? (displayMessageFor(settings, id) ?? '') : '';
 
   /**
-   * The screen a field is *set* to -- what the wall goes back to when the
-   * break ends.
+   * The screen a display is *set* to -- what the wall goes back to when the
+   * break ends. The Infos wall has no break of its own; its setting is exactly
+   * the picture it shows.
    */
-  const settingOf = (id: FieldId): DisplayScreen => (settings ? displayScreenFor(settings, id) : 'scores');
+  const settingOf = (id: DisplayEditTarget): DisplayScreen =>
+    id === INFOS_TARGET ? infosScreenFor(settings) : settings ? displayScreenFor(settings, id) : 'scores';
 
   /**
    * The screen a field's wall is *showing* right now.
@@ -163,8 +180,12 @@ export function DisplayScreenPicker({
   // The rule reads the wall, not the setting, so a field that is at its break
   // shows the pause notice here as well as on the projector: the host sees
   // the switch the moment it happens.
-  const status = displayStatusFor(target, scoped, wallScreenOf);
-  const currentScreen: DisplayScreen | null = status.kind === 'mixed' ? null : status.screen;
+  const status = showInfos ? null : displayStatusFor(fieldTarget, scoped, wallScreenOf);
+
+  // The wall's own setting is what is up there: it never takes a break, so the
+  // two pictures the field console has to reconcile are one and the same.
+  const currentScreen: DisplayScreen | null =
+    status === null ? infosScreenFor(settings) : status.kind === 'mixed' ? null : status.screen;
 
   // A typed message is a draft: it belongs to the target it was typed for and
   // survives the deltas that arrive while it is being written.
@@ -189,11 +210,11 @@ export function DisplayScreenPicker({
    * to the picture the wall happens to be showing.
    */
   const applyScreen = async (
-    next: DisplayScreen | ((id: FieldId) => DisplayScreen),
+    next: DisplayScreen | ((id: DisplayEditTarget) => DisplayScreen),
     text?: string | null,
   ) => {
     if (!canControl) return;
-    const targets = target === 'all' ? scoped : [target];
+    const targets: DisplayEditTarget[] = target === 'all' ? scoped : [target];
 
     const results = await Promise.all(
       targets.map((id) => {
@@ -252,6 +273,18 @@ export function DisplayScreenPicker({
    * means -- the one on the wall, not the one being chosen.
    */
   const statusLine = (() => {
+    // The Infos wall is a display of its own; there is no field to name.
+    if (showInfos) {
+      return (
+        <span className="display-status__line">
+          {t('display.infosWall')}{' '}
+          <strong>{t(DISPLAY_SCREEN_KEY[currentScreen ?? 'rotation'])}</strong>
+        </span>
+      );
+    }
+
+    if (!status) return null;
+
     if (status.kind === 'field') {
       return (
         <span className="display-status__line">
@@ -299,9 +332,12 @@ export function DisplayScreenPicker({
             <button
               type="button"
               className="display-field"
-              aria-pressed={target !== 'all'}
+              aria-pressed={target !== 'all' && !showInfos}
               disabled={!canControl}
-              onClick={() => setShowAll(false)}
+              onClick={() => {
+                setShowAll(false);
+                setShowInfos(false);
+              }}
               title={nameOf(choice.field)}
             >
               <span className="nowrap">{nameOf(choice.field)}</span>
@@ -309,12 +345,29 @@ export function DisplayScreenPicker({
             <button
               type="button"
               className="display-field"
-              aria-pressed={target === 'all'}
+              aria-pressed={target === 'all' && !showInfos}
               disabled={!canControl}
-              onClick={() => setShowAll(true)}
+              onClick={() => {
+                setShowAll(true);
+                setShowInfos(false);
+              }}
               title={t('display.allFields')}
             >
               <span className="nowrap">{t('display.allFields')}</span>
+            </button>
+            {/* The information wall: its own page, beside the field pages. */}
+            <button
+              type="button"
+              className="display-field"
+              aria-pressed={showInfos}
+              disabled={!canControl}
+              onClick={() => {
+                setShowAll(false);
+                setShowInfos(true);
+              }}
+              title={t('display.infos')}
+            >
+              <span className="nowrap">{t('display.infos')}</span>
             </button>
           </div>
         </div>
@@ -355,8 +408,11 @@ export function DisplayScreenPicker({
         {statusLine}
       </p>
 
-      {/* Which screen. Six tiles, each with a wireframe of what it looks like
-          on the projector; the lit one is what the field shows right now. */}
+      {/* Which screen. One tile per screen, each with a wireframe of what it
+          looks like on the projector; the lit one is what the display shows
+          right now. The Infos wall offers the same pictures as a field except
+          the board and the pause notice -- it carries no score and takes no
+          break -- so its tiles are that shorter list. */}
       <div className="display-zone">
         <p className="display-zone__label">{t('display.screenLabel')}</p>
         <div
@@ -364,7 +420,7 @@ export function DisplayScreenPicker({
           role="group"
           aria-label={t('display.chooseScreen')}
         >
-          {DISPLAY_SCREENS.map((value) => {
+          {(showInfos ? INFO_SCREENS : DISPLAY_SCREENS).map((value) => {
             const active = currentScreen === value;
 
             return (
@@ -382,6 +438,20 @@ export function DisplayScreenPicker({
             );
           })}
         </div>
+        {showInfos ? (
+          <>
+            <p className="hint">{t('display.infosHint')}</p>
+            <div className="row g2 wrap">
+              <Button
+                size="sm"
+                tone="ghost"
+                onClick={() => window.open('/display/infos', '_blank', 'noopener')}
+              >
+                {t('display.openInfos')}
+              </Button>
+            </div>
+          </>
+        ) : null}
       </div>
 
       {carriesMessage ? (

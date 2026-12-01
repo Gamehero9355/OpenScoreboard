@@ -1,7 +1,7 @@
 /**
  * Miniatures of the display screens.
  *
- * The six screens a projector can be switched to are named after what they
+ * The screens a projector can be switched to are named after what they
  * are: "Tabellen", "Spielplan", "Spielstand". A volunteer who has never run
  * this app reads those names and still cannot tell the tables from the
  * running order, so the picker has to show the screens rather than name them.

@@ -289,8 +289,14 @@ the server, so neither a spectator nor a stale host screen can hand out a place 
   *End match*.
   The first device to open a field claims it; a second device is told
   *"Field 1 is currently controlled"* and can take over deliberately.
+  Put a `horn.mp3` in a `sounds` folder beside the app and that phone plays it when a half ends —
+  at halftime and when the second half's clock runs out. Ending the match is the final whistle and
+  stays silent. The wall and the host dashboard stay silent too; a missing file or a browser that
+  blocks autoplay simply leaves the clock and the score as the cue.
 * **Any screen** can be a display: `/display` for both fields, `/display/1`, `/display/2`,
-  `/bracket`, `/results`. They are read-only and update themselves.
+  `/display/infos` for the information wall (any field screen except the score board and the
+  pause notice, chosen from the console's *Field* row; the default takes turns through the crest,
+  clock, tables and schedule), `/bracket`, `/results`. They are read-only and update themselves.
 
 Keyboard shortcuts on the operator screen: `Space` start/pause, `1` / `2` score, `U` undo,
 `R` redo, `E` end match, `?` shortcut list, `Esc` close dialog.

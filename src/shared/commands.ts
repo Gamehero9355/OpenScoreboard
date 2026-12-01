@@ -8,6 +8,8 @@ import type { FieldId, JsonValue, RadballAgeCategory, TournamentFormat } from '.
 import {
   CLOCK_STYLES,
   DISPLAY_SCREENS,
+  INFO_SCREENS,
+  INFOS_TARGET,
   PUBLIC_DISPLAY_SCREENS,
   MAX_BREAK_DURATION_SEC,
   MAX_FIELDS,
@@ -18,6 +20,7 @@ import {
   isClockStyle,
   isDisplayScreen,
   isFieldId,
+  isInfoScreen,
   isPublicDisplayScreen,
   isNumber,
   isRadballAgeCategory,
@@ -2509,13 +2512,22 @@ export const COMMANDS = {
       out.screen = p.screen;
 
       // Which display to switch: a field id ('1'..'8') for that field's own
-      // TV, or omitted/'both' for the combined display. Anything else is a
-      // typo the host should hear about rather than a screen that never moves.
+      // TV, `infos` for the information wall, or omitted/'both' for the
+      // combined display. Anything else is a typo the host should hear about
+      // rather than a screen that never moves.
       if (p.target === undefined || p.target === null || p.target === '' || p.target === 'both' || p.target === 'all' || p.target === 'combined') {
         // Global/combined: no target stored.
+      } else if (p.target === INFOS_TARGET) {
+        // The information wall carries no score and no pause, so the board and
+        // the pause notice are refused here rather than quietly drawn on it.
+        if (!isInfoScreen(p.screen)) {
+          return invalid(`the Infos wall can show ${INFO_SCREENS.join(', ')}`);
+        }
+
+        out.target = INFOS_TARGET;
       } else {
         if (!isFieldId(p.target)) {
-          return invalid('target must be a playing field ("1".."8") or "both"');
+          return invalid('target must be a playing field ("1".."8"), "infos" or "both"');
         }
 
         out.target = p.target;

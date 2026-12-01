@@ -48,6 +48,8 @@ export interface StartOptions {
   mdnsName?: string;
   /** Where team logos are kept. Defaults to a `logos` folder beside the app. */
   logoDir?: string;
+  /** Where host sounds are kept. Defaults to a `sounds` folder beside the app. */
+  soundDir?: string;
   /** Build and assign the demo tournament on start. */
   demo?: boolean;
   /**
@@ -137,6 +139,12 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
           join(process.cwd(), 'logos'),
         ],
   );
+
+  const soundFolder = options.soundDir
+    ? resolve(options.soundDir)
+    : [join(clientDir, '..', '..', 'sounds'), join(process.cwd(), 'sounds')].find((candidate) =>
+        existsSync(candidate),
+      ) ?? null;
 
   await mkdir(join(dataDir, 'backups'), { recursive: true });
 
@@ -249,6 +257,7 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
     clientDir,
     dataDir,
     logoFolder,
+    soundFolder,
     getNetwork: network,
     linkContext,
     createBackupFile,
@@ -680,6 +689,9 @@ function parseArgs(argv: string[]): StartOptions {
         break;
       case '--logo-dir':
         options.logoDir = argv[++i];
+        break;
+      case '--sound-dir':
+        options.soundDir = argv[++i];
         break;
       case '--mdns':
         options.mdnsName = argv[++i];

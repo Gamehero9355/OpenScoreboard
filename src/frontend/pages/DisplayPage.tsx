@@ -7,12 +7,18 @@
  * not a hundred.
  */
 import { fieldDisplayName, fieldIds, isRealMatch, nameOf, stateForField } from '../../shared/matchUtils';
-import { displayMessageFor, displayScreenFor, screenAtBreak } from '../../shared/types';
+import {
+  INFOS_TARGET,
+  displayMessageFor,
+  displayScreenFor,
+  infosScreenFor,
+  screenAtBreak,
+} from '../../shared/types';
 import { useLive, useLocalStorage, useWakeLock } from '../lib/hooks';
 import { asTranslate, useI18n } from '../lib/useI18n';
 import { cx } from '../lib/util';
 import { ClockPhaseLabel, DisplayArena, DisplayRows, MatchClock } from '../components/scoreboard';
-import { DisplayScreenView } from '../components/displayScreens';
+import { DisplayScreenView, InfosScreen } from '../components/displayScreens';
 
 export function DisplayPage({ view }: { view: string }) {
   const snapshot = useLive();
@@ -23,6 +29,43 @@ export function DisplayPage({ view }: { view: string }) {
   // not a control surface.
   const [invert] = useLocalStorage('tsb.disp.invert', false);
   useWakeLock(true);
+
+  /**
+   * The Infos wall (`/display/infos`).
+   *
+   * A display of its own, beside the field pages and the combined one, but tied
+   * to no playing field. Its picture is chosen in the console from the screens
+   * a field can show minus the board and the pause notice, and it keeps that
+   * choice in `displayScreens.infos`; with no choice it takes turns through all
+   * of them.
+   */
+  if (view === 'infos') {
+    const screen = state ? infosScreenFor(state.settings) : 'rotation';
+    const message = state ? displayMessageFor(state.settings, INFOS_TARGET) : null;
+
+    return (
+      <div
+        className={cx(
+          'disp',
+          'disp--single',
+          invert && 'disp--invert',
+          !state?.tournament && 'disp--idle',
+        )}
+      >
+        {state ? (
+          <div className="disp__stage">
+            {screen === 'rotation' ? (
+              <InfosScreen state={state} message={message} />
+            ) : (
+              <DisplayScreenView screen={screen} state={state} message={message} fieldIds={[]} />
+            )}
+          </div>
+        ) : (
+          <div className="disp-idle">{t('disp.waiting')}</div>
+        )}
+      </div>
+    );
+  }
 
   const available = state ? fieldIds(state) : [];
   const fields = view === 'both' ? available : [view];

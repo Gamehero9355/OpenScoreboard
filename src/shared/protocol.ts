@@ -7,6 +7,8 @@ import type { ClientHelloMessage, ClientMessage, DisplayScreen, FieldId, JsonVal
 import {
   CLOCK_STYLES,
   DISPLAY_SCREENS,
+  INFO_SCREENS,
+  INFOS_TARGET,
   PUBLIC_DISPLAY_SCREENS,
   MAX_BREAK_DURATION_SEC,
   MAX_DISPLAY_FONT_SCALE_PCT,
@@ -19,6 +21,7 @@ import {
   isClockStyle,
   isDisplayScreen,
   isFieldId,
+  isInfoScreen,
   isPublicDisplayScreen,
   isNumber,
   isRecord,
@@ -313,9 +316,22 @@ export function validateSettingsPatch(
         const maps: Record<string, DisplayScreen> = {};
 
         for (const [fieldId, screen] of Object.entries(raw)) {
-          if (!isFieldId(fieldId)) return invalid('displayScreens keys must be playing fields ("1".."8")');
+          if (fieldId !== INFOS_TARGET && !isFieldId(fieldId)) {
+            return invalid('displayScreens keys must be playing fields ("1".."8") or "infos"');
+          }
 
           if (screen === null || screen === undefined) continue;
+
+          // The Infos wall carries no score and no pause, so it accepts only
+          // the informational screens.
+          if (fieldId === INFOS_TARGET) {
+            if (!isInfoScreen(screen)) {
+              return invalid(`displayScreens.infos must be one of ${INFO_SCREENS.join(', ')}`);
+            }
+
+            maps[fieldId] = screen;
+            continue;
+          }
 
           if (!isDisplayScreen(screen)) return invalid(`displayScreens[${fieldId}] must be one of ${DISPLAY_SCREENS.join(', ')}`);
           maps[fieldId] = screen;
@@ -332,7 +348,9 @@ export function validateSettingsPatch(
         const maps: Record<string, string | null> = {};
 
         for (const [fieldId, message] of Object.entries(raw)) {
-          if (!isFieldId(fieldId)) return invalid('displayMessages keys must be playing fields ("1".."8")');
+          if (fieldId !== INFOS_TARGET && !isFieldId(fieldId)) {
+            return invalid('displayMessages keys must be playing fields ("1".."8") or "infos"');
+          }
 
           if (message === null || message === '') {
             maps[fieldId] = null;

@@ -33,8 +33,11 @@ import {
   isOneOf,
   isRecord,
   isString,
+  DEFAULT_BREAK_DURATION_SEC,
   DEFAULT_FIELD_COUNT,
+  MAX_BREAK_DURATION_SEC,
   MAX_FIELDS,
+  MIN_BREAK_DURATION_SEC,
   MAX_MANUAL_MATCHES,
   MIN_FIELDS,
   RADBALL_AGE_CATEGORIES,
@@ -86,6 +89,9 @@ import { CrestWithName } from '../components/TeamCrest';
 const SETUP_DRAFT_KEY = 'tsb.setup.draft.v1';
 
 const DURATION_PRESETS_MIN = [3, 5, 8, 10, 15];
+
+/** Halftime is short: nobody wants a fifteen-minute break preset. */
+const BREAK_PRESETS_MIN = [1, 2, 3, 5];
 
 const DURATION_MAX_SEC = 120 * 60;
 
@@ -415,6 +421,8 @@ interface SetupDraft extends SetupDraftFields {
   version: 1;
   step: number;
   savedAt: number;
+  /** Wizard-only: the halftime pause, written to settings when the event is created. */
+  breakInput?: string;
   /**
    * An explicit field list chosen when a saved setup is loaded. Absent for a
    * freshly authored event, which is defined by its field count instead; also
@@ -466,6 +474,8 @@ interface EffectiveSetup {
   payload: TournamentCreatePayload;
   settings: Record<string, JsonValue>;
   durationSec: number;
+  /** Length of one half; the engine stores twice this as the match total. */
+  breakSec: number;
   increments: number[];
   participants: ParticipantInput[];
   trimmedFields: string[];
@@ -493,7 +503,8 @@ export function createDraft(settings?: Settings): SetupDraft {
     drawMode: 'auto',
     manualSlots: [],
     manualMatches: [],
-    durationInput: formatDurationInput(settings?.defaultMatchDurationSec ?? 600),
+    durationInput: formatDurationInput((settings?.defaultMatchDurationSec ?? 1200) / 2),
+    breakInput: formatDurationInput(settings?.breakDurationSec ?? DEFAULT_BREAK_DURATION_SEC),
     incrementsInput: (settings?.scoringIncrements ?? [1, 2, 3]).join(','),
     sideChange: false,
     autoLoadNext: settings?.autoLoadNext ?? true,
@@ -606,6 +617,7 @@ export function normaliseDraft(value: JsonValue | undefined, settings?: Settings
     manualMatches,
     durationInput:
       isString(value.durationInput) ? value.durationInput.slice(0, 12) : base.durationInput,
+    breakInput: isString(value.breakInput) ? value.breakInput.slice(0, 12) : base.breakInput,
     incrementsInput:
       isString(value.incrementsInput) ? value.incrementsInput.slice(0, 40) : base.incrementsInput,
     sideChange: isBoolean(value.sideChange) ? value.sideChange : base.sideChange,
@@ -1166,9 +1178,14 @@ export function buildEffectiveSetup(
   // fixtures on its own step first, so its match settings are the one after.
   const matchStep = lastStepOf(draft.format) - 1;
   const parsedDuration = parseDurationInput(draft.durationInput);
+  const breakSec = parseDurationInput(draft.breakInput ?? formatDurationInput(DEFAULT_BREAK_DURATION_SEC));
   const increments = parseScoringIncrements(draft.incrementsInput);
 
   if (!increments) return { error: tr('setup.err.increments'), step: matchStep };
+
+  if (breakSec === null || breakSec < MIN_BREAK_DURATION_SEC || breakSec > MAX_BREAK_DURATION_SEC) {
+    return { error: tr('setup.err.breakDuration'), step: matchStep };
+  }
 
   if (draft.format === 'radball') {
     const teams = parsed?.radballTeams ?? mergeRoster(draft.radballBulk.slice(0, draft.fieldNames.length), parseRadballTeams);
@@ -1271,13 +1288,15 @@ seed: null,
       },
       settings: {
         tournamentName: name,
-        defaultMatchDurationSec: parsedDuration ?? 600,
+        defaultMatchDurationSec: (parsedDuration ?? 600) * 2,
+        breakDurationSec: breakSec,
         scoringIncrements: increments,
         autoLoadNext: draft.autoLoadNext,
         autoAssignNext: draft.autoAssignNext,
         allowDraws: true,
       },
       durationSec: parsedDuration ?? 600,
+      breakSec,
       increments,
       participants,
       trimmedFields,
@@ -1488,12 +1507,14 @@ seed: null,
       },
       settings: {
         tournamentName: name,
-        defaultMatchDurationSec: durationSec,
+        defaultMatchDurationSec: durationSec * 2,
+        breakDurationSec: breakSec,
         scoringIncrements: increments,
         autoLoadNext: draft.autoLoadNext,
         autoAssignNext: draft.autoAssignNext,
       },
       durationSec,
+      breakSec,
       increments,
       participants: payloadParticipants,
       trimmedFields,
@@ -1598,12 +1619,14 @@ seed: null,
       },
       settings: {
         tournamentName: name,
-        defaultMatchDurationSec: durationSec,
+        defaultMatchDurationSec: durationSec * 2,
+        breakDurationSec: breakSec,
         scoringIncrements: increments,
         autoLoadNext: draft.autoLoadNext,
         autoAssignNext: draft.autoAssignNext,
       },
       durationSec,
+      breakSec,
       increments,
       participants: payloadParticipants,
       trimmedFields,
@@ -1662,12 +1685,14 @@ seed: null,
     settings: {
       tournamentName: name,
       fieldNames: trimmedFields,
-      defaultMatchDurationSec: durationSec,
+      defaultMatchDurationSec: durationSec * 2,
+      breakDurationSec: breakSec,
       scoringIncrements: increments,
       autoLoadNext: draft.autoLoadNext,
       autoAssignNext: draft.autoAssignNext,
     },
     durationSec,
+    breakSec,
     increments,
     participants: payloadParticipants,
     trimmedFields,
@@ -1762,7 +1787,8 @@ const [editing, setEditing] = useState<SavedTournamentEntry | null>(null);
     setDraft((current) => ({
       ...current,
       fieldNames: settings.fieldNames?.length ? [...settings.fieldNames] : current.fieldNames,
-      durationInput: formatDurationInput(settings.defaultMatchDurationSec),
+      durationInput: formatDurationInput(settings.defaultMatchDurationSec / 2),
+      breakInput: formatDurationInput(settings.breakDurationSec),
       incrementsInput: settings.scoringIncrements.join(','),
       autoLoadNext: settings.autoLoadNext,
       autoAssignNext: settings.autoAssignNext,
@@ -3537,30 +3563,7 @@ onLoad={loadSetup}
                     </div>
                   </div>
                 )}
-                <div className="grid-2">
-                  <DurationField value={draft.durationInput} onChange={(value) => update({ durationInput: value })} />
-                  <TextField
-                    label={t('setup.increments')}
-                    value={draft.incrementsInput}
-                    onChange={(event) => update({ incrementsInput: event.target.value })}
-                    hint={t('setup.incrementsHint')}
-                    error={parseScoringIncrements(draft.incrementsInput) ? undefined : t('setup.incrementsUse')}
-                  />
-                </div>
-                <div className="grid-2">
-                  <Switch
-                    checked={draft.autoAssignNext}
-                    onChange={(value) => update({ autoAssignNext: value })}
-                    label={t('setup.autoAssignNext')}
-                    hint={t('setup.autoAssignHintShort')}
-                  />
-                  <Switch
-                    checked={draft.autoLoadNext}
-                    onChange={(value) => update({ autoLoadNext: value })}
-                    label={t('setup.autoLoadNext')}
-                    hint={t('setup.autoLoadHintShort')}
-                  />
-                </div>
+                <MatchSettingsFields draft={draft} update={update} />
               </div>
             </Panel>
           ) : null}
@@ -3587,30 +3590,7 @@ onLoad={loadSetup}
           {draft.step === 5 && draft.format === 'manual-schedule' ? (
             <Panel title={t('setup.step.match')}>
               <div className="setup-question stack g4">
-                <div className="grid-2">
-                  <DurationField value={draft.durationInput} onChange={(value) => update({ durationInput: value })} />
-                  <TextField
-                    label={t('setup.increments')}
-                    value={draft.incrementsInput}
-                    onChange={(event) => update({ incrementsInput: event.target.value })}
-                    hint={t('setup.incrementsHint')}
-                    error={parseScoringIncrements(draft.incrementsInput) ? undefined : t('setup.incrementsUse')}
-                  />
-                </div>
-                <div className="grid-2">
-                  <Switch
-                    checked={draft.autoAssignNext}
-                    onChange={(value) => update({ autoAssignNext: value })}
-                    label={t('setup.autoAssignNext')}
-                    hint={t('setup.autoAssignHintShort')}
-                  />
-                  <Switch
-                    checked={draft.autoLoadNext}
-                    onChange={(value) => update({ autoLoadNext: value })}
-                    label={t('setup.autoLoadNext')}
-                    hint={t('setup.autoLoadHintShort')}
-                  />
-                </div>
+                <MatchSettingsFields draft={draft} update={update} />
               </div>
             </Panel>
           ) : null}
@@ -3665,30 +3645,7 @@ onLoad={loadSetup}
           {draft.step === 6 && draft.format === 'custom-tournament' ? (
             <Panel title={t('setup.step.match')}>
               <div className="setup-question stack g4">
-                <div className="grid-2">
-                  <DurationField value={draft.durationInput} onChange={(value) => update({ durationInput: value })} />
-                  <TextField
-                    label={t('setup.increments')}
-                    value={draft.incrementsInput}
-                    onChange={(event) => update({ incrementsInput: event.target.value })}
-                    hint={t('setup.incrementsHint')}
-                    error={parseScoringIncrements(draft.incrementsInput) ? undefined : t('setup.incrementsUse')}
-                  />
-                </div>
-                <div className="grid-2">
-                  <Switch
-                    checked={draft.autoAssignNext}
-                    onChange={(value) => update({ autoAssignNext: value })}
-                    label={t('setup.autoAssignNext')}
-                    hint={t('setup.autoAssignHintShort')}
-                  />
-                  <Switch
-                    checked={draft.autoLoadNext}
-                    onChange={(value) => update({ autoLoadNext: value })}
-                    label={t('setup.autoLoadNext')}
-                    hint={t('setup.autoLoadHintShort')}
-                  />
-                </div>
+                <MatchSettingsFields draft={draft} update={update} />
               </div>
             </Panel>
           ) : null}
@@ -3831,8 +3788,9 @@ onLoad={loadSetup}
                         <>
                           <dt>{t('setup.reviewDuration')}</dt>
                           <dd>
-                            {t('setup.perMatch', {
+                            {t('setup.perHalf', {
                               time: formatDurationInput(effective.durationSec),
+                              break: formatDurationInput(effective.breakSec),
                             })}
                           </dd>
                         </>
@@ -4099,33 +4057,47 @@ function pairRows(size: number): { match: number; slots: number[] }[] {
   return rows;
 }
 
-function DurationField({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+function DurationField({
+  value,
+  onChange,
+  kind = 'half',
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  kind?: 'half' | 'break';
+}) {
   const { t } = useI18n();
+  const isBreak = kind === 'break';
+  const minSec = isBreak ? MIN_BREAK_DURATION_SEC : DURATION_MIN_SEC;
+  const maxSec = isBreak ? MAX_BREAK_DURATION_SEC : DURATION_MAX_SEC;
+  const presets = isBreak ? BREAK_PRESETS_MIN : DURATION_PRESETS_MIN;
   const parsed = parseDurationInput(value);
-  const total = parsed ?? 600;
+  const total = parsed ?? (isBreak ? DEFAULT_BREAK_DURATION_SEC : 600);
   const minutes = Math.floor(total / 60);
   const seconds = total % 60;
+  const time = `${minutes}:${String(seconds).padStart(2, '0')}`;
 
-  const commit = (nextTotal: number) => {
-    onChange(formatDurationInput(Math.min(DURATION_MAX_SEC, Math.max(DURATION_MIN_SEC, Math.round(nextTotal)))));
-  };
+  const clamp = (next: number) => formatDurationInput(Math.min(maxSec, Math.max(minSec, Math.round(next))));
+
+  const commit = (nextTotal: number) => onChange(clamp(nextTotal));
 
   const typeMinutes = (text: string) => {
     if (!/^\d{0,3}$/.test(text)) return;
-    onChange(formatDurationInput(text === '' ? seconds : Math.min(DURATION_MAX_SEC, Number(text) * 60 + seconds)));
+    onChange(clamp(text === '' ? seconds : Number(text) * 60 + seconds));
   };
 
   const typeSeconds = (text: string) => {
     if (!/^\d{0,2}$/.test(text)) return;
     const next = text === '' ? 0 : Math.min(59, Number(text));
-    onChange(formatDurationInput(Math.min(DURATION_MAX_SEC, minutes * 60 + next)));
+
+    onChange(clamp(minutes * 60 + next));
   };
 
   return (
     <div className="field-row">
-       <span className="label">{t('setup.totalDuration')}</span>
-      <div className="duration-presets" role="group" aria-label={t('setup.durationPresets')}>
-        {DURATION_PRESETS_MIN.map((preset) => (
+      <span className="label">{t(isBreak ? 'setup.breakDuration' : 'setup.halfDuration')}</span>
+      <div className="duration-presets" role="group" aria-label={t(isBreak ? 'setup.breakPresets' : 'setup.durationPresets')}>
+        {presets.map((preset) => (
           <Button key={preset} tone={total === preset * 60 ? 'primary' : 'ghost'} onClick={() => commit(preset * 60)} aria-pressed={total === preset * 60}>
             {t('setup.minutesShort', { n: preset })}
           </Button>
@@ -4145,10 +4117,65 @@ function DurationField({ value, onChange }: { value: string; onChange: (value: s
           <Button tone="ghost" onClick={() => commit(total + 5)} aria-label={t('setup.plusFiveSeconds')}>+</Button>
         </div>
       </div>
-       <span className="hint">
-        {t('setup.durationHint', { time: `${minutes}:${String(seconds).padStart(2, '0')}` })}
+      <span className="hint">
+        {t(isBreak ? 'setup.breakDurationHint' : 'setup.halfDurationHint', { time })}
       </span>
     </div>
+  );
+}
+
+/**
+ * The match settings every format asks for: the two clocks, the scoring
+ * buttons and the two "next match" switches.
+ *
+ * Two rows of two. The clocks sit side by side above, scoring and the
+ * next-match switches beneath, so every cell carries something: stacking both
+ * clocks in one column left the scoring field alone in a tall cell with a hole
+ * under it.
+ */
+function MatchSettingsFields({
+  draft,
+  update,
+}: {
+  draft: SetupDraft;
+  update: (patch: Partial<SetupDraft>) => void;
+}) {
+  const { t } = useI18n();
+
+  return (
+    <>
+      <div className="grid-2">
+        <DurationField value={draft.durationInput} onChange={(value) => update({ durationInput: value })} />
+        <DurationField
+          kind="break"
+          value={draft.breakInput ?? formatDurationInput(DEFAULT_BREAK_DURATION_SEC)}
+          onChange={(value) => update({ breakInput: value })}
+        />
+      </div>
+      <div className="grid-2">
+        <TextField
+          label={t('setup.increments')}
+          value={draft.incrementsInput}
+          onChange={(event) => update({ incrementsInput: event.target.value })}
+          hint={t('setup.incrementsHint')}
+          error={parseScoringIncrements(draft.incrementsInput) ? undefined : t('setup.incrementsUse')}
+        />
+        <div className="stack g2">
+          <Switch
+            checked={draft.autoAssignNext}
+            onChange={(value) => update({ autoAssignNext: value })}
+            label={t('setup.autoAssignNext')}
+            hint={t('setup.autoAssignHintShort')}
+          />
+          <Switch
+            checked={draft.autoLoadNext}
+            onChange={(value) => update({ autoLoadNext: value })}
+            label={t('setup.autoLoadNext')}
+            hint={t('setup.autoLoadHintShort')}
+          />
+        </div>
+      </div>
+    </>
   );
 }
 

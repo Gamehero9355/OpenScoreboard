@@ -91,6 +91,9 @@ export default defineConfig({
       // Without this every crest came back as the SPA's index.html and drew a
       // broken image.
       '/logos': { target: `http://127.0.0.1:${BACKEND_PORT}`, changeOrigin: false },
+      // Host sounds are served by the backend folder too, so dev and production
+      // load the same URL.
+      '/sounds': { target: `http://127.0.0.1:${BACKEND_PORT}`, changeOrigin: false },
       '/ws': { target: `ws://127.0.0.1:${BACKEND_PORT}`, ws: true },
     },
   },

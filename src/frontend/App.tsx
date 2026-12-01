@@ -234,7 +234,13 @@ export function App() {
       }
 
       case 'display':
-        return <DisplayPage view={second && /^[1-9][0-9]*$/.test(second) ? second : 'both'} />;
+        // `/display/infos` is the information wall: a display of its own beside
+        // the field pages, so it gets its own view instead of "both".
+        return (
+          <DisplayPage
+            view={second === 'infos' ? 'infos' : second && /^[1-9][0-9]*$/.test(second) ? second : 'both'}
+          />
+        );
       case 'bracket':
         return <BracketPage />;
       case 'radball':

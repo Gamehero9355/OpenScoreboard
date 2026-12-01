@@ -19,8 +19,10 @@ import { DEFAULT_SETTINGS } from '../src/backend/tournament/defaults';
 import {
   CLOCK_STYLES,
   DISPLAY_SCREENS,
+  INFO_SCREENS,
   displayMessageFor,
   displayScreenFor,
+  infosScreenFor,
   publicDisplayScreenOf,
   isDisplayScreen,
   screenAtBreak,
@@ -56,6 +58,34 @@ describe('the display screen value', () => {
     expect(DEFAULT_SETTINGS.displayMessage).toBeNull();
     // 100% keeps every display at the size the projector layout was drawn for.
     expect(DEFAULT_SETTINGS.displayFontScalePct).toBe(100);
+  });
+});
+
+describe('the Infos wall', () => {
+  it('reads its own setting and defaults to the rotation', () => {
+    expect(infosScreenFor(null)).toBe('rotation');
+    expect(infosScreenFor({ displayScreens: {} })).toBe('rotation');
+    expect(infosScreenFor({ displayScreens: { infos: 'standings' } })).toBe('standings');
+    expect(infosScreenFor({ displayScreens: { infos: 'clock' } })).toBe('clock');
+    // The wall carries no score and takes no break: a board or a pause notice
+    // written by a hand-edited file or an older build falls back to the turn.
+    expect(infosScreenFor({ displayScreens: { infos: 'scores' } })).toBe('rotation');
+    expect(infosScreenFor({ displayScreens: { infos: 'pause' } })).toBe('rotation');
+    expect(infosScreenFor({ displayScreens: { infos: 'nope' } })).toBe('rotation');
+  });
+
+  it('is switched by the ordinary screen command, without the board or the pause', () => {
+    for (const screen of INFO_SCREENS) {
+      const result = COMMANDS['display.setScreen'].validate({ screen, target: 'infos' });
+      expect(result.ok, screen).toBe(true);
+
+      if (result.ok) expect(result.value.target).toBe('infos');
+    }
+
+    for (const refused of ['scores', 'pause']) {
+      const result = COMMANDS['display.setScreen'].validate({ screen: refused, target: 'infos' });
+      expect(result.ok, refused).toBe(false);
+    }
   });
 });
 

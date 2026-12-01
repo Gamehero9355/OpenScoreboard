@@ -765,3 +765,47 @@ function RotationScreen({ state }: { state: TournamentState }) {
     <ResultsScreen state={state} />
   );
 }
+
+/**
+ * The Infos wall (`/display/infos`), on one beat.
+ *
+ * The projector already knows four pictures that tell the hall something
+ * without a game on them -- the club crest, the wall clock, the tables and the
+ * running order -- and the host has always had to pick one of them. This wall
+ * shows all four in turn, so a hall between games keeps getting the crest, the
+ * time, where everybody stands and what is still to be played without anyone
+ * touching a control.
+ *
+ * It is a display of its own rather than a screen a field can be switched to:
+ * the wall always runs these views, so it follows no `displayScreens` setting.
+ * Each turn draws the same component the screen of that name draws, with the
+ * message and clock style the settings carry, and it moves on the same
+ * 15-second beat as *Standings & Schedule*.
+ */
+const INFOS_SCREENS = ['logo', 'clock', 'standings', 'results'] as const;
+
+export function InfosScreen({ state, message }: { state: TournamentState; message?: string | null }) {
+  const [phase, setPhase] = useState(0);
+
+  useEffect(() => {
+    const id = window.setInterval(
+      () => setPhase((current) => (current + 1) % INFOS_SCREENS.length),
+      ROTATION_PERIOD_MS,
+    );
+
+    return () => window.clearInterval(id);
+  }, []);
+
+  const showing = INFOS_SCREENS[phase] ?? 'logo';
+
+  switch (showing) {
+    case 'clock':
+      return <ClockScreen state={state} />;
+    case 'standings':
+      return <StandingsScreen state={state} />;
+    case 'results':
+      return <ResultsScreen state={state} />;
+    default:
+      return <LogoScreen state={state} message={message} />;
+  }
+}

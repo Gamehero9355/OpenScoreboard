@@ -21,10 +21,12 @@ import type {
 import {
   DEFAULT_BREAK_DURATION_SEC,
   DEFAULT_DISPLAY_FONT_SCALE_PCT,
+  INFOS_TARGET,
   isClockStyle,
   isDisplayScreen,
   isBoolean,
   isFieldId,
+  isInfoScreen,
   isPublicDisplayScreen,
   isNumber,
   isRecord,
@@ -1310,6 +1312,13 @@ function sanitiseDisplaySettings(state: TournamentState): void {
 
   if (isRecord(settings.displayScreens)) {
     for (const [fieldId, screen] of Object.entries(settings.displayScreens)) {
+      if (fieldId === INFOS_TARGET) {
+        // The information wall carries no score and no pause; anything else a
+        // hand-edited file holds there is dropped rather than drawn.
+        if (isInfoScreen(screen)) cleanScreens[fieldId] = screen;
+        continue;
+      }
+
       if (!isFieldId(fieldId)) continue;
 
       if (!isDisplayScreen(screen)) continue;
@@ -1322,7 +1331,7 @@ function sanitiseDisplaySettings(state: TournamentState): void {
 
   if (isRecord(settings.displayMessages)) {
     for (const [fieldId, message] of Object.entries(settings.displayMessages)) {
-      if (!isFieldId(fieldId)) continue;
+      if (fieldId !== INFOS_TARGET && !isFieldId(fieldId)) continue;
 
       if (message === null) {
         cleanMessages[fieldId] = null;
