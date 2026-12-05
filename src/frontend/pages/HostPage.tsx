@@ -140,6 +140,12 @@ export function HostPage() {
   const ids = fieldIds(state);
   const activeField = storedTab && ids.includes(storedTab) ? storedTab : (ids[0] ?? '1');
 
+  // The desk follows the open field tab, not the one the server happens to have
+  // swapped into the live slices: two tournaments can run side by side, and the
+  // structure panels below the queue must read the one this tab plays -- its
+  // groups, its rounds and its own final places.
+  const fieldView = stateForField(state, activeField);
+
   const selectField = (fieldId: FieldId) => {
     setStoredTab(fieldId);
     // A field tab owns its control surface: dialogs scoped to another field
@@ -200,16 +206,15 @@ export function HostPage() {
     void changeFields([...names, defaults[names.length] ?? `Field ${names.length + 1}`]);
   };
 
+  // Remove the field the desk has open, not the last one in the list. Field ids
+  // are positions, so the engine deletes that position and moves every later
+  // field down one -- sending a shorter name list (what this used to do) only
+  // ever truncated the tail.
   const removeField = () => {
-    const names = state.settings.fieldNames;
-
-    if (names.length <= MIN_FIELDS) return;
-    // Field ids are the 1-based positions of `fieldNames`. Removing the last
-    // entry ignored which field the host had selected and deleted the wrong one.
-    const index = Number(activeField) - 1;
-
-    if (!Number.isInteger(index) || index < 0 || index >= names.length) return;
-    void changeFields(names.filter((_, position) => position !== index));
+    if (state.settings.fieldNames.length <= MIN_FIELDS) return;
+    void live.command('field.remove', { fieldId: activeField }).then((result) => {
+      if (!result.ok) live.pushToast('warn', result.error ?? t('err.generic'));
+    });
   };
 
   return (
@@ -284,13 +289,19 @@ export function HostPage() {
               gives it back as a list: every fixture, editable, in the order it
               will be played. Nothing else in the app needs this because every
               other format derives its fixtures from the draw. */}
-          {isManualSchedule(state) ? (
-            <PlacesPanel state={state} />
-          ) : isCustomTournament(state) ? (
+          {isManualSchedule(fieldView) ? (
+            <PlacesPanel state={fieldView} />
+          ) : isCustomTournament(fieldView) ? (
             /* The custom tournament's structure was authored in the wizard, so
                the desk reads it back instead of offering edits: groups, rounds,
-               and the places the placement games have decided. */
-            <CustomStructurePanel state={state} isAdmin={isAdmin} />
+               and the places the placement games have decided. Keyed by field so
+               switching tabs never leaves the previous event's game queued for
+               removal. */
+            <CustomStructurePanel
+              key={`custom-structure-${activeField}`}
+              state={fieldView}
+              isAdmin={isAdmin}
+            />
           ) : null}
 
           <Panel
@@ -440,8 +451,11 @@ export function HostPage() {
                       <span className={cx('host-field-row__teams', !match && 'faint')}>
                         {match ? (
                           <>
-                            {nameOf(state, match.participantAId)} <span className="faint">vs</span>{' '}
-                            {nameOf(state, match.participantBId)}
+                            {/* The match may belong to this field's parked run, so
+                                the names have to come from the same view: the
+                                live state does not hold that event's teams. */}
+                            {nameOf(view, match.participantAId)} <span className="faint">vs</span>{' '}
+                            {nameOf(view, match.participantBId)}
                           </>
                         ) : (
                           t('field.free')
@@ -966,9 +980,9 @@ function FieldTabs({
             <span className="field-tabs__match">
               {match ? (
                 <>
-                  <span className="field-tabs__team">{nameOf(state, match.participantAId)}</span>
+                  <span className="field-tabs__team">{nameOf(view, match.participantAId)}</span>
                   <span className="field-tabs__vs">vs</span>
-                  <span className="field-tabs__team">{nameOf(state, match.participantBId)}</span>
+                  <span className="field-tabs__team">{nameOf(view, match.participantBId)}</span>
                 </>
               ) : (
                 <span className="field-tabs__team field-tabs__team--empty">{t('op.noMatchAssigned')}</span>

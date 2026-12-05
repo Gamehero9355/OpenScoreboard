@@ -326,6 +326,32 @@ export class AccessControl {
     void this.save().catch(() => undefined);
   }
 
+  /**
+   * Drop a removed field's operator token and move every token above it down one
+   * position, so the tokens still name the same fields after a removal.
+   *
+   * Tokens are filed by field id, and removing a field renumbers the fields
+   * after it: without this, the phone at the court that just became field 2
+   * would keep a token filed under 3 and stop being recognised mid-event, while
+   * the code printed for the removed court would still open a field.
+   */
+  removeFieldToken(fieldId: FieldId): void {
+    const removed = Number(fieldId);
+
+    if (!Number.isInteger(removed) || removed < 1) return;
+    const next: Record<FieldId, string> = {};
+
+    for (const [id, token] of Object.entries(this.data.operatorTokens)) {
+      const position = Number(id);
+
+      if (!Number.isInteger(position) || position === removed) continue;
+      next[position > removed ? String(position - 1) : id] = token;
+    }
+
+    this.data.operatorTokens = next;
+    void this.save().catch(() => undefined);
+  }
+
   async rotateAdminToken(): Promise<string> {
     this.data.adminToken = makeToken(18);
     await this.save();

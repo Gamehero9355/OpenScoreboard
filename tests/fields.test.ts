@@ -7,6 +7,7 @@ import type { TournamentStore } from '../src/backend/store/store';
 import { EngineError } from '../src/backend/util/errors';
 import {
   createTournament,
+  removeField,
   setFieldNames,
   updateParticipant,
 } from '../src/backend/tournament/engine';
@@ -755,6 +756,86 @@ describe('variable playing fields', () => {
     // Refused, so nothing moved.
     expect(Object.keys(env.store.state.fields)).toEqual(['1', '2', '3']);
     expect(env.store.state.matches[open[0].id].fieldId).toBe('3');
+  });
+
+  it('removes the field the host selected and moves the later fields down', () => {
+    const ctx = adminCtx(env.store);
+    run(env.store, ctx, (state, c, mut) => {
+      createTournament(
+        state,
+        {
+          name: 'Middle removal',
+          format: 'single-elimination',
+          participants: participants(4),
+          thirdPlaceMatch: false,
+          seeded: true,
+          seedValue: null,
+          settings: null,
+          generateBracketNow: true,
+          fieldNames: ['Nord', 'Mitte', 'Sued'],
+        },
+        c,
+        mut,
+      );
+    });
+
+    const open = Object.values(env.store.state.matches).filter(
+      (m) => m.state === 'READY' || m.state === 'ASSIGNED',
+    );
+
+    run(env.store, ctx, (state, c, mut) => {
+      // Creating the event may already have put matches out; start from three
+      // free fields so the middle one really is the only field being removed.
+      for (const fieldId of Object.keys(state.fields)) unassignField(state, fieldId, c, mut);
+      // A match on the field *after* the one being removed is not a reason to
+      // refuse: that field moves into the gap and carries its match with it.
+      assignMatchToField(state, open[0].id, '3', c, mut);
+      expect(state.fields['2'].matchId).toBeNull();
+      removeField(state, '2', mut);
+    });
+
+    expect(env.store.state.settings.fieldNames).toEqual(['Nord', 'Sued']);
+    expect(Object.keys(env.store.state.fields)).toEqual(['1', '2']);
+    expect(env.store.state.fields['2'].name).toBe('Sued');
+    expect(env.store.state.fields['2'].matchId).toBe(open[0].id);
+    expect(env.store.state.matches[open[0].id].fieldId).toBe('2');
+    expect(env.store.state.fields['1'].matchId).toBeNull();
+  });
+
+  it('refuses to remove the selected field while it holds a match, even when the fields after it are free', () => {
+    const ctx = adminCtx(env.store);
+    run(env.store, ctx, (state, c, mut) => {
+      createTournament(
+        state,
+        {
+          name: 'Busy middle',
+          format: 'single-elimination',
+          participants: participants(4),
+          thirdPlaceMatch: false,
+          seeded: true,
+          seedValue: null,
+          settings: null,
+          generateBracketNow: true,
+          fieldNames: ['A', 'B', 'C'],
+        },
+        c,
+        mut,
+      );
+    });
+
+    const open = Object.values(env.store.state.matches).filter(
+      (m) => m.state === 'READY' || m.state === 'ASSIGNED',
+    );
+
+    run(env.store, ctx, (state, c, mut) => {
+      assignMatchToField(state, open[0].id, '2', c, mut);
+      expectEngineError(() => removeField(state, '2', mut), 'FIELD_BUSY');
+    });
+
+    // Refused, so nothing moved -- and in particular field 3 was not dropped.
+    expect(env.store.state.settings.fieldNames).toEqual(['A', 'B', 'C']);
+    expect(Object.keys(env.store.state.fields)).toEqual(['1', '2', '3']);
+    expect(env.store.state.matches[open[0].id].fieldId).toBe('2');
   });
 });
 

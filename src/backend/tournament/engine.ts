@@ -13,6 +13,7 @@ import type {
 import { parseLogoName, type CommandPayload, type ParticipantInput } from '../../shared/commands';
 import type {
   FieldId,
+  FieldRun,
   JsonValue,
   RadballAgeCategory,
   SavedTournamentSetup,
@@ -727,6 +728,19 @@ function buildRadballSetup(state: TournamentState, input: CreateTournamentInput)
 }
 
 /**
+ * Untouched defaults ("Field 1", "Field 2", ...) are not really names -- they
+ * are the numbers. Renumber them to their new positions so adding or removing
+ * a field does not leave "Field 3" sitting on field 1. Host-typed names stay.
+ */
+function renumberFieldNames(names: string[]): string[] {
+  return names.map((name, index) => {
+    const builtin = /^(Field|Feld|Platz)\s+\d+$/.exec(name);
+
+    return builtin ? `${builtin[1]} ${index + 1}` : name;
+  });
+}
+
+/**
  * Apply a new set of playing-field names (which also defines the field
  * count). Existing fields keep their match assignment and operator lock;
  * removing a field that still has a match on it is refused.
@@ -742,14 +756,7 @@ export function setFieldNames(state: TournamentState, names: string[], mut: Muta
     throw new EngineError('BAD_REQUEST', 'Field names must be 1-24 characters.');
   }
 
-  // Untouched defaults ("Field 1", "Field 2", ...) are not really names -- they
-  // are the numbers. Renumber them to their new positions so adding or removing
-  // a field does not leave "Field 3" sitting on field 1. Host-typed names stay.
-  const numbered = trimmed.map((name, index) => {
-    const builtin = /^(Field|Feld|Platz)\s+\d+$/.exec(name);
-
-    return builtin ? `${builtin[1]} ${index + 1}` : name;
-  });
+  const numbered = renumberFieldNames(trimmed);
 
   const next: TournamentState['fields'] = {};
   numbered.forEach((name, index) => {
@@ -814,6 +821,142 @@ export function setFieldNames(state: TournamentState, names: string[], mut: Muta
   state.settings.fieldNames = [...numbered];
   mut.settings = true;
   mut.urgency = 'immediate';
+}
+
+/**
+ * Remove one playing field and let every later field move down into the gap.
+ *
+ * `setFieldNames` can only ever shrink from the tail: field ids are 1-based
+ * positions, so a shorter name list means "the last one is gone", whichever
+ * field the host had clicked. That is why the desk's remove button always took
+ * the last field in the list. Here the position is named, and everything after
+ * it slides down one -- the field itself (its name, match and operator lock),
+ * the matches that name it, the roster and Radball group pins, the parked field
+ * runs and the tournament's own field list. The field being removed has to be
+ * free, exactly as shrinking is refused; occupancy on a *later* field is not a
+ * reason to refuse, it simply moves with that field.
+ */
+export function removeField(state: TournamentState, fieldId: FieldId, mut: Mutation): void {
+  const names = state.settings.fieldNames;
+  const index = Number(fieldId) - 1;
+  const removed = state.fields[fieldId];
+
+  if (!removed || !Number.isInteger(index) || index < 0 || index >= names.length) {
+    throw new EngineError('FIELD_NOT_FOUND', 'That field does not exist.');
+  }
+
+  if (names.length <= MIN_FIELDS) {
+    throw new EngineError('BAD_REQUEST', `A tournament needs ${MIN_FIELDS}..${MAX_FIELDS} playing fields.`);
+  }
+
+  if (removed.matchId) {
+    throw new EngineError(
+      'FIELD_BUSY',
+      `${removed.name} still has a match on it. Clear the field before removing it.`,
+    );
+  }
+
+  // Same second direction `setFieldNames` checks: a match that still names this
+  // field would keep a `fieldId` no state has any more.
+  const stranded = Object.values(state.matches).find((match) => match.fieldId === fieldId);
+
+  if (stranded) {
+    throw new EngineError(
+      'FIELD_BUSY',
+      `${removed.name} is still named by a match. Clear the field before removing it.`,
+    );
+  }
+
+  const pinnedGroup = Object.values(state.radball?.groups ?? {}).some((group) => group.fieldId === fieldId);
+
+  if (pinnedGroup) {
+    throw new EngineError(
+      'FIELD_BUSY',
+      `A Radball group is pinned to ${removed.name}. The competition owns that pinning -- remove the tournament or finish it before shrinking the fields.`,
+    );
+  }
+
+  /** Where a field id lands once the removed position is gone. */
+  const shift = (id: FieldId): FieldId => (Number(id) > index + 1 ? String(Number(id) - 1) : id);
+  const numbered = renumberFieldNames(names.filter((_, position) => position !== index));
+  const next: TournamentState['fields'] = {};
+
+  for (let position = 0; position < numbered.length; position += 1) {
+    // The field that was at this position -- or one further along when this is
+    // the gap the removed field left behind.
+    const source = state.fields[String(position + 1 + (position >= index ? 1 : 0))];
+    const id = String(position + 1);
+    const name = numbered[position] ?? `Field ${position + 1}`;
+
+    next[id] = source ? { ...source, id, name } : createField(id, name);
+    mut.fields.add(id);
+  }
+
+  // The removed id is marked too, so a client drops the field from its list.
+  mut.fields.add(fieldId);
+
+  for (const match of Object.values(state.matches)) {
+    if (!match.fieldId || Number(match.fieldId) <= index + 1) continue;
+    match.fieldId = shift(match.fieldId);
+    touchMatch(mut, match.id);
+  }
+
+  for (const participant of Object.values(state.participants)) {
+    if (participant.fieldId) participant.fieldId = shift(participant.fieldId);
+  }
+
+  for (const group of Object.values(state.radball?.groups ?? {})) {
+    if (group.fieldId) group.fieldId = shift(group.fieldId);
+  }
+
+  if (state.fieldRuns) {
+    // A parked run is filed by field id and carries its own field list and
+    // match pins, so it moves with the field it belongs to. Copies of one run
+    // share a single object on purpose; they keep sharing one moved copy.
+    const movedRuns = new Map<FieldRun, FieldRun>();
+    const runs: Record<string, FieldRun | null> = {};
+
+    for (const [id, run] of Object.entries(state.fieldRuns)) {
+      if (!run || id === fieldId) continue;
+      let parked = movedRuns.get(run);
+
+      if (!parked) {
+        parked = structuredClone(run);
+        parked.fieldId = shift(parked.fieldId);
+
+        if (parked.tournament.fieldIds?.length) {
+          parked.tournament.fieldIds = parked.tournament.fieldIds.map(shift);
+        }
+
+        if (parked.fieldMatchIds) {
+          const pins: Record<string, string | null> = {};
+
+          for (const [pinId, matchId] of Object.entries(parked.fieldMatchIds)) pins[shift(pinId)] = matchId;
+          parked.fieldMatchIds = pins;
+        }
+
+        movedRuns.set(run, parked);
+      }
+
+      runs[shift(id)] = parked;
+    }
+
+    state.fieldRuns = runs;
+    mut.fieldRuns = true;
+
+    if (state.activeFieldId) state.activeFieldId = shift(state.activeFieldId);
+  }
+
+  if (state.tournament?.fieldIds?.length) {
+    state.tournament.fieldIds = state.tournament.fieldIds.map(shift);
+    mut.tournament = true;
+  }
+
+  state.fields = next;
+  state.settings.fieldNames = numbered;
+  mut.settings = true;
+  mut.urgency = 'immediate';
+  pushEvent(mut, 'FIELD_UPDATED', { key: 'event.fieldRemoved', params: { field: removed.name } });
 }
 
 /**

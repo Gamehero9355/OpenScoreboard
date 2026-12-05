@@ -43,6 +43,7 @@ import {
   addParticipant,
   createTournament,
   generateBracketForTournament,
+  removeField,
   removeManualMatch,
   removeParticipant,
   reorderParticipants,
@@ -763,6 +764,18 @@ export async function dispatchCommand(
           m.settings = true;
           m.urgency = 'immediate';
         });
+        break;
+      }
+
+      case 'field.remove': {
+        execute((s, _c, m) => {
+          removeField(s, str(payload, 'fieldId'), m);
+        });
+        // The token belongs to the field, not to the position: a phone that was
+        // opened for field 3 keeps controlling it when it becomes field 2, and
+        // the removed field's token goes away with it. Runs after the apply, so
+        // a refused removal leaves the tokens alone.
+        deps.access.removeFieldToken(str(payload, 'fieldId'));
         break;
       }
 

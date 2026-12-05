@@ -624,6 +624,21 @@ third-party action is trusted with a token that can write to the repository.
 
 ### Fixed
 
+- **The field boxes and the field list show the real teams, not *TBD vs TBD*.** Both read the
+tournament the server had in focus when they looked a match's participants up, so a field running a
+parked event only ever found `TBD`; the names now come from the same per-field view the match itself
+comes from, so every field shows the teams actually playing on it.
+- **Groups & rounds shows the places of the tournament whose field is open.** The panel read the live
+  tournament instead of the open field's view, so with two custom tournaments running side by side it
+  always listed the same final places whichever field tab was selected. It now follows the selected
+  field and shows that event's groups, rounds and placement results.
+- **Removing a playing field takes the field the desk has selected, not the last one in the list.**
+  Field ids are positions, so the old remove button only ever shortened the name list from the tail: with
+  matches out, removing the field you were looking at could refuse because *another* field was busy, or
+  quietly delete the free field at the end. Removing now deletes exactly that position, moves every later
+  field down one and carries its name, match, operator lock, roster/group pins and control token with it.
+  The removed field itself has to be free; a busy field after it simply slides up. The same applies to the
+  per-row *Remove* in Settings → Fields.
 - **Match History now shows the score phases in playing order.** The final whistle comes first with
   a proper tooltip, followed by the score at half-time, the score at the end of regulation, the score
   at the end of extra time (taken from the Verlängerung history entry or the score captured before

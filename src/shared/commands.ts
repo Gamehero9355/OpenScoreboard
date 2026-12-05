@@ -1583,6 +1583,22 @@ export const COMMANDS = {
       return valid({ fieldId, name });
     },
   },
+  /**
+   * Remove one playing field by position. The engine deletes that field and
+   * moves every later field down one, which is what "remove the selected
+   * field" means when field ids are positions.
+   */
+  'field.remove': {
+    permission: 'admin',
+    fieldScoped: false,
+    validate: (payload) => {
+      const fieldId = asFieldId(obj(payload).fieldId);
+
+      if (!fieldId) return invalid('fieldId must be a playing field ("1".."8")');
+
+      return valid({ fieldId });
+    },
+  },
   'participant.add': {
     permission: 'admin',
     fieldScoped: false,

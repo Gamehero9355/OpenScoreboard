@@ -87,6 +87,7 @@ export const EVENT_TEXTS = {
   'event.matchAssigned': '{round} assigned to {field}.',
   'event.matchUnassigned': '{round} removed from {field}.',
   'event.fieldsSwapped': '{one} and {two} swapped matches.',
+  'event.fieldRemoved': '{field} removed.',
   'event.fieldClaimed': '{field} is now controlled by {claim}.',
   'event.fieldReleased': '{field} control released.',
 

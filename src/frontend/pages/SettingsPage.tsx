@@ -867,9 +867,13 @@ function FieldsTab({ settings, patch }: { settings: Settings; patch: Patch }) {
     void patch({ fieldNames: names }, t('settings.fieldAdded', { name: names[names.length - 1] }));
   };
 
+  // `field.remove` deletes the row that was clicked and moves the rows below it
+  // up; a shorter `fieldNames` list would only ever drop the last row.
   const removeField = (fieldId: string) => {
-    const names = settings.fieldNames.filter((_, index) => String(index + 1) !== fieldId);
-    void patch({ fieldNames: names }, t('settings.fieldRemoved'));
+    void live.command('field.remove', { fieldId }).then((result) => {
+      if (result.ok) live.pushToast('success', t('settings.fieldRemoved'));
+      else live.pushToast('error', result.error ?? t('settings.rejected'));
+    });
   };
 
   return (

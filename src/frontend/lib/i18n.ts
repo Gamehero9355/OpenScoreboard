@@ -3445,6 +3445,7 @@ const de: Record<MessageKey, string> = {
   'event.matchAssigned': '{round} auf {field} gelegt.',
   'event.matchUnassigned': '{round} von {field} entfernt.',
   'event.fieldsSwapped': '{one} und {two} haben die Spiele getauscht.',
+  'event.fieldRemoved': '{field} wurde entfernt.',
   'event.fieldClaimed': '{field} wird jetzt von {claim} bedient.',
   'event.fieldReleased': 'Bedienung von {field} freigegeben.',
 
