@@ -1119,7 +1119,9 @@ describe('field validation', () => {
 
     expect(command.validate({ matchId: 'match-1', remainingSec: 45 }).ok).toBe(true);
     expect(command.validate({ matchId: 'match-1', remainingSec: 45.5 }).ok).toBe(true);
-    expect(command.validate({ matchId: 'match-1', remainingSec: 9 }).ok).toBe(false);
+    // Zero means "no wait", but a negative time is still nonsense.
+    expect(command.validate({ matchId: 'match-1', remainingSec: 0 }).ok).toBe(true);
+    expect(command.validate({ matchId: 'match-1', remainingSec: -1 }).ok).toBe(false);
     expect(command.validate({ matchId: 'match-1', remainingSec: 3601 }).ok).toBe(false);
     expect(command.validate({ matchId: 'match-1' }).ok).toBe(false);
     expect(command.validate({ remainingSec: 45 }).ok).toBe(false);

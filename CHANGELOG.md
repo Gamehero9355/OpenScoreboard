@@ -79,6 +79,9 @@ claimed to do, not as a list of regressions that were shipped and later patched.
 
 ### Changed
 
+- **A break can now be set to 00:00.** The old ten-second floor was a preference, not a timer
+  limit: zero shows a stopped 00:00 break and the host still decides when to start the second half.
+  The wizard, the Settings clock panel and the field card's break editor all accept it.
 - **The wizard's *Match* step now fills its width.** The two clocks (one half and the halftime break)
   sit side by side, with the scoring buttons and the two next-match switches beneath them. Both
   clocks used to be stacked in the left column, which left the scoring field alone in a tall right
@@ -621,6 +624,15 @@ third-party action is trusted with a token that can write to the repository.
 
 ### Fixed
 
+- **Match History now shows the score phases in playing order.** The final whistle comes first with
+  a proper tooltip, followed by the score at half-time, the score at the end of regulation, the score
+  at the end of extra time (taken from the Verlängerung history entry or the score captured before
+  shootout goals were typed, not from the final board), and the shootout. The shootout phase now
+  prints the score on the board after the 4-metre goals -- the same board the score buttons update --
+  instead of a winner label or the score captured before those goals were typed.
+- **Editing the break clock no longer looks like it saved when it did not.** An unparseable entry or a
+  break outside the clock's 10-second-to-1-hour range keeps the editor open and explains the problem;
+  a command the server refuses now shows the reason instead of silently closing the box.
 - **The setup wizard's *Add team* button works again in the groups and field rosters.** The new blank
   row was written to the roster's CSV form, where the parser drops nameless lines on the next render,
   so nothing appeared. The row editor now keeps visible rows locally and only reloads them when the

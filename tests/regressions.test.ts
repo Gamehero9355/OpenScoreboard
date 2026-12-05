@@ -127,22 +127,24 @@ describe('bracket card placement', () => {
 });
 
 /* ------------------------------------------------------------------ */
-/* 1b. A derived second half made a shootout row show four scores      */
+/* 1b. Match history prints the phases in playing order               */
 /* ------------------------------------------------------------------ */
 
 describe('match history score pairs', () => {
-  it('shows only scores that were actually recorded', () => {
+  it('derives the phases in one place and labels every score', () => {
     const source = readFileSync(
       join(process.cwd(), 'src', 'frontend', 'pages', 'ResultsPage.tsx'),
       'utf8',
     );
 
-    // A shootout row used to read `8 : 5 (3 : 0) (5 : 5) (3 : 5)`: the middle
-    // pair was derived from `regulation - halftime`, repeating points already
-    // in the final score. Only half-time, a played extra time and the shootout
-    // are recorded facts and belong after the final score.
-    expect(source).not.toContain('const secondHalf');
-    expect(source).not.toContain('results.secondHalfScore');
+    // The old row read `8 : 5 (3 : 0) (5 : 5) (3 : 5)` with no tooltip on the
+    // headline and no second half. All phase pairs now come from one helper,
+    // and every one of them -- including the final score -- has a label.
+    expect(source).toContain('matchPhaseScores');
+    expect(source).toContain('results.finalScore');
+    expect(source).toContain('results.firstHalfScore');
+    expect(source).toContain('results.secondHalfScore');
+    expect(source).toContain('results.overtimeScore');
     expect(source).toContain('results.shootoutScore');
   });
 });

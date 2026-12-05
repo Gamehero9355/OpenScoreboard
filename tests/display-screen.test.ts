@@ -244,9 +244,10 @@ describe('the settings patch door', () => {
     const result = validateSettingsPatch({ breakDurationSec: 180 }, DEFAULT_SETTINGS);
     expect(result.ok && result.value.breakDurationSec).toBe(180);
 
-    // A break has to be long enough to change over in, and short enough to
-    // sit through.
-    for (const bad of [0, 9, -60, 3601, '2', null]) {
+    // Zero means no wait; only a negative length or one past the hour is refused.
+    expect(validateSettingsPatch({ breakDurationSec: 0 }, DEFAULT_SETTINGS).ok).toBe(true);
+
+    for (const bad of [-60, 3601, 'abc', null]) {
       const refused = validateSettingsPatch({ breakDurationSec: bad }, DEFAULT_SETTINGS);
       expect(refused.ok, JSON.stringify(bad)).toBe(false);
     }

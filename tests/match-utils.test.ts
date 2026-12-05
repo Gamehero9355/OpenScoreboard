@@ -14,6 +14,7 @@ import type { Match, MatchState, ScoreAction, TimerState } from '../src/shared/t
 import {
   canEditClock,
   isReopenedByCorrection,
+  matchPhaseScores,
   periodElapsedSec,
   periodLeftSec,
   resultTimestamp,
@@ -39,6 +40,146 @@ function timer(over: Partial<TimerState> = {}): TimerState {
     ...over,
   };
 }
+
+function matchWith(over: Partial<Match>): Match {
+  // SAFETY: only the score fields below are read by matchPhaseScores; the rest of Match is irrelevant here.
+  return {
+    id: 'm1',
+    scoreA: 0,
+    scoreB: 0,
+    halftimeScore: null,
+    overtime: null,
+    shootoutDecision: null,
+    history: [],
+    ...over,
+  } as Match;
+}
+
+describe('match history phase scores', () => {
+  it('starts with the final score and splits a game into its two halves', () => {
+    const phases = matchPhaseScores(
+      matchWith({ scoreA: 2, scoreB: 3, halftimeScore: { a: 2, b: 0 } }),
+      null,
+    );
+
+    expect(phases).toEqual([
+      { kind: 'final', a: 2, b: 3 },
+      { kind: 'firstHalf', a: 2, b: 0 },
+      { kind: 'secondHalf', a: 2, b: 3 },
+    ]);
+  });
+
+  it('shows the score at the end of each phase, including extra time', () => {
+    const phases = matchPhaseScores(
+      matchWith({
+        scoreA: 3,
+        scoreB: 2,
+        halftimeScore: { a: 1, b: 1 },
+        overtime: { regulationA: 2, regulationB: 2, durationSec: 300 },
+      }),
+      null,
+    );
+
+    expect(phases).toEqual([
+      { kind: 'final', a: 3, b: 2 },
+      { kind: 'firstHalf', a: 1, b: 1 },
+      { kind: 'secondHalf', a: 2, b: 2 },
+      { kind: 'extraTime', a: 3, b: 2 },
+    ]);
+  });
+
+  it('uses the score captured before shootout goals as the end of extra time', () => {
+    const phases = matchPhaseScores(
+      matchWith({
+        scoreA: 11,
+        scoreB: 12,
+        halftimeScore: { a: 3, b: 3 },
+        overtime: { regulationA: 5, regulationB: 5, durationSec: 300 },
+        shootoutDecision: { winnerId: null, a: 8, b: 8 },
+      }),
+      { a: 8, b: 8 },
+    );
+
+    expect(phases).toEqual([
+      { kind: 'final', a: 11, b: 12 },
+      { kind: 'firstHalf', a: 3, b: 3 },
+      { kind: 'secondHalf', a: 5, b: 5 },
+      { kind: 'extraTime', a: 8, b: 8 },
+      { kind: 'shootout', a: 11, b: 12 },
+    ]);
+  });
+
+  it('uses the Verlängerung history entry when one exists', () => {
+    const phases = matchPhaseScores(
+      matchWith({
+        scoreA: 11,
+        scoreB: 12,
+        halftimeScore: { a: 3, b: 3 },
+        overtime: { regulationA: 5, regulationB: 5, durationSec: 300 },
+        history: [
+          {
+            id: 'et',
+            ts: 1,
+            participantId: null,
+            delta: 3,
+            kind: 'score',
+            actor: 'host',
+            fieldId: '1',
+            prevA: 5,
+            prevB: 5,
+            nextA: 8,
+            nextB: 8,
+            note: 'Verlängerung',
+          },
+        ],
+      }),
+      null,
+    );
+
+    expect(phases.find((phase) => phase.kind === 'extraTime')).toEqual({
+      kind: 'extraTime',
+      a: 8,
+      b: 8,
+    });
+  });
+
+  it('prints the board score after the shootout even when it matches the final', () => {
+    const phases = matchPhaseScores(
+      matchWith({
+        scoreA: 11,
+        scoreB: 12,
+        halftimeScore: { a: 3, b: 3 },
+        overtime: { regulationA: 5, regulationB: 5, durationSec: 300 },
+        shootoutDecision: { winnerId: null, a: 11, b: 12 },
+      }),
+      { a: 11, b: 12 },
+    );
+
+    expect(phases).toEqual([
+      { kind: 'final', a: 11, b: 12 },
+      { kind: 'firstHalf', a: 3, b: 3 },
+      { kind: 'secondHalf', a: 5, b: 5 },
+      { kind: 'extraTime', a: 11, b: 12 },
+      { kind: 'shootout', a: 11, b: 12 },
+    ]);
+  });
+
+  it('shows the score on the board after a shootout, not the captured decision pair', () => {
+    const decided = matchWith({ scoreA: 2, scoreB: 2, shootoutDecision: { winnerId: 'a', a: 2, b: 2 } });
+
+    expect(matchPhaseScores(decided, { a: 2, b: 2 })).toEqual([
+      { kind: 'final', a: 2, b: 2 },
+      { kind: 'shootout', a: 2, b: 2 },
+    ]);
+
+    const recorded = matchWith({ scoreA: 11, scoreB: 12, shootoutDecision: { winnerId: 'a', a: 8, b: 8 } });
+
+    expect(matchPhaseScores(recorded, { a: 8, b: 8 })).toEqual([
+      { kind: 'final', a: 11, b: 12 },
+      { kind: 'shootout', a: 11, b: 12 },
+    ]);
+  });
+});
 
 describe('timerMs', () => {
   it('counts the half down, so a paused clock shows what is left of it', () => {

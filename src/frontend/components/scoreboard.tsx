@@ -5,6 +5,7 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import type { FieldId, Match, TournamentState } from '../../shared/types';
+import { MAX_BREAK_DURATION_SEC, MIN_BREAK_DURATION_SEC } from '../../shared/types';
 import {
   canChangeSides,
   canEditClock,
@@ -209,6 +210,17 @@ export function ScoreBlock({
   );
 }
 
+/** What is wrong with a typed clock value, before a command is sent. */
+export function clockEditIssue(draft: string, atBreak: boolean): 'empty' | 'range' | null {
+  const typed = parseDurationInput(draft);
+
+  if (typed === null) return 'empty';
+
+  if (atBreak && (typed < MIN_BREAK_DURATION_SEC || typed > MAX_BREAK_DURATION_SEC)) return 'range';
+
+  return null;
+}
+
 /**
  * The field card's clock when the timer is stopped: tap the number to type a
  * new time. Outside the break that is the time left in the half; at halftime it
@@ -260,8 +272,11 @@ function EditableClock({
   const close = (commit: boolean) => {
     if (!editing) return;
     const typed = parseDurationInput(draft);
+    // A break outside the clock's range would be refused by the server. Keep
+    // the box open and say so instead of closing as if the edit had landed.
+    const issue = clockEditIssue(draft, atBreak);
 
-    if (commit && typed === null) {
+    if (commit && issue) {
       setInvalid(true);
 
       return;
@@ -284,31 +299,38 @@ function EditableClock({
 
   if (editing) {
     return (
-      <input
-        ref={inputRef}
-        className={cx('input', 'input--sm', 'score__clock-input', invalid && 'input--invalid')}
-        value={draft}
-        size={5}
-        inputMode="numeric"
-        autoComplete="off"
-        aria-label={t('op.editClock')}
-        aria-invalid={invalid || undefined}
-        onChange={(event) => {
-          setDraft(event.target.value);
+      <div className="stack g1">
+        <input
+          ref={inputRef}
+          className={cx('input', 'input--sm', 'score__clock-input', invalid && 'input--invalid')}
+          value={draft}
+          size={5}
+          inputMode="numeric"
+          autoComplete="off"
+          aria-label={t('op.editClock')}
+          aria-invalid={invalid || undefined}
+          onChange={(event) => {
+            const value = event.target.value;
 
-          if (parseDurationInput(event.target.value) !== null) setInvalid(false);
-        }}
-        onBlur={() => close(true)}
-        onKeyDown={(event) => {
-          if (event.key === 'Enter') {
-            event.preventDefault();
-            close(true);
-          } else if (event.key === 'Escape') {
-            event.preventDefault();
-            close(false);
-          }
-        }}
-      />
+            setDraft(value);
+
+            if (!clockEditIssue(value, atBreak)) setInvalid(false);
+          }}
+          onBlur={() => close(true)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') {
+              event.preventDefault();
+              close(true);
+            } else if (event.key === 'Escape') {
+              event.preventDefault();
+              close(false);
+            }
+          }}
+        />
+        <span className={cx('clock-edit-hint', invalid && 'clock-edit-hint--invalid')}>
+          {t(invalid && clockEditIssue(draft, atBreak) === 'range' ? 'setup.err.breakDuration' : 'op.editClockHint')}
+        </span>
+      </div>
     );
   }
 

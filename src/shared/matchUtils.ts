@@ -14,6 +14,67 @@ import { ordinal } from './ordinal';
 
 export { ordinal };
 
+/** The phases of a finished game, in the order they were played. */
+export type PhaseScoreKind = 'final' | 'firstHalf' | 'secondHalf' | 'extraTime' | 'shootout';
+
+export interface PhaseScore {
+  kind: PhaseScoreKind;
+  a: number;
+  b: number;
+}
+
+/**
+ * Scores to print beside a finished match: the final whistle first, then the
+ * phases in playing order. Every phase is the score at its whistle: half-time,
+ * the end of regulation, the end of extra time and after the shootout.
+ *
+ * The board keeps counting shootout goals, so its final score is not the score
+ * at the end of extra time. Where that score was captured -- on a Verlängerung
+ * history entry, or on a 4-metre decision taken before the shootout goals were
+ * typed -- use the captured pair. Older matches without either anchor still
+ * show the board score, which is all their data can say. The shootout phase is
+ * the board score itself, since that is where its goals were entered.
+ */
+export function matchPhaseScores(
+  match: Match,
+  shootout: { a: number; b: number } | null,
+): PhaseScore[] {
+  const phases: PhaseScore[] = [{ kind: 'final', a: match.scoreA, b: match.scoreB }];
+
+  const half = match.halftimeScore;
+
+  const regulation = match.overtime
+    ? { a: match.overtime.regulationA, b: match.overtime.regulationB }
+    : { a: match.scoreA, b: match.scoreB };
+
+  if (half) {
+    phases.push({ kind: 'firstHalf', a: half.a, b: half.b });
+    phases.push({ kind: 'secondHalf', ...regulation });
+  }
+
+  let extraEnd = { a: match.scoreA, b: match.scoreB };
+
+  if (match.overtime) {
+    const lastExtra = [...match.history].reverse().find((action) => action.note === 'Verlängerung');
+
+    if (lastExtra) extraEnd = { a: lastExtra.nextA, b: lastExtra.nextB };
+    else if (shootout && (shootout.a !== match.scoreA || shootout.b !== match.scoreB)) {
+      extraEnd = { a: shootout.a, b: shootout.b };
+    }
+
+    phases.push({ kind: 'extraTime', ...extraEnd });
+  }
+
+  // Shootout goals are typed onto the same board, so the score after the
+  // shootout is the board's final score. Show it even when it equals the
+  // headline: the label says which whistle each number belongs to.
+  if (shootout) {
+    phases.push({ kind: 'shootout', a: match.scoreA, b: match.scoreB });
+  }
+
+  return phases;
+}
+
 /**
  * A match that was actually played. Byes and cancelled matches are part of the
  * bracket structure but not part of the results, the statistics or the match

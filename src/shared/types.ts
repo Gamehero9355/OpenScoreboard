@@ -173,8 +173,12 @@ export const MATCH_STATES: MatchState[] = [
  */
 export const DEFAULT_BREAK_DURATION_SEC = 120;
 
-/** The shortest and longest break a host may set, in seconds. */
-export const MIN_BREAK_DURATION_SEC = 10;
+/**
+ * The shortest and longest break a host may set, in seconds. Zero is allowed:
+ * the clock then reads 00:00 and the host still decides when to start the
+ * second half, which is exactly what "no pause" means on a field card.
+ */
+export const MIN_BREAK_DURATION_SEC = 0;
 
 export const MAX_BREAK_DURATION_SEC = 60 * 60;
 

@@ -55,10 +55,15 @@ describe('match duration in the setup wizard', () => {
     }
   });
 
-  it('refuses a break outside the timer’s allowed range', () => {
-    const prepared = buildEffectiveSetup({ ...draftWithTeams(), breakInput: '00:05' });
+  it('accepts a zero-length break and refuses one past the hour', () => {
+    const zero = buildEffectiveSetup({ ...draftWithTeams(), breakInput: '00:00' });
 
-    expect('error' in prepared).toBe(true);
+    if ('error' in zero) throw new Error(zero.error);
+    expect(zero.breakSec).toBe(0);
+
+    const tooLong = buildEffectiveSetup({ ...draftWithTeams(), breakInput: '90:00' });
+
+    expect('error' in tooLong).toBe(true);
   });
 
   it('keeps the wizard-only break field in a saved local draft', () => {

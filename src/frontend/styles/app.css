@@ -1331,6 +1331,16 @@
   font-size: var(--step-2);
   font-weight: 800;
 }
+/* Why the clock did not change: an unparseable entry or a break outside the
+   clock's range keeps the box open and explains itself. */
+.clock-edit-hint {
+  font-size: var(--step--1);
+  color: var(--text-faint);
+  text-align: center;
+}
+.clock-edit-hint--invalid {
+  color: var(--danger);
+}
 
 /* The caption under the clock is wider than the middle column on a narrow
    screen, so without containment it bleeds into the team panels on either

@@ -15,7 +15,16 @@
 import { useMemo, useState } from 'react';
 import type { Match, TournamentState } from '../../shared/types';
 import { isOneOf } from '../../shared/types';
-import { fieldName, isRealMatch, isReopenedByCorrection, logoOf, nameOf, resultTimestamp } from '../../shared/matchUtils';
+import {
+  fieldName,
+  isRealMatch,
+  isReopenedByCorrection,
+  logoOf,
+  matchPhaseScores,
+  nameOf,
+  resultTimestamp,
+  type PhaseScoreKind,
+} from '../../shared/matchUtils';
 import { computeResults } from '../../shared/stats';
 import { resultsCsv } from '../../shared/exports';
 import { useTournamentChoice } from '../lib/tournamentChoice';
@@ -376,15 +385,22 @@ export function ResultsPage() {
                           }
                         : null;
 
-                    const firstHalf = match.halftimeScore;
+                    const [finalPhase, ...phases] = matchPhaseScores(match, shootout);
 
-                    const regulation = match.overtime
-                      ? { a: match.overtime.regulationA, b: match.overtime.regulationB }
-                      : { a: match.scoreA, b: match.scoreB };
-
-                    const extraTime = match.overtime
-                      ? { a: match.scoreA - regulation.a, b: match.scoreB - regulation.b }
-                      : null;
+                    const phaseTitle = (kind: PhaseScoreKind) => {
+                      switch (kind) {
+                        case 'final':
+                          return t('results.finalScore');
+                        case 'firstHalf':
+                          return t('results.firstHalfScore');
+                        case 'secondHalf':
+                          return t('results.secondHalfScore');
+                        case 'extraTime':
+                          return t('results.overtimeScore');
+                        case 'shootout':
+                          return t('results.shootoutScore');
+                      }
+                    };
 
                     return (
                       <tr key={match.id}>
@@ -399,6 +415,9 @@ export function ResultsPage() {
                           {nameOf(state, match.participantBId)}
                         </td>
                         <td className="num tnum">
+                          <span title={phaseTitle(finalPhase.kind)}>
+                            {finalPhase.a} : {finalPhase.b}
+                          </span>{' '}
                           {match.overtime ? (
                             <Badge tone="accent" title={t('results.overtimeBadge')}>
                               {t('custom.overtimeShort')}
@@ -408,26 +427,13 @@ export function ResultsPage() {
                             <Badge tone="warn" title={t('results.shootoutBadge')}>
                               {t('custom.shootoutShort')}
                             </Badge>
-                          ) : null}{' '}
-                          {match.scoreA} : {match.scoreB}
-                          {firstHalf ? (
-                            <span className="results__half" title={t('results.firstHalfScore')}>
-                              {' '}
-                              ({firstHalf.a} : {firstHalf.b})
-                            </span>
                           ) : null}
-                          {extraTime ? (
-                            <span className="results__half" title={t('results.overtimeScore')}>
+                          {phases.map((phase) => (
+                            <span key={phase.kind} className="results__half" title={phaseTitle(phase.kind)}>
                               {' '}
-                              ({extraTime.a} : {extraTime.b})
+                              ({phase.a} : {phase.b})
                             </span>
-                          ) : null}
-                          {shootout ? (
-                            <span className="results__half" title={t('results.shootoutScore')}>
-                              {' '}
-                              ({shootout.a} : {shootout.b})
-                            </span>
-                          ) : null}
+                          ))}
                         </td>
                         <td>
                           {reopened ? (

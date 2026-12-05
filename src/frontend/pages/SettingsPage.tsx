@@ -16,6 +16,7 @@ import {
   isString,
   MAX_DISPLAY_FONT_SCALE_PCT,
   MAX_FIELDS,
+  MIN_BREAK_DURATION_SEC,
   MIN_DISPLAY_FONT_SCALE_PCT,
 } from '../../shared/types';
 import { live } from '../lib/live';
@@ -750,7 +751,7 @@ function ScoringTab({ settings, patch }: { settings: Settings; patch: Patch }) {
                   ? Number(next.trim()) * 60
                   : null;
 
-              if (seconds === null || seconds < 10) {
+              if (seconds === null || seconds < MIN_BREAK_DURATION_SEC) {
                 live.pushToast('error', t('settings.breakInvalid'));
 
                 return;

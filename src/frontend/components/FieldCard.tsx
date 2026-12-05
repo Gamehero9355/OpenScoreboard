@@ -282,9 +282,11 @@ function LiveMatch({
         onEditDuration={(durationSec) =>
           void live.command('match.setTimer', { durationSec, matchId: match.id, fieldId })
         }
-        onEditBreak={(remainingSec) =>
-          void live.command('break.setTime', { remainingSec, matchId: match.id, fieldId })
-        }
+        onEditBreak={(remainingSec) => {
+          void live.command('break.setTime', { remainingSec, matchId: match.id, fieldId }).then((result) => {
+            if (!result.ok) live.pushToast('error', result.error ?? t('settings.rejected'));
+          });
+        }}
       />
 
       <div className="score__controls" role="group" aria-label={t('a11y.score')}>
