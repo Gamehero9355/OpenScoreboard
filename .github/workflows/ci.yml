@@ -25,17 +25,18 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      # Node 24, not the oldest release the app still starts on. The npm
-      # bundled with Node 22.5 (10.8.2) dies part way through `npm ci` -- it
-      # prints "Exit handler never called!" -- and still exits 0, having never
-      # written `node_modules/.bin`. The install therefore looks successful and
-      # the failure lands one step later as "tsc is not recognized", which
-      # points at the wrong thing entirely. 24 also has `node:sqlite` without a
-      # flag, so CI exercises the driver that actually ships rather than the
-      # JSON fallback.
+      # Node 26: the highest LTS line and exactly what `engines.node` and the
+      # README ask for, so CI tests the runtime a venue PC is told to install
+      # rather than a newer one that would hide a floor that moved. The
+      # tripwire two steps down exists because older npm builds -- notably
+      # 10.8.2 bundled with Node 22.5 -- die part way through `npm ci`, print
+      # "Exit handler never called!", and still exit 0 having never written
+      # `node_modules/.bin`, which lands a step later as "tsc is not
+      # recognized". 26 also has `node:sqlite` without a flag, so CI exercises
+      # the driver that actually ships rather than the JSON fallback.
       - uses: actions/setup-node@v5
         with:
-          node-version: 24
+          node-version: 26
           cache: npm
 
       - name: Install
@@ -109,10 +110,10 @@ jobs:
       - uses: actions/checkout@v5
 
       # Same runtime as the verify job, for the same reason (see the comment
-      # there): the npm bundled with Node 22.5 cannot install this project.
+      # there): it is the version the project documents.
       - uses: actions/setup-node@v5
         with:
-          node-version: 24
+          node-version: 26
           cache: npm
 
       - name: Install

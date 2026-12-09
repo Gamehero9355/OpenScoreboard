@@ -893,6 +893,33 @@ export function groupIdOfMatch(match: Match): string | null {
 }
 
 /**
+ * The name of the group a match feeds, or null when a queue row need not say.
+ *
+ * Every group game of a custom tournament sits in the same "Group stage" round,
+ * so a host running two groups off one field cannot tell from the queue which
+ * table a fixture counts for. With more than one group the name is shown beside
+ * the round -- except where the round already carries it, as the 10-team
+ * format's "Group A · Round 3" does.
+ */
+export function groupLabelOfMatch(state: TournamentState, match: Match): string | null {
+  const groupId = groupIdOfMatch(match);
+
+  if (!groupId) return null;
+
+  const custom = state.custom ? Object.keys(state.custom.groups).length : 0;
+  const radball = state.radball ? Object.keys(state.radball.groups).length : 0;
+
+  if (Math.max(custom, radball) < 2) return null;
+
+  const name =
+    state.custom?.groups[groupId]?.name ?? state.radball?.groups[groupId]?.name ?? null;
+
+  if (!name || match.roundName.includes(name)) return null;
+
+  return name;
+}
+
+/**
  * The playing field a group is pinned to, or null when the format does not pin
  * one. Group A is Field 1 and Group B is Field 2 in the 10-team format, which is
  * what lets one A match and one B match run at the same time; a custom

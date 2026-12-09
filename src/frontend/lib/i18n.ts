@@ -637,6 +637,13 @@ const en = {
   'setup.custom.generateRoundRobin': 'Generate round-robin',
   'setup.custom.generateHint': 'Replaces this group’s games with a full round-robin of its teams.',
   'setup.custom.groupGamesEmpty': 'No games in this group yet. Pick two teams above, or generate a round-robin.',
+  'setup.custom.sequenceSwitch': 'Custom tournament sequence',
+  'setup.custom.sequenceSwitchHint':
+    'Two groups share a field, so their games normally play block by block: all of Group 1, then all of Group 2. Switch on to set the order of every group game yourself.',
+  'setup.custom.sequenceTitle': 'Order of the group games',
+  'setup.custom.sequenceHint':
+    'Top to bottom is the order the fields work through. ↑ and ↓ move a game across group borders too. Switch the sequence off to add, edit or generate games.',
+  'setup.custom.sequenceEmpty': 'No group games yet. Switch the sequence off to add them.',
   'setup.custom.roundsEmpty': 'No rounds yet. Add one below — its games can name group places or earlier winners.',
   'setup.custom.roundName': 'Round name',
   'setup.custom.roundNamePlaceholder': 'Semifinals',
@@ -2326,6 +2333,13 @@ const de: Record<MessageKey, string> = {
   'setup.custom.generateRoundRobin': 'Jeder gegen jeden',
   'setup.custom.generateHint': 'Ersetzt die Spiele dieser Gruppe durch ein vollständiges Rundenturnier ihrer Mannschaften.',
   'setup.custom.groupGamesEmpty': 'Noch keine Spiele in dieser Gruppe. Oben zwei Mannschaften wählen oder ein Rundenturnier erzeugen.',
+  'setup.custom.sequenceSwitch': 'Eigene Spielreihenfolge',
+  'setup.custom.sequenceSwitchHint':
+    'Zwei Gruppen teilen sich ein Spielfeld und spielen sonst Block für Block: erst alle Spiele von Gruppe 1, dann alle von Gruppe 2. Einschalten, um die Reihenfolge aller Gruppenspiele selbst festzulegen.',
+  'setup.custom.sequenceTitle': 'Reihenfolge der Gruppenspiele',
+  'setup.custom.sequenceHint':
+    'Von oben nach unten arbeiten die Felder die Spiele ab. ↑ und ↓ verschieben ein Spiel auch über Gruppengrenzen. Ausschalten, um Spiele anzulegen, zu ändern oder zu erzeugen.',
+  'setup.custom.sequenceEmpty': 'Noch keine Gruppenspiele. Schalter ausschalten, um welche anzulegen.',
   'setup.custom.roundsEmpty': 'Noch keine Runden. Unten eine anlegen — ihre Spiele können Gruppenplätze oder frühere Sieger nennen.',
   'setup.custom.roundName': 'Rundenname',
   'setup.custom.roundNamePlaceholder': 'Halbfinals',

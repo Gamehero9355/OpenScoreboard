@@ -15,6 +15,7 @@ import {
   fieldInTournament,
   fieldQueue,
   fieldName,
+  groupLabelOfMatch,
   hasHomeRosters,
   homeFieldOf,
   isOnField,
@@ -50,7 +51,7 @@ import {
   UnassignDialog,
 } from '../components/dialogs';
 import { IconQr, IconSwap, IconUsers } from '../components/icons';
-import { openDecisionMatches } from '../lib/radball';
+import { groupNameLabel, openDecisionMatches } from '../lib/radball';
 import { CustomTieBanner } from '../components/CustomTieBanner';
 import { CustomPlaceTieBanner } from '../components/CustomPlaceTieBanner';
 import { eventLine } from '../lib/eventText';
@@ -854,6 +855,8 @@ function QueueRow({
   const placed = isOnField(state, match);
   const shared = homeFieldOf(state, match) === null && !placed;
   const places = placesDecidedBy(state, match);
+  // Which group a group game counts for, when the round name does not say it.
+  const group = groupLabelOfMatch(state, match);
 
   return (
     <div
@@ -869,6 +872,7 @@ function QueueRow({
         <div className="queue__players">{matchTitle(state, match)}</div>
         <div className="queue__label">
           {match.roundName}
+          {group ? ` · ${groupNameLabel(group, asTranslate(t))}` : ''}
           {match.isThirdPlace ? ` · ${t('round.thirdPlace')}` : ''}
           {placed && match.fieldId !== null
             ? t('host.onField', { field: state.fields[match.fieldId].name })

@@ -42,8 +42,9 @@ who want to see the scores.
 ## 2. Requirements
 
 * **Windows 10 or 11** (the app also runs on macOS and Linux for development)
-* **Node.js 22.12 or newer** for running from source (`node --version`) — Node 22.5 to 22.11
-  ship an npm that fails the install without saying so (see troubleshooting)
+* **Node.js 26 or newer** for running from source (`node --version`) — 26 is the current
+  LTS line; older releases ship npm builds that can fail the install without saying so (see
+  troubleshooting)
 * A WLAN/router that allows devices to talk to each other (no client isolation)
 * No internet connection required at any point
 
@@ -207,7 +208,9 @@ the wizard walks the structure in order — all of it authored before the event 
    pinned to a playing field so its games queue for that field, like the World Cup groups do.
 2. **Group games** — round 1. Per group: pick two teams, **Add**, or press **Generate
    round-robin** (single or home-and-away) and edit the result. Games move and delete like the
-   manual schedule's fixtures.
+   manual schedule's fixtures. When two groups share a field, **Custom tournament sequence**
+   appears under the groups: switch it on to order every group game yourself, so Field 1 can
+   alternate Group 1 and Group 2 instead of playing one block after the other.
 3. **Rounds** — as many as you want. Each round has a name; each game picks its two sides as
    references: a **team**, a **group place** ("Group A — 1st place"), or an **earlier game's
    winner/loser**. A game can also decide **final places** (winner 9th, loser 10th) — the final
@@ -688,11 +691,11 @@ Run `npm run build` (or `npm run dev` while developing) and reload.
 
 **The install claims to be finished but `vite`/`tsc` "is not recognized"**
 
-The npm bundled with Node 22.5 to 22.11 dies part way through `npm install` — it prints
-`Exit handler never called!` — and still reports success, so `node_modules` ends up without
-`node_modules/.bin` and the next command finds no build tools. Update Node.js to 22.12 or
-newer (`node --version`), delete `node_modules`, and run the starter again. `npm install`
-is the step that fails, not the build.
+Older npm builds die part way through `npm install` — they print `Exit handler never
+called!` — and still report success, so `node_modules` ends up without `node_modules/.bin`
+and the next command finds no build tools. Update Node.js to 26 or newer
+(`node --version`), delete `node_modules`, and run the starter again. `npm install` is the
+step that fails, not the build.
 
 **`npm run dist:win` stops at "Cannot create symbolic link"**
 

@@ -12,8 +12,31 @@ claimed to do, not as a list of regressions that were shipped and later patched.
 
 ## [Unreleased]
 
+### Changed
+
+- **The Node floor is 26, the current LTS line.** Only the number moved, not the code: the
+  declaration lives in five places — `engines.node`, the README's requirement and its install
+  troubleshooting, the launcher's version check and `AGENTS.md` — and CI now runs 26 in both
+  jobs so it tests the runtime the docs tell a venue PC to install. `@types/node` follows to 26
+  so the typings match. The application needed no change: the server already compiles to
+  CommonJS at ES2022, and `node:sqlite` has been available unflagged since 22.13, so the SQLite
+  driver that ships is the one that now runs. The desktop build is untouched — it runs on
+  Electron 33's own bundled Node 20.18, not on this floor.
+
+- **The host queue names the group a game counts for.** A group game of a custom tournament all
+  sit in one "Group stage" round, so with more than one group the row now reads
+  "Group stage · Group A". The 10-team format keeps its "Group A · Round 3" rows unchanged, and a
+  one-group tournament shows no group at all.
+
 ### Added
 
+- **A *Custom tournament sequence* switch in the group-games step.** Two groups that share a playing
+  field normally play block by block — all of Group 1, then all of Group 2. The switch appears
+  exactly then, and replaces the per-group lists with one ordered list of every group game (group
+  and field on each row) whose ↑/↓ move a game across the group border, so Field 1 can alternate
+  Group 1 and Group 2. It authors the flat list the engine already stores as `state.matchOrder` — no
+  protocol or state change. Regenerating a group's round-robin keeps that group's block where it
+  was instead of pushing it to the end.
 - **An *Infos* wall (`/display/infos`).** A display of its own, listed in the console's *Field* row
   beside the field pages and *All fields*, and switched from the same tile grid a field uses — but
   only between the screens a field can show minus the score board and the pause notice: crest,

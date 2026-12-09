@@ -62,8 +62,8 @@ workflows run). CI also builds and greps the built bundle for remote references.
   hash), `*.sqlite*`, `dist/`, `release/`. Tests must use temp dirs (`tests/helpers.ts` does).
 - `Start-Scoreboard.bat` must stay CRLF (`.gitattributes` marks `*.bat -text`) and avoid literal
   parentheses inside its blocks — cmd.exe treats them as end-of-block.
-- Node **>= 22.12** is required; npm bundled with 22.5–22.11 fails `npm install` and still exits 0.
-  CI uses Node 24 on `windows-latest` (Node 22.5 cannot install this project at all).
+- Node **>= 26** is required (the current LTS line); older releases ship npm builds that fail
+  `npm install` and still exit 0. CI uses Node 26 on `windows-latest`.
 
 ## Architecture in one minute
 

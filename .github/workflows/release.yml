@@ -28,12 +28,12 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      # Same runtime as `ci.yml`, for the same reason: the npm bundled with Node
-      # 22.5 cannot install this project (it crashes part way through and still
-      # exits 0). See the comment in that workflow.
+      # Same runtime as `ci.yml`, for the same reason: it is the version
+      # `engines.node`, the README and the launcher all ask for. See the
+      # comment in that workflow.
       - uses: actions/setup-node@v5
         with:
-          node-version: 24
+          node-version: 26
           cache: npm
 
       - name: Install

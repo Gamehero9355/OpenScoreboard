@@ -45,6 +45,7 @@ import {
   defaultFieldNames,
   radballHalfSec,
 } from '../../shared/types';
+import { fieldsWithTwoGroups, moveInSequence } from '../lib/customSequence';
 import { dealKeysIntoPairs, reconcileSlots, roundRobinPairs, shuffleKeys } from '../lib/draw';
 import { useLive, useSelectionPill } from '../lib/hooks';
 import { live } from '../lib/live';
@@ -3620,6 +3621,7 @@ onLoad={loadSetup}
                   groups={customParsedGroups}
                   games={draft.customGroupGames}
                   doubleRound={draft.doubleLeg}
+                  fieldNames={draft.fieldNames}
                   error={stepError}
                   onChange={(customGroupGames) => update({ customGroupGames })}
                   onDoubleRound={(doubleLeg) => update({ doubleLeg })}
@@ -4961,13 +4963,15 @@ function CustomGroupGamesStep({
   groups,
   games,
   doubleRound,
+  fieldNames,
   error,
   onChange,
   onDoubleRound,
 }: {
-  groups: { name: string; teams: ParsedParticipant[] }[];
+  groups: { name: string; fieldId: string | null; teams: ParsedParticipant[] }[];
   games: { a: string | null; b: string | null }[];
   doubleRound: boolean;
+  fieldNames: string[];
   error?: string | null;
   onChange: (games: { a: string | null; b: string | null }[]) => void;
   onDoubleRound: (value: boolean) => void;
@@ -4976,6 +4980,9 @@ function CustomGroupGamesStep({
   const [pairA, setPairA] = useState<string>('');
   const [pairB, setPairB] = useState<string>('');
   const [pairGroup, setPairGroup] = useState(0);
+  // Which editor is on screen, not which order the games are in: the flat list
+  // below is the authored order either way, so this never reaches the draft.
+  const [sequenceMode, setSequenceMode] = useState(false);
 
   /** Participant key -> group index, the membership the flat list relies on. */
   const groupOfKey = useMemo(() => {
@@ -4987,6 +4994,26 @@ function CustomGroupGamesStep({
 
     return map;
   }, [groups]);
+
+  /** Participant key -> name: the sequence list reads, it does not pick. */
+  const nameOfKey = useMemo(() => {
+    const map = new Map<string, string>();
+
+    groups.forEach((group) => {
+      group.teams.forEach((team) => map.set(participantKey(team), team.name));
+    });
+
+    return map;
+  }, [groups]);
+
+  /**
+   * Fields that carry two groups' fixtures -- the only place where "Group 1
+   * first, then Group 2" shows up, and so the only place the switch is offered.
+   */
+  const sharedFields = useMemo(
+    () => fieldsWithTwoGroups(groups, fieldNames.map((_, index) => String(index + 1))),
+    [groups, fieldNames],
+  );
 
   const gamesOfGroup = (groupIndex: number) =>
     games
@@ -5032,9 +5059,13 @@ function CustomGroupGamesStep({
   const generate = (groupIndex: number) => {
     const keys = groups[groupIndex]?.teams.map(participantKey) ?? [];
     const pairs = roundRobinPairs(keys, doubleRound);
+    // The block keeps the place its first game had, so regenerating one group
+    // does not throw an authored sequence behind the other groups' games.
+    const start = games.findIndex((game) => game.a && groupOfKey.get(game.a) === groupIndex);
     const kept = games.filter((game) => !(game.a && groupOfKey.get(game.a) === groupIndex));
+    const at = start < 0 ? kept.length : start;
 
-    onChange([...kept, ...pairs.map(([a, b]) => ({ a, b }))]);
+    onChange([...kept.slice(0, at), ...pairs.map(([a, b]) => ({ a, b })), ...kept.slice(at)]);
   };
 
   const addPair = () => {
@@ -5052,7 +5083,84 @@ function CustomGroupGamesStep({
         label={t('setup.custom.doubleRound')}
         hint={t('setup.custom.doubleRoundHint')}
       />
-      {groups.map((group, groupIndex) => {
+      {sharedFields.length > 0 ? (
+        <Switch
+          checked={sequenceMode}
+          onChange={setSequenceMode}
+          label={t('setup.custom.sequenceSwitch')}
+          hint={t('setup.custom.sequenceSwitchHint')}
+        />
+      ) : null}
+      {sequenceMode ? (
+        <section className="setup-custom__group stack g2">
+          <div className="between wrap g3">
+            <strong>{t('setup.custom.sequenceTitle')}</strong>
+            <span className="badge">{t('custom.gamesCount', { n: games.length })}</span>
+          </div>
+          <p className="hint">{t('setup.custom.sequenceHint')}</p>
+          {games.map((game, index) => {
+            const groupIndex = game.a ? groupOfKey.get(game.a) ?? null : null;
+            const group = groupIndex === null ? null : groups[groupIndex] ?? null;
+
+            const groupLabel = group
+              ? group.name.trim() ||
+                t('setup.custom.groupFallback', { n: (groupIndex ?? 0) + 1 })
+              : '—';
+
+            const fieldId = group?.fieldId ?? null;
+
+            return (
+              <div key={`seq-${index}`} className="setup-draw-match setup-schedule__row">
+                <span className="tiny dim setup-schedule__num">
+                  {t('setup.matchNumber', { n: index + 1 })}
+                </span>
+                <span className="stack">
+                  <span className="small">
+                    {nameOfKey.get(game.a ?? '') ?? '—'} {t('setup.custom.vs')}{' '}
+                    {nameOfKey.get(game.b ?? '') ?? '—'}
+                  </span>
+                  <span className="tiny dim">
+                    {groupLabel} ·{' '}
+                    {fieldId ? fieldLabel(fieldNames, fieldId) : t('setup.scheduleFieldAny')}
+                  </span>
+                </span>
+                <div className="row g1">
+                  <Button
+                    size="sm"
+                    tone="ghost"
+                    disabled={index === 0}
+                    aria-label={t('setup.scheduleMoveUp')}
+                    onClick={() => onChange(moveInSequence(games, index, -1))}
+                  >
+                    ↑
+                  </Button>
+                  <Button
+                    size="sm"
+                    tone="ghost"
+                    disabled={index === games.length - 1}
+                    aria-label={t('setup.scheduleMoveDown')}
+                    onClick={() => onChange(moveInSequence(games, index, 1))}
+                  >
+                    ↓
+                  </Button>
+                  <Button
+                    size="sm"
+                    tone="ghost"
+                    aria-label={t('setup.scheduleRemove')}
+                    onClick={() => drop(index)}
+                  >
+                    ✕
+                  </Button>
+                </div>
+              </div>
+            );
+          })}
+          {games.length === 0 ? (
+            <p className="hint">{t('setup.custom.sequenceEmpty')}</p>
+          ) : null}
+        </section>
+      ) : null}
+      {sequenceMode ? null : groups.map((group, groupIndex) => {
         const rows = gamesOfGroup(groupIndex);
 
         return (

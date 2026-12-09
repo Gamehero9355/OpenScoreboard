@@ -42,7 +42,7 @@ import {
 } from '../src/shared/customTies';
 import { EngineError } from '../src/backend/util/errors';
 import { TournamentStore } from '../src/backend/store/store';
-import { fieldQueue, homeFieldOf } from '../src/shared/matchUtils';
+import { fieldQueue, groupLabelOfMatch, homeFieldOf } from '../src/shared/matchUtils';
 import { COMMANDS } from '../src/shared/commands';
 
 const stores: TestStore[] = [];
@@ -895,5 +895,47 @@ describe('custom tournament side changes', () => {
       swapSides(state, matchId, mut);
     });
     expect(test.store.state.matches[matchId].custom?.sidesSwapped).toBe(false);
+  });
+});
+
+describe('the group named on a queue row', () => {
+  it('names each group game\'s own group when the tournament has several', async () => {
+    const test = await makeStore();
+
+    createCustom(test.store, customInput(['Alpha', 'Bravo', 'Charlie', 'Delta', 'Echo', 'Foxtrot']));
+
+    const state = test.store.state;
+    const groupGames = Object.values(state.matches).filter((match) => match.custom?.groupId);
+
+    // Every group game shares the one "Group stage" round, so the name is the
+    // only thing on the row that says which table the game counts for.
+    expect(new Set(groupGames.map((match) => match.roundName))).toEqual(new Set(['Group stage']));
+    expect(new Set(groupGames.map((match) => groupLabelOfMatch(state, match)))).toEqual(
+      new Set(['Group A', 'Group B']),
+    );
+  });
+
+  it('says nothing while the tournament plays a single group', async () => {
+    const test = await makeStore();
+
+    const input = customInput(['Alpha', 'Bravo', 'Charlie'], {
+      custom: {
+        groups: [{ name: 'Group A', teamIndexes: [0, 1, 2] }],
+        groupGames: [
+          { a: 0, b: 1 },
+          { a: 0, b: 2 },
+          { a: 1, b: 2 },
+        ],
+        rounds: [],
+      },
+    });
+
+    createCustom(test.store, input);
+
+    const state = test.store.state;
+    const groupGames = Object.values(state.matches).filter((match) => match.custom?.groupId);
+
+    expect(groupGames).not.toHaveLength(0);
+    expect(groupGames.every((match) => groupLabelOfMatch(state, match) === null)).toBe(true);
   });
 });
