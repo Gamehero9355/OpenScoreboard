@@ -74,6 +74,10 @@ const en = {
   'nav.standings': 'Standings',
   'nav.settingsNetwork': 'Settings → Network',
 
+  /* --- public site --- */
+  'public.fields': 'Fields',
+  'public.noFields': 'No field has a tournament right now.',
+
   /* --- landing page --- */
   'home.demoCreated': 'Demo tournament created. Matches are on the fields.',
   'home.noAddress': 'No local network address detected.',
@@ -1758,6 +1762,10 @@ const de: Record<MessageKey, string> = {
   'nav.settings': 'Einstellungen',
   'nav.standings': 'Tabellen',
   'nav.settingsNetwork': 'Einstellungen → Netzwerk',
+
+  /* --- public site --- */
+  'public.fields': 'Plätze',
+  'public.noFields': 'Zurzeit läuft kein Turnier auf einem Platz.',
 
   /* --- landing page --- */
   'home.demoCreated': 'Demo-Turnier angelegt. Die Matches liegen auf den Plätzen.',

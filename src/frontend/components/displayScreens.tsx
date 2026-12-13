@@ -27,7 +27,7 @@ import { useBreakRemaining, useNow } from '../lib/hooks';
 import { clubLogoSrc, useLogos } from '../lib/logos';
 import { intlTag } from '../lib/i18n';
 import { asTranslate, useI18n } from '../lib/useI18n';
-import { competitionFixtures, competitionProgress, gamesForResults, isOnNow, roundNameLabel } from '../lib/radball';
+import { competitionProgress, gamesForResults, isOnNow, roundNameLabel } from '../lib/radball';
 import { cx, formatClock, formatTime } from '../lib/util';
 import { Empty, MatchStateBadge, useMatchStateLabel } from './primitives';
 import { MatchClock, DigitalReadout, sidesOf } from './scoreboard';
@@ -607,9 +607,10 @@ function GenericStandingsTable({ state, rows }: { state: TournamentState; rows: 
  * the middle of the list, so the wall skipped back and forth through the
  * schedule as it scrolled.
  *
- * The `#` column keeps the playing order's numbering (`fixtureList`), so a
- * game shows the same number here as on the results page and in the audit
- * log -- the list is grouped, the numbering is not renumbered.
+ * The `#` column is the row's place in that list. The list puts the games on
+ * a field first, so taking the number from the playing order printed "2, 1,
+ * 3" -- the hoisted game carried its fixture number while the game before it
+ * sat lower down. A column of ascending numbers is what a reader expects.
  */
 function ResultsScreen({ state }: { state: TournamentState }) {
   const { t } = useI18n();
@@ -621,11 +622,6 @@ function ResultsScreen({ state }: { state: TournamentState }) {
   // on a field. On a wall the running order is mostly a record; this is the
   // one part a viewer needs to find without searching a table of twenty rows.
   const live = useMemo(() => fixtures.filter((match) => isOnNow(state, match)), [fixtures, state]);
-
-  const numbers = useMemo(
-    () => new Map(fixtureList(state).map((match, index) => [match.id, index + 1])),
-    [state],
-  );
 
   return (
     <div className="dsp dsp--results">
@@ -688,7 +684,7 @@ function ResultsScreen({ state }: { state: TournamentState }) {
 
               return (
                 <tr key={match.id} className={isOnNow(state, match) ? 'dsp-row--live' : undefined}>
-                  <td className="num faint tnum">{numbers.get(match.id) ?? index + 1}</td>
+                  <td className="num faint tnum">{index + 1}</td>
                   <td className="dim nowrap">{roundNameLabel(match.roundName, say)}</td>
                   <td>
                     <span className="dsp-fixture">
@@ -719,15 +715,6 @@ function ResultsScreen({ state }: { state: TournamentState }) {
       )}
     </div>
   );
-}
-
-/** Every fixture to list, in playing order, dropping nothing but cancelled ones. */
-function fixtureList(state: TournamentState): Match[] {
-  if (state.radball) return competitionFixtures(state);
-
-  return state.matchOrder
-    .map((id) => state.matches[id])
-    .filter((match): match is Match => Boolean(match) && match.state !== 'CANCELLED');
 }
 
 /**

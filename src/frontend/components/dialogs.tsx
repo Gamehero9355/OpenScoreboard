@@ -857,6 +857,7 @@ export function UnassignDialog({
   onClose: () => void;
 }) {
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const { t } = useI18n();
 
   return (
@@ -867,16 +868,23 @@ export function UnassignDialog({
       onCancel={onClose}
       onConfirm={async () => {
         setBusy(true);
+        setError(null);
         const result = await live.command('match.unassign', { fieldId });
         setBusy(false);
 
+        // A live match is refused on purpose: its clock would keep running on
+        // no field. Say so instead of leaving the dialog open with no answer.
         if (result.ok) onClose();
+        else setError(result.error ?? t('err.generic'));
       }}
       body={
-        <p>
-          {t('dialog.unassignBefore', { match: matchTitle })} <Badge tone="info">{t('match.ready')}</Badge>.{' '}
-          {t('dialog.unassignAfter')}
-        </p>
+        <div className="stack g2">
+          <p>
+            {t('dialog.unassignBefore', { match: matchTitle })} <Badge tone="info">{t('match.ready')}</Badge>.{' '}
+            {t('dialog.unassignAfter')}
+          </p>
+          {error ? <p className="banner banner--error" style={{ borderRadius: 'var(--radius)' }}>{error}</p> : null}
+        </div>
       }
     />
   );

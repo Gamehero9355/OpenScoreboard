@@ -7,10 +7,10 @@
  * gives every pixel of slack to its widest column, so a separate score column
  * drifted half a screen away from the two teams it belonged to.
  */
-import { useMemo, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import type { Match, TournamentState } from '../../shared/types';
 import { isReopenedByCorrection, logoOf, nameOf } from '../../shared/matchUtils';
-import { competitionFixtures, roundNameLabel } from '../lib/radball';
+import { roundNameLabel } from '../lib/radball';
 import { asTranslate, useI18n } from '../lib/useI18n';
 import { formatTime } from '../lib/util';
 import { Button, Empty, MatchStateBadge } from './primitives';
@@ -30,16 +30,6 @@ export function GamesTable({
 }) {
   const { locale, t } = useI18n();
 
-  // One map instead of a full fixture-list rebuild per row: `competitionFixtures`
-  // sorts every match, so calling it inside the row loop was O(n²) per render.
-  const gameNumber = useMemo(() => {
-    const numbers = new Map<string, number>();
-
-    competitionFixtures(state).forEach((m, index) => numbers.set(m.id, index + 1));
-
-    return numbers;
-  }, [state]);
-
   if (games.length === 0) return <Empty>{t('results.noMatches')}</Empty>;
 
   return (
@@ -55,17 +45,17 @@ export function GamesTable({
           </tr>
         </thead>
         <tbody>
-          {games.map((match) => {
+          {games.map((match, index) => {
             // A game that was played has a result, even a goalless one: a
             // finished 0:0 is a draw that happened, while an unplayed fixture
             // says so with its state badge -- printing 0 : 0 for it would read
             // as a goalless draw that never happened.
             const started = match.scoreA > 0 || match.scoreB > 0 || match.state === 'FINISHED';
             const halftime = match.halftimeScore;
-            // The game's number in the order it is played, not its row on this
-            // screen: a fixture keeps the number it was given when the draw was
-            // made, whatever order the surrounding list is shown in.
-            const number = gameNumber.get(match.id) ?? 0;
+            // The row number follows the list, so it always counts 1, 2, 3.
+            // Taking it from the playing order printed "2, 1, 3" whenever a
+            // live game was hoisted above the fixture before it.
+            const number = index + 1;
 
             return (
               <tr key={match.id}>

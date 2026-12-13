@@ -13,7 +13,10 @@ import {
   applyPublicChanges,
   groupSchedule,
   matchesOnField,
+  publicFieldChoices,
+  publicPlaceRows,
   publicViewOptions,
+  withQuery,
   stateFromPublic,
 } from '../src/frontend/public/model';
 import type { PublicChanges, PublicSnapshotState } from '../src/shared/publicSync';
@@ -212,33 +215,27 @@ describe('public routing', () => {
   it('exposes only spectator routes', () => {
     const app = source('src/frontend/public/App.tsx');
 
-    for (const route of ['/display', '/bracket', '/games', '/results']) {
-      expect(app, route).toContain(`case '${route.slice(1)}'`);
-    }
+    expect(app).toContain("case 'field'");
+    expect(app).toContain("case 'public'");
 
     for (const forbidden of [
       "case 'standings'",
       "case 'host'",
-      "case 'field'",
       "case 'setup'",
       "case 'settings'",
       "case 'teams'",
     ]) {
       expect(app, forbidden).not.toContain(forbidden);
     }
-
-    expect(app).toContain("case 'public'");
   });
 
-  it('shows only the four public navigation items', () => {
+  it('shows one menu of fields and no tournament picker', () => {
     const pages = source('src/frontend/public/pages.tsx');
-    const nav = pages.slice(pages.indexOf('<nav className="nav"'), pages.indexOf('</nav>'));
-    expect(nav).toContain("item('/display'");
-    expect(nav).toContain("item('/bracket'");
-    expect(nav).toContain("item('/games'");
-    expect(nav).toContain("item('/results'");
-    expect(nav).not.toContain('/standings');
-    expect(nav).not.toContain("item('/'");
+    expect(pages).toContain('publicFieldChoices');
+    const nav = pages.slice(pages.indexOf('<nav className="fieldnav"'), pages.indexOf('</nav>'));
+    expect(nav).toContain('/field/');
+    expect(nav).toContain('fieldnav__tournament');
+    expect(pages).not.toContain('<select');
   });
 
   it('uses its own HTML entry and leaves the local app routes intact', () => {
@@ -362,6 +359,46 @@ describe('public hydration', () => {
     expect(stateFromPublic(snapshot, 't1').tournament?.name).toBe('Public Cup');
   });
 
+  it('maps each field to the tournament playing on it', () => {
+    const snapshot: PublicSnapshotState = {
+      ...SNAPSHOT,
+      views: [
+        {
+          key: 't1',
+          name: 'Public Cup',
+          format: 'single-elimination',
+          status: 'RUNNING',
+          fields: SNAPSHOT.fields,
+          participants: SNAPSHOT.participants,
+          matches: SNAPSHOT.matches,
+          standings: null,
+        },
+        {
+          key: 't2',
+          name: 'Second Cup',
+          format: 'custom-tournament',
+          status: 'RUNNING',
+          fields: [
+            { id: '1', name: 'Field 1' },
+            { id: '2', name: 'Field 2' },
+          ],
+          participants: [
+            { id: 'p3', name: 'Team C', team: null, seed: null, logo: null, fieldId: '2' },
+          ],
+          matches: [],
+          standings: null,
+        },
+      ],
+    };
+
+    const choices = publicFieldChoices(snapshot);
+
+    expect(choices.map((choice) => choice.fieldId)).toEqual(['1', '2']);
+    expect(choices[0]?.tournamentName).toBe('Public Cup');
+    expect(choices[1]?.tournamentName).toBe('Second Cup');
+    expect(choices[0]?.match?.id).toBe('m1');
+  });
+
   it('builds a compatible state and treats played fixtures as real matches', () => {
     const state = stateFromPublic(SNAPSHOT);
     expect(Object.keys(state.participants)).toHaveLength(2);
@@ -410,6 +447,31 @@ describe('public hydration', () => {
     const timer = stateFromPublic(snapshot).matches['m1']?.timer;
     expect(timer?.periodStartElapsedMs).toBe(300_000);
     expect(periodLeftSec(timer!, 0)).toBe(280);
+  });
+
+  it('keeps the mirror sync id on a public link', () => {
+    const query = new URLSearchParams('syncId=radballtest');
+
+    expect(withQuery('/field/1', query)).toBe('/field/1?syncId=radballtest');
+    expect(withQuery('/', query)).toBe('/?syncId=radballtest');
+    expect(withQuery('/field/1', new URLSearchParams(''))).toBe('/field/1');
+  });
+
+  it('prints no final places until a placement game has decided one', () => {
+    const draft = stateFromPublic(SNAPSHOT);
+
+    // No champion yet: a derived ranking is not a final place.
+    expect(publicPlaceRows(draft, [])).toEqual([]);
+
+    const decided = publicPlaceRows(draft, [
+      { place: 1, teamId: 'p1', source: 'winner of Final #1', matchId: 'm1' },
+      { place: 2, teamId: 'p2', source: 'loser of Final #1', matchId: 'm1' },
+      { place: 3, teamId: null, source: 'NOT_DECIDED', matchId: null },
+    ]);
+
+    expect(decided.map((row) => row.place)).toEqual([1, 2, 3]);
+    expect(decided[0]?.teamId).toBe('p1');
+    expect(decided[2]?.source).toBeNull();
   });
 
   it('gives a custom tournament its named groups instead of an empty Radball competition', () => {

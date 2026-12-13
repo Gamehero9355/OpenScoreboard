@@ -1,31 +1,55 @@
 /**
- * Public spectator pages. Every page reads only the public provider and hands
- * the hydrated state to the same presentational components the local
- * spectator pages use. No page renders a control, a form or a command.
+ * Public spectator pages. The site has one menu: the fields that carry a
+ * tournament, each naming the tournament that plays on it. A visitor picks a
+ * field and then reads that tournament's schedule, results, final places and
+ * standings. Every page reads only the public provider and hands the hydrated
+ * state to the same presentational components the local spectator pages use.
+ * No page renders a control, a form or a command.
  */
 import { useMemo, type JSX, type ReactNode } from 'react';
-import type { Match, TournamentState } from '../../shared/types';
-import { displayMessageFor, publicDisplayScreenOf } from '../../shared/types';
-import { computeResults } from '../../shared/stats';
-import { fieldIds, nameOf } from '../../shared/matchUtils';
+import type { FieldId, Match, TournamentState } from '../../shared/types';
+import { displayMessageFor, isOneOf, publicDisplayScreenOf } from '../../shared/types';
+import { fieldDisplayName, logoOf, nameOf, ordinal } from '../../shared/matchUtils';
 import { gamesForResults } from '../lib/radball';
-import { useI18n } from '../lib/useI18n';
+import { useLocalStorage } from '../lib/hooks';
+import { asTranslate, useI18n } from '../lib/useI18n';
 import { Link, useRoute } from '../lib/router';
 import { cx } from '../lib/util';
-import { Badge, Button, Empty, MatchStateBadge, PageHeader, Panel } from '../components/primitives';
-import { BracketView } from '../components/BracketView';
+import { Badge, Button, Empty, PageHeader, Panel } from '../components/primitives';
 import { DisplayScreenView } from '../components/displayScreens';
+import { CrestWithName } from '../components/TeamCrest';
 import { GamesTable } from '../components/GamesTable';
-import { usePublicClient, usePublicSnapshot, usePublicViews } from './PublicTournamentProvider';
-import { stateFromPublic } from './model';
+import { usePublicClient, usePublicSnapshot } from './PublicTournamentProvider';
+import { publicFieldChoices, publicPlaceRows, stateFromPublic, withQuery, type PublicFieldChoice } from './model';
+import type { PublicPlace } from '../../shared/publicSync';
 import { PublicScoreboards } from './PublicScoreboards';
-import { PublicStandingsSchedule } from './PublicStandingsSchedule';
 
 function usePublicState(): TournamentState | null {
   const { publicState } = usePublicSnapshot();
-  const { selected } = usePublicViews();
+  const { selected } = usePublicSelection();
 
   return useMemo(() => (publicState ? stateFromPublic(publicState, selected) : null), [publicState, selected]);
+}
+
+/** The fields the visitor can pick, each with the tournament playing on it. */
+function usePublicFieldChoices(): PublicFieldChoice[] {
+  const { publicState } = usePublicSnapshot();
+
+  return useMemo(() => (publicState ? publicFieldChoices(publicState) : []), [publicState]);
+}
+
+/** The view key of the page the visitor is on, so the shared pages keep one state. */
+function usePublicSelection(): { selected: string | null } {
+  const choices = usePublicFieldChoices();
+  const route = useRoute();
+  const second = route.segments[1];
+
+  return useMemo(() => {
+    const isFieldPage = route.segments[0] === 'field' || route.segments[0] === 'display';
+    const choice = isFieldPage && second ? choices.find((candidate) => candidate.fieldId === second) : undefined;
+
+    return { selected: choice?.viewKey ?? choices[0]?.viewKey ?? null };
+  }, [route, choices, second]);
 }
 
 function Connections(): JSX.Element {
@@ -66,52 +90,53 @@ function PublicLoading(): JSX.Element {
   );
 }
 
-function Header(): JSX.Element {
-  const state = usePublicState();
-  const { options, selected, setSelected } = usePublicViews();
+/** The whole menu: one chip per field, the tournament's name underneath it. */
+function FieldMenu(): JSX.Element | null {
+  const choices = usePublicFieldChoices();
   const route = useRoute();
   const { t } = useI18n();
-  const current = route.path === '/' ? '/display' : route.path;
 
-  const item = (to: string, label: string): JSX.Element => (
-    <Link to={to} className="nav__item" aria-current={current === to ? 'page' : undefined}>
-      {label}
-    </Link>
+  if (choices.length === 0) return null;
+
+  // The start page shows the first field, so its chip is the current one too.
+  const onFieldPage = route.segments[0] === 'field' || route.segments[0] === 'display';
+  const activeId = (onFieldPage ? route.segments[1] : undefined) ?? choices[0]?.fieldId;
+
+  return (
+    <nav className="fieldnav" aria-label={t('public.fields')}>
+      {choices.map((choice) => (
+        <Link
+          key={choice.fieldId}
+          to={withQuery(`/field/${choice.fieldId}`, route.query)}
+          className="fieldnav__item"
+          aria-current={choice.fieldId === activeId ? 'page' : undefined}
+        >
+          <span className="fieldnav__field">
+            {fieldDisplayName(choice.fieldName, choice.fieldId, asTranslate(t))}
+          </span>
+          <span className="fieldnav__tournament">{choice.tournamentName}</span>
+        </Link>
+      ))}
+    </nav>
   );
+}
+
+function Header(): JSX.Element {
+  const state = usePublicState();
+  const route = useRoute();
+  const { t } = useI18n();
 
   return (
     <header className="topbar">
-      <Link to="/display" className="brand">
+      <Link to={withQuery('/', route.query)} className="brand">
         <img className="brand__mark" src="/favicon.svg" alt="" width={26} height={26} />
         <span className="brand__text">
           <span className="brand__title">{state?.settings.tournamentName ?? t('app.name')}</span>
           <span className="brand__sub">{t('role.spectator')}</span>
         </span>
       </Link>
-      <nav className="nav" aria-label={t('a11y.mainNav')}>
-        {item('/display', t('nav.display'))}
-        {item('/bracket', t('nav.bracket'))}
-        {item('/games', t('nav.games'))}
-        {item('/results', t('nav.results'))}
-      </nav>
+      <FieldMenu />
       <span className="topbar__spacer" />
-      {options.length > 1 ? (
-        <label className="row g2">
-          <span className="label">{t('results.viewTournament')}</span>
-          <select
-            className="select"
-            value={selected}
-            onChange={(event) => setSelected(event.target.value)}
-            aria-label={t('results.viewTournament')}
-          >
-            {options.map((option) => (
-              <option key={option.key} value={option.key}>
-                {option.name}
-              </option>
-            ))}
-          </select>
-        </label>
-      ) : null}
       <Connections />
     </header>
   );
@@ -126,159 +151,140 @@ function Shell({ children }: { children: ReactNode }): JSX.Element {
   );
 }
 
-export function PublicOverviewPage(): JSX.Element {
-  const state = usePublicState();
+type FieldTab = 'schedule' | 'results' | 'places' | 'standings';
+
+const FIELD_TABS: FieldTab[] = ['schedule', 'results', 'places', 'standings'];
+
+function tabOf(value: string): FieldTab {
+  return isOneOf(FIELD_TABS, value) ? value : 'schedule';
+}
+
+/** One field's tournament: schedule, results, final places and standings. */
+export function PublicFieldPage({ fieldId }: { fieldId: FieldId | null }): JSX.Element {
+  const { publicState } = usePublicSnapshot();
+  const choices = usePublicFieldChoices();
   const { t } = useI18n();
-  const fields = state ? fieldIds(state) : [];
+  const [stored, setStored] = useLocalStorage<string>('tsb.public.field-tab', 'schedule');
+  const tab = tabOf(stored);
+
+  const choice = useMemo(
+    () => (fieldId ? choices.find((candidate) => candidate.fieldId === fieldId) : choices[0]) ?? null,
+    [choices, fieldId],
+  );
+
+  const state = useMemo(
+    () => (publicState && choice ? stateFromPublic(publicState, choice.viewKey) : null),
+    [publicState, choice],
+  );
 
   const played = useMemo(
     () => (state ? gamesForResults(state).filter((match: Match) => match.state === 'FINISHED') : []),
     [state],
   );
 
-  if (!state) return <Shell><PublicLoading /></Shell>;
+  if (!publicState) return <Shell><PublicLoading /></Shell>;
 
-  return (
-    <Shell>
-      <PageHeader title={state.tournament?.name ?? t('app.name')} chips={<Badge tone="info">{t('role.spectator')}</Badge>} />
-      <div className="grid g2">
-        {fields.map((fieldId) => {
-          const field = state.fields[fieldId];
-
-          if (!field) return null;
-          const match = field.matchId ? state.matches[field.matchId] : null;
-
-          return (
-            <Panel key={fieldId} title={field?.name ?? fieldId}>
-              {match ? (
-                <div className="stack g1">
-                  <div className="row g2">
-                    <strong>{nameOf(state, match.participantAId)}</strong>
-                    <span className="tnum">
-                      {match.scoreA} : {match.scoreB}
-                    </span>
-                    <strong>{nameOf(state, match.participantBId)}</strong>
-                  </div>
-                  <MatchStateBadge state={match.state} />
-                </div>
-              ) : (
-                <Empty>{t('results.noMatches')}</Empty>
-              )}
-              <Link to={`/display/${fieldId}`}>{t('nav.display')}</Link>
-            </Panel>
-          );
-        })}
-      </div>
-      <Panel title={t('nav.results')}>
-        {played.length === 0 ? (
-          <Empty>{t('results.noMatches')}</Empty>
-        ) : (
-          <GamesTable state={state} games={played.slice(-8)} />
-        )}
-      </Panel>
-    </Shell>
-  );
-}
-
-export function PublicDisplayPage({ view }: { view: string }): JSX.Element {
-  const state = usePublicState();
-
-  // Keep the top bar (and the four public routes) visible while data loads.
-  if (!state) return <Shell><PublicLoading /></Shell>;
-
-  const fields = view === 'both' ? fieldIds(state) : [view];
-  const target = view === 'both' ? 'both' : view;
-  // The website follows its own setting, never the hall's per-field screens:
-  // the host changes the public page from the Display panel, not by moving a
-  // projector. `scores` is drawn here; the other screens are drawn by the
-  // shared DisplayScreenView.
-  const screen = publicDisplayScreenOf(state.settings);
-  const message = displayMessageFor(state.settings, target);
-
-  // One host choice, two visitor views: the tabs in this component switch
-  // between the standings and the schedule without sending any command.
-  if (screen === 'switch') {
-    return <PublicStandingsSchedule state={state} fieldIds={fields} />;
+  if (!state || !choice) {
+    return (
+      <Shell>
+        <Empty>{t('public.noFields')}</Empty>
+      </Shell>
+    );
   }
 
+  const screen = publicDisplayScreenOf(state.settings);
+
   return (
-    <div className={cx('disp', fields.length === 1 && 'disp--single')}>
-      {screen === 'scores' ? (
-        <PublicScoreboards state={state} fieldIds={fields} />
+    <Shell>
+      <PageHeader
+        title={fieldDisplayName(choice.fieldName, choice.fieldId, asTranslate(t))}
+        chips={
+          <>
+            <Badge tone="info">{choice.tournamentName}</Badge>
+            {choice.live ? <Badge tone="live">{t('conn.live')}</Badge> : null}
+          </>
+        }
+      />
+
+      {screen === 'scores' || screen === 'switch' ? (
+        <div className={cx('disp', 'disp--single')}>
+          <PublicScoreboards state={state} fieldIds={[choice.fieldId]} />
+        </div>
       ) : (
-        <DisplayScreenView screen={screen} state={state} message={message} fieldIds={fields} />
+        <div className={cx('disp', 'disp--single')}>
+          <DisplayScreenView
+            screen={screen}
+            state={state}
+            message={displayMessageFor(state.settings, choice.fieldId)}
+            fieldIds={[choice.fieldId]}
+          />
+        </div>
       )}
-    </div>
-  );
-}
 
-export function PublicBracketPage(): JSX.Element {
-  const state = usePublicState();
-  const { t } = useI18n();
+      <div className="segmented" role="group" aria-label={t('public.fields')}>
+        <button type="button" aria-pressed={tab === 'schedule'} onClick={() => setStored('schedule')}>
+          {t('display.screen.results')}
+        </button>
+        <button type="button" aria-pressed={tab === 'results'} onClick={() => setStored('results')}>
+          {t('nav.results')}
+        </button>
+        <button type="button" aria-pressed={tab === 'places'} onClick={() => setStored('places')}>
+          {t('custom.finalPlaces')}
+        </button>
+        <button type="button" aria-pressed={tab === 'standings'} onClick={() => setStored('standings')}>
+          {t('nav.standings')}
+        </button>
+      </div>
 
-  if (!state) return <Shell><PublicLoading /></Shell>;
+      {tab === 'schedule' ? (
+        <div className="dsp dsp--switch">
+          <DisplayScreenView screen="results" state={state} />
+        </div>
+      ) : null}
 
-  return (
-    <Shell>
-      <PageHeader title={t('nav.bracket')} />
-      <BracketView state={state} showToolbar={false} />
+      {tab === 'results' ? (
+        <Panel title={t('nav.results')} flush>
+          <GamesTable state={state} games={played} />
+        </Panel>
+      ) : null}
+
+      {tab === 'places' ? <PublicFinalPlaces state={state} places={choice.places} /> : null}
+
+      {tab === 'standings' ? (
+        <div className="dsp dsp--switch">
+          <DisplayScreenView screen="standings" state={state} />
+        </div>
+      ) : null}
     </Shell>
   );
 }
 
-export function PublicGamesPage(): JSX.Element {
-  const state = usePublicState();
+/** The decided places, from the public projection or, for a knockout, the bracket. */
+function PublicFinalPlaces({ state, places }: { state: TournamentState; places: PublicPlace[] }): JSX.Element {
   const { t } = useI18n();
-  const games = useMemo(() => (state ? gamesForResults(state) : []), [state]);
-
-  if (!state) return <Shell><PublicLoading /></Shell>;
+  const rows = useMemo(() => publicPlaceRows(state, places), [places, state]);
 
   return (
-    <Shell>
-      <PageHeader title={t('nav.games')} />
-      <GamesTable state={state} games={games} />
-    </Shell>
+    <Panel title={t('custom.finalPlaces')} flush>
+      {rows.length === 0 ? (
+        <Empty>{t('custom.notDecided')}</Empty>
+      ) : (
+        <div className="stack g1 place-list">
+          {rows.map((row) => (
+            <div key={row.place} className="row g3 between">
+              <span className="row g2">
+                <span className="badge badge--place tnum">{ordinal(row.place)}</span>
+                {row.teamId ? (
+                  <CrestWithName logo={logoOf(state, row.teamId)} name={nameOf(state, row.teamId)} size="sm" />
+                ) : (
+                  <span className="faint">{t('radball10.tbd')}</span>
+                )}
+              </span>
+              {row.source ? <span className="tiny faint">{row.source}</span> : null}
+            </div>
+          ))}
+        </div>
+      )}
+    </Panel>
   );
 }
-
-export function PublicResultsPage(): JSX.Element {
-  const state = usePublicState();
-  const { t } = useI18n();
-  const results = useMemo(() => (state ? computeResults(state) : null), [state]);
-
-  if (!state) return <Shell><PublicLoading /></Shell>;
-
-  return (
-    <Shell>
-      <PageHeader title={t('nav.results')} />
-      <Panel title={t('nav.results')}>
-        {!results || results.rows.length === 0 ? (
-          <Empty>{t('results.noMatches')}</Empty>
-        ) : (
-          <table className="table">
-            <thead>
-              <tr>
-                <th>{t('results.rank')}</th>
-                <th>{t('results.participant')}</th>
-                <th>{t('results.won')}</th>
-                <th>{t('results.for')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {results.rows.map((row) => (
-                <tr key={row.participantId}>
-                  <td className="tnum">{row.place}</td>
-                  <td>{row.name}</td>
-                  <td className="tnum">{row.wins}</td>
-                  <td className="tnum">{row.pointsFor}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </Panel>
-    </Shell>
-  );
-}
-
-

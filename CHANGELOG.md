@@ -14,6 +14,26 @@ claimed to do, not as a list of regressions that were shipped and later patched.
 
 ### Fixed
 
+- **A field page keeps the mirror's `?syncId=` when you reload it.** The field links dropped the
+  query, so switching to a field and pressing reload sent the page back to the default mirror
+  (`hall-1`) and showed "No public data for tournament \"hall-1\" yet". Field chips, the brand
+  link and the not-found link now carry the query.
+
+- **The public Final places tab no longer invents an order before any placement game.** When
+  the mirror carried no decided places, the tab fell back to the results ranking, which numbers
+  every team 1..n even in a draft. It now shows "Not decided yet" until a placement game decides
+  a place (or, in a knockout, until a champion exists).
+
+- **The host's *Clear field* button no longer fails without a word.** When the field held a
+  running match the host confirmed the dialog and nothing happened: the server refuses to clear
+  a live field, but the dialog hid the refusal. The dialog now shows the reason ("The game
+  \"Group stage\" is still running. End or reset it before clearing Field 1.") and stays open.
+
+- **The game numbers in the schedule and the results count 1, 2, 3 again.** The `#`
+  column took a fixture's number from the playing order while the rows were listed live
+  games first, so a hoisted game printed "2, 1, 3, 4". Each row now shows its place in
+  the list it is printed in.
+
 - **A long tournament name no longer breaks the field name on the host page.** In the
   Playing fields panel and in the field head, the name label took all the space and the
   field name (“Field 1”) was left with a few pixels, so it broke into one letter per line.
@@ -28,6 +48,16 @@ claimed to do, not as a list of regressions that were shipped and later patched.
   label is gone once the game is finished, when the winner line takes its place.
 
 ### Changed
+
+- **The public final-places rows have a little more room.** The place badge sits a few pixels
+  further from its border, and the flush panel now insets the whole list, so the numbers no
+  longer touch the panel edge.
+
+- **The public website has one simple menu: the fields.** The four route links and the
+  tournament drop-down are gone. Each field shows the tournament playing on it; picking a
+  field opens one page with the live board and tabs for schedule, results, final places and
+  team standings. A shared field goes to the tournament with a game running on it. The site
+  opens directly on the first field; there is no separate field chooser page.
 
 - **Team logos on the scores display are bigger and sit without a frame.** The pale box behind
   each crest read as part of the logo at projector distance. The single-field board now draws

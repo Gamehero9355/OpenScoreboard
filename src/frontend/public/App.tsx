@@ -1,32 +1,30 @@
-/** Public site router. Only four read-only spectator surfaces exist. */
+/** Public site router. One field menu, one field page — both read-only. */
 import type { JSX, ReactNode } from 'react';
 import { useRoute, Link } from '../lib/router';
 import { HostLocaleProvider } from '../lib/useI18n';
 import { PublicTournamentProvider, usePublicSnapshot } from './PublicTournamentProvider';
-import { PublicBracketPage, PublicDisplayPage, PublicGamesPage, PublicResultsPage } from './pages';
+import { withQuery } from './model';
+import { PublicFieldPage } from './pages';
 
 export function PublicApp(): JSX.Element {
   const route = useRoute();
   const [first, second] = route.segments;
 
   switch (first) {
+    // A stale /public URL from the old Assets redirect opens the first field.
     case undefined:
-    // A stale /public URL from the old Assets redirect shows the field displays.
     case 'public':
-      return <PublicDisplayPage view="both" />;
+      return <PublicFieldPage fieldId={null} />;
+    case 'field':
+      return <PublicFieldPage fieldId={second ?? null} />;
+    // A link saved from the old site still lands on a field page.
     case 'display':
-      return <PublicDisplayPage view={second && /^[1-8]$/.test(second) ? second : 'both'} />;
-    case 'bracket':
-      return <PublicBracketPage />;
-    case 'games':
-      return <PublicGamesPage />;
-    case 'results':
-      return <PublicResultsPage />;
+      return <PublicFieldPage fieldId={second ?? null} />;
     default:
       return (
         <div className="empty stack g3" style={{ margin: 'auto' }}>
           <p>There is no public page at {route.path}.</p>
-          <Link to="/display">Back to the scoreboard</Link>
+          <Link to={withQuery('/', route.query)}>Back to the fields</Link>
         </div>
       );
   }

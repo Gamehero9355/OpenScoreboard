@@ -37,10 +37,13 @@ import type {
   PublicGroupMeta,
   PublicMatch,
   PublicParticipant,
+  PublicPlace,
   PublicSnapshotState,
   PublicStandings,
+  PublicTournamentView,
   Upserts,
 } from '../../shared/publicSync';
+import { computeResults } from '../../shared/stats';
 
 const DEFAULT_SETTINGS: Settings = {
   tournamentName: 'Tournament',
@@ -367,6 +370,184 @@ function competitionFromPublic(snapshot: PublicSnapshotState): PublicCompetition
     },
     custom: null,
   };
+}
+
+/**
+ * Every tournament the mirror carries, with the focused one first. An older
+ * snapshot without `views` is wrapped as one view so the field menu has the
+ * same shape everywhere.
+ */
+function mirroredViews(snapshot: PublicSnapshotState): PublicTournamentView[] {
+  if (snapshot.views && snapshot.views.length > 0) return snapshot.views;
+
+  return [
+    {
+      key: snapshot.tournament?.id ?? 'active',
+      name: snapshot.tournament?.name ?? snapshot.settings.tournamentName,
+      format: snapshot.tournament?.format ?? 'single-elimination',
+      status: snapshot.tournament?.status ?? 'DRAFT',
+      fields: snapshot.fields,
+      participants: snapshot.participants,
+      matches: snapshot.matches,
+      standings: snapshot.standings,
+    },
+  ];
+}
+
+/** One field the visitor can pick, with the tournament that plays on it. */
+export interface PublicFieldChoice {
+  fieldId: FieldId;
+  fieldName: string;
+  viewKey: string;
+  tournamentName: string;
+  match: PublicMatch | null;
+  live: boolean;
+  places: PublicPlace[];
+}
+
+function isLiveState(state: PublicMatch['state']): boolean {
+  return state === 'RUNNING' || state === 'PAUSED' || state === 'HALFTIME';
+}
+
+/** The game worth naming for a field: the live one, else the next one, else the last. */
+function bestMatchOnField(view: PublicTournamentView, fieldId: string): PublicMatch | null {
+  let best: PublicMatch | null = null;
+  let bestRank = Number.POSITIVE_INFINITY;
+
+  for (const match of view.matches) {
+    if (match.fieldId !== fieldId) continue;
+
+    const rank = isLiveState(match.state)
+      ? 0
+      : match.state !== 'FINISHED' && match.state !== 'CANCELLED'
+        ? 1
+        : 2;
+
+    if (rank < bestRank) {
+      best = match;
+      bestRank = rank;
+    }
+  }
+
+  return best;
+}
+
+/** Does this tournament actually use the field? Rosters, groups and games say so. */
+function claimsField(view: PublicTournamentView, fieldId: string): boolean {
+  if (view.matches.some((match) => match.fieldId === fieldId)) return true;
+
+  if (view.participants.some((participant) => participant.fieldId === fieldId)) return true;
+
+  return (view.standings?.groups ?? []).some((group) => group.fieldId === fieldId);
+}
+
+/**
+ * The public menu: one entry per field that carries a tournament, in field
+ * order. A field shared by two mirrors goes to the tournament that is playing
+ * on it now; without a live game the focused tournament keeps it.
+ */
+export function publicFieldChoices(snapshot: PublicSnapshotState): PublicFieldChoice[] {
+  const views = mirroredViews(snapshot);
+  const owners = new Map<string, PublicTournamentView>();
+
+  for (const view of views) {
+    for (const field of view.fields) {
+      if (!claimsField(view, field.id)) continue;
+
+      const current = owners.get(field.id);
+
+      if (!current) {
+        owners.set(field.id, view);
+        continue;
+      }
+
+      const live = bestMatchOnField(view, field.id);
+      const currentLive = bestMatchOnField(current, field.id);
+
+      if (live && isLiveState(live.state) && !(currentLive && isLiveState(currentLive.state))) {
+        owners.set(field.id, view);
+      }
+    }
+  }
+
+  // A tournament that has not assigned a field yet still belongs on the fields
+  // it has drawn, so an empty hall is not an empty menu.
+  const first = views[0];
+
+  if (owners.size === 0 && first) {
+    for (const field of first.fields) owners.set(field.id, first);
+  }
+
+  const choices: PublicFieldChoice[] = [];
+
+  for (const [fieldId, view] of owners) {
+    const field =
+      view.fields.find((candidate) => candidate.id === fieldId) ??
+      snapshot.fields.find((candidate) => candidate.id === fieldId);
+
+    const match = bestMatchOnField(view, fieldId);
+
+    choices.push({
+      fieldId,
+      fieldName: field?.name ?? fieldId,
+      viewKey: view.key,
+      tournamentName: view.name,
+      match,
+      live: match !== null && isLiveState(match.state),
+      places: view.standings?.places ?? [],
+    });
+  }
+
+  return choices.sort((a, b) => Number(a.fieldId) - Number(b.fieldId) || a.fieldId.localeCompare(b.fieldId));
+}
+
+/**
+ * Keep the mirror's query on a public link.
+ *
+ * The site picks its mirror from `?syncId=`. A link that drops the query sends
+ * the next reload to the default mirror (`hall-1`), so a visitor on
+ * `?syncId=radballtest` would suddenly see an empty site.
+ */
+export function withQuery(path: string, query: URLSearchParams): string {
+  const search = query.toString();
+
+  return search.length > 0 ? `${path}?${search}` : path;
+}
+
+/** One final place as the public site prints it. */
+export interface PublicPlaceRow {
+  place: number;
+  teamId: string | null;
+  source: string | null;
+}
+
+/**
+ * The final places to print: only the places that are really decided.
+ *
+ * `computeResults` numbers every team 1..n even while the draw is still a
+ * draft, so using it as a fallback listed all teams in a made-up order before a
+ * single placement game was played. A derived ranking is only a final place
+ * once the tournament has a champion; before that the answer is "not decided".
+ */
+export function publicPlaceRows(state: TournamentState, places: PublicPlace[]): PublicPlaceRow[] {
+  if (places.length > 0) {
+    return places.map((place) => ({
+      place: place.place,
+      teamId: place.teamId,
+      source: place.source === 'NOT_DECIDED' ? null : place.source,
+    }));
+  }
+
+  if (!state.tournament?.championId) return [];
+
+  return computeResults(state)
+    .rows.filter((row) => row.place !== null)
+    .sort((a, b) => (a.place ?? 0) - (b.place ?? 0))
+    .map((row) => ({
+      place: row.place ?? 0,
+      teamId: row.participantId,
+      source: row.eliminatedInRoundName ?? null,
+    }));
 }
 
 /** The tournaments a visitor can pick from, in the order the host published them. */

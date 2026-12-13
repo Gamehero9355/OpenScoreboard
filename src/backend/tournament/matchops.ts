@@ -180,7 +180,10 @@ export function unassignField(
 
   if (match) {
     if (isLiveMatchState(match.state)) {
-      throw new EngineError('FIELD_BUSY', `Stop ${match.roundName} before clearing ${field.name}.`);
+      throw new EngineError(
+        'FIELD_BUSY',
+        `The game "${match.roundName}" is still running. End or reset it before clearing ${field.name}.`,
+      );
     }
 
     match.fieldId = null;
