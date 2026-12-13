@@ -57,6 +57,8 @@ export interface PublicParticipant {
   team: string | null;
   seed: number | null;
   logo: string | null;
+  /** The field the player was registered on; it decides which queue his games wait in. */
+  fieldId: string | null;
 }
 
 export interface PublicTimer {
@@ -245,7 +247,14 @@ export interface EventEnvelope {
   changes: PublicChanges;
 }
 
-export type PublicEnvelope = SnapshotEnvelope | EventEnvelope;
+export interface BatchEnvelope {
+  schema: 1;
+  kind: 'batch';
+  syncId: string;
+  events: EventEnvelope[];
+}
+
+export type PublicEnvelope = SnapshotEnvelope | EventEnvelope | BatchEnvelope;
 
 /* ------------------------------------------------------------------ */
 /* Guards                                                              */
@@ -331,6 +340,7 @@ export function projectParticipant(value: Participant): PublicParticipant | null
     seed: value.seed === null ? null : clampNumber(value.seed, 0, 10_000),
     // The logo is a file name from the host's own folder, never a path.
     logo: value.logo === null ? null : value.logo.slice(0, 200),
+    fieldId: safeField(value.fieldId),
   };
 }
 
@@ -534,7 +544,13 @@ export function projectSettings(value: Settings): PublicSettings {
 
   return {
     tournamentName: value.tournamentName.slice(0, 80),
-    language: value.language === 'de' || value.language === 'en' ? value.language : null,
+    // The website has a language of its own; null falls back to the hall's.
+    language:
+      value.publicLanguage === 'de' || value.publicLanguage === 'en'
+        ? value.publicLanguage
+        : value.language === 'de' || value.language === 'en'
+          ? value.language
+          : null,
     theme: value.theme === 'light' ? 'light' : 'dark',
     primaryColor: value.primaryColor.slice(0, 16),
     accentColor: value.accentColor.slice(0, 16),

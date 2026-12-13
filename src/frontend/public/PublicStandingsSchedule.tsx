@@ -14,7 +14,7 @@ import { useLocalStorage } from '../lib/hooks';
 import { asTranslate, useI18n } from '../lib/useI18n';
 import { fieldDisplayName } from '../../shared/matchUtils';
 import { DisplayScreenView } from '../components/displayScreens';
-import { matchesOnField } from './model';
+import { groupSchedule } from './model';
 import { usePublicViews } from './PublicTournamentProvider';
 
 type Tab = 'standings' | 'schedule';
@@ -39,18 +39,19 @@ export function PublicStandingsSchedule({
 
   const viewState = useMemo(() => {
     if (!group || !state.custom || !meta) return state;
-    // The group stands for its field: the schedule is every fixture assigned to
-    // that field, including a game another group owns. Unassigned fixtures stay
-    // out, so "right now" can only ever show the games actually on this field.
-    const fieldMatches = matchesOnField(state.matches, meta.fieldId);
+    // The group stands for its field: the schedule is the group's own fixtures
+    // plus every fixture sitting on its field, including a game another group
+    // owns. A fixture still in the queue has no field yet, so it is kept by
+    // its group id; a field filter alone would hide everything still to come.
+    const fixtures = groupSchedule(state, group, meta.fieldId);
     const matches: Record<string, (typeof state.matches)[string]> = {};
 
-    for (const match of fieldMatches) matches[match.id] = match;
+    for (const match of fixtures) matches[match.id] = match;
 
     return {
       ...state,
       matches,
-      matchOrder: Object.keys(matches),
+      matchOrder: fixtures.map((match) => match.id),
       custom: {
         ...state.custom,
         groupOrder: [group],

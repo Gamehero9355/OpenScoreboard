@@ -28,7 +28,19 @@
 	"assets": {
 		"directory": "../dist/client",
 		"binding": "ASSETS",
-		"run_worker_first": true,
+		// Only the API and WebSocket paths run the Worker. Every file
+		// (hashed bundles, icons, manifest) is served straight from static
+		// assets, which costs no Worker request. Navigations still run the
+		// Worker first so they render public.html, never the local app.
+		"run_worker_first": [
+			"/*",
+			"!/assets/*",
+			"!/*.js",
+			"!/*.css",
+			"!/*.png",
+			"!/*.svg",
+			"!/*.webmanifest"
+		],
 		"not_found_handling": "single-page-application",
 		// The Worker rewrites every navigation to /public.html. Without this,
 		// Assets redirects /public.html -> /public, which the Worker rewrites

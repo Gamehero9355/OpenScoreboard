@@ -338,6 +338,24 @@ describe('the clock style', () => {
   });
 });
 
+describe('the public website language', () => {
+  it('accepts English, German and null for "like the hall", and nothing else', () => {
+    for (const value of ['en', 'de', null]) {
+      const result = validateSettingsPatch({ publicLanguage: value }, DEFAULT_SETTINGS);
+
+      expect(result.ok, String(value)).toBe(true);
+
+      if (result.ok) expect(result.value.publicLanguage).toBe(value);
+    }
+
+    for (const bad of ['fr', 1, {}]) {
+      expect(validateSettingsPatch({ publicLanguage: bad }, DEFAULT_SETTINGS).ok, JSON.stringify(bad)).toBe(false);
+    }
+
+    expect(DEFAULT_SETTINGS.publicLanguage).toBeNull();
+  });
+});
+
 describe('the display text size', () => {
   it('accepts whole percentages in the 75..150 range and nothing outside it', () => {
     for (const pct of [75, 80, 100, 125, 150]) {

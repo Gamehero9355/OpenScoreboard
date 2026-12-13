@@ -38,9 +38,11 @@ npm run validate                        # typecheck + tests + wrangler deploy --
 npm run dev                             # http://127.0.0.1:8787
 ```
 
-Workers Static Assets serve `../dist/client`. The Worker never serves the local
-app's `index.html`: every navigation route returns `public.html`, while hashed
-assets and `/theme-boot.js` are served normally. The public site uses
+Workers Static Assets serve `../dist/client`. Only API and WebSocket paths (and
+navigations) run the Worker (`run_worker_first` patterns in `wrangler.jsonc`);
+every file is served straight from static assets and costs no Worker request.
+The Worker never serves the local app's `index.html`: every navigation route
+returns `public.html`, while hashed assets and `/theme-boot.js` are served normally. The public site uses
 `?syncId=<tournament-id>` (default `hall-1`) to choose which mirror to show.
 
 `wrangler dev` reads `INGEST_TOKEN` from `.dev.vars`. The file is gitignored. Never put a
@@ -65,9 +67,10 @@ All public endpoints accept `GET` (plus `OPTIONS` preflight) and return
 | Method | Path | Auth | Purpose |
 | --- | --- | --- | --- |
 | `GET` | `/api/health` | none | Liveness; never includes configuration or secrets |
-| `POST` | `/api/ingest` | `Authorization: Bearer <INGEST_TOKEN>` | Ingest a snapshot or an event |
+| `POST` | `/api/ingest` | `Authorization: Bearer <INGEST_TOKEN>` | Ingest a snapshot, one event, or a batch of consecutive events |
+| `GET` | `/api/logos` | none | Empty crest index, `Cache-Control: public, max-age=3600`; the mirror carries crest file names but no images |
 | `GET` | `/api/state?syncId=<id>` | none | Current snapshot plus sync metadata |
-| `GET` | `/api/events?syncId=<id>&after=<seq>&limit=<n>` | none | Ordered events after a sequence (`after` defaults to 0, `limit` to 200, max 1000) |
+| `GET` | `/api/events?syncId=<id>&after=<seq>&limit=<n>` | none | One-call catch-up: the full current state when it is newer than `after` (`upToDate: true` otherwise); `limit` is validated but no longer slices the answer |
 | `GET` | `/ws?syncId=<id>` | none | Hibernation WebSocket; read-only broadcast channel |
 | any | `/` and other paths | none | Workers Static Assets (`public/`, SPA fallback) |
 
@@ -105,6 +108,21 @@ missing or wrong token yields `401 UNAUTHORIZED`; an unconfigured service yields
 `eventId` is the idempotency key. `seq` must be strictly monotonic per `syncId`, and
 `prevSeq` must equal the currently applied sequence.
 
+A batch envelope carries many events in one request (max 100, consecutive,
+same `syncId`):
+
+```jsonc
+{
+  "schema": 1,
+  "kind": "batch",
+  "syncId": "hall-1",
+  "events": [ /* EventEnvelope objects as above, seq 11, 12, ... */ ]
+}
+```
+
+The local agent drains its whole queue backlog as batches, so a busy day costs
+one Worker request per batch instead of one per change.
+
 ### Ingest responses
 
 - `200 { ok:true, duplicate:false, seq, eventId, lastSeq, snapshotSeq }` — applied.
@@ -120,11 +138,22 @@ replaces the stored snapshot and that sequence's event row.
 
 ### WebSocket
 
-After upgrade, the server sends `{"type":"event"|"snapshot","seq":...,"eventId":...,"serverTime":...}`
-to every connected client whenever an ingest is applied. A client may send the literal
-`ping` and receives a `pong`; every other inbound frame is ignored. No client message can
-mutate state. After hibernation, state is re-read from SQLite; per-connection metadata uses
-`serializeAttachment`.
+After upgrade, the server first sends a `hello` frame that carries the sequence
+the mirror stands at and the whole public state
+(`{ type: 'hello', seq, stateSeq, snapshotSeq, serverTime, state }`), so a page
+load reads everything from this one request and needs no `/api/state` call. A
+page that already holds a state at least as new as the greeting keeps it. A
+client that receives no `hello` after three seconds falls back to one
+`/api/state` read, so a page in front of an older Worker still loads. It then
+sends one frame per applied
+ingest: an `event` frame carries the change itself, a `batch` frame carries one
+change per applied event, and a `snapshot` frame carries only the sequence (the
+client then fetches the state once). A spectator applies a live score straight
+from the frame with no extra HTTP request; only a greeting ahead of the page's
+sequence, a reconnect or a sequence gap costs the one-call `/api/events`
+catch-up. A client may send the literal `ping` and receives a `pong`; every other
+inbound frame is ignored. No client message can mutate state. After hibernation,
+state is re-read from SQLite; per-connection metadata uses `serializeAttachment`.
 
 ## Storage design
 
@@ -148,7 +177,7 @@ tell how far behind the last full snapshot it is. A corrupt snapshot row is repo
 
 ```powershell
 npm run typecheck     # src + test TypeScript
-npm test              # 21 unit/integration tests, real DO + SQLite via Vitest plugin
+npm test              # 33 unit/integration tests, real DO + SQLite via Vitest plugin
 npm run validate      # all of the above + wrangler deploy --dry-run
 ```
 

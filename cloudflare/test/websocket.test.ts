@@ -64,6 +64,12 @@ describe('public WebSocket (hibernation API)', () => {
       });
     }
 
+    // The socket opens with the mirror's current sequence, so a page that has
+    // just read the snapshot can skip its catch-up call.
+    const greeting = JSON.parse(await nextMessage(ws)) as { type: string; seq: number };
+    expect(greeting.type).toBe('hello');
+    expect(greeting.seq).toBe(20);
+
     const delivered = nextMessage(ws);
     expect((await call(ingest(scoreEvent(id, 21, 4)))).status).toBe(200);
     const frame = JSON.parse(await delivered) as { type: string; seq: number };

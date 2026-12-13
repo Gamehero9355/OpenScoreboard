@@ -504,8 +504,8 @@ function AnalogSideMatch({
 function StandingsScreen({ state }: { state: TournamentState }) {
   const { t } = useI18n();
 
-  // A custom tournament's groups and final places are server state too, and
-  // the same component the /standings page uses draws them.
+  // A custom tournament's groups and final places are server state too. The
+  // same component Results uses draws them.
   if (state.custom) {
     return (
       <div className="dsp dsp--standings">

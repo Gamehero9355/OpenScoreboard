@@ -75,16 +75,22 @@ export function Badge({
   dot,
   children,
   title,
+  className,
 }: {
   tone?: 'neutral' | 'live' | 'warn' | 'info' | 'danger' | 'accent' | 'done';
   dot?: boolean;
   children: ReactNode;
   title?: string;
+  className?: string;
 }) {
   return (
-    <span className={cx('badge', tone !== 'neutral' && `badge--${tone}`)} {...(title ? { title } : {})}>
+    <span className={cx('badge', tone !== 'neutral' && `badge--${tone}`, className)} {...(title ? { title } : {})}>
       {dot ? <span className="badge__dot" /> : null}
-      {children}
+      {/* A plain text label gets its own box so a `badge--shrink` badge can
+          shorten it with an ellipsis. Text placed straight in the flex badge
+          becomes an anonymous item that refuses to shrink, so the badge kept
+          its full width and starved the field name beside it. */}
+      {isString(children) ? <span className="badge__text">{children}</span> : children}
     </span>
   );
 }

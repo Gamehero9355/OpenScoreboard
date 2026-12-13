@@ -45,7 +45,12 @@ import {
   defaultFieldNames,
   radballHalfSec,
 } from '../../shared/types';
-import { fieldsWithTwoGroups, moveInSequence } from '../lib/customSequence';
+import {
+  fieldsWithTwoGroups,
+  moveInSequence,
+  moveToSequence,
+  sequenceDropTarget,
+} from '../lib/customSequence';
 import { dealKeysIntoPairs, reconcileSlots, roundRobinPairs, shuffleKeys } from '../lib/draw';
 import { useLive, useSelectionPill } from '../lib/hooks';
 import { live } from '../lib/live';
@@ -59,14 +64,18 @@ import {
   type SetupDraftFields,
 } from '../lib/saved';
 import {
+  AGE_GROUP_TABS,
+  ageGroupCounts,
   ageGroupLabel,
   appendLibraryTeamsToGroupCsv,
   csvCell,
   libraryParticipantLines,
   libraryRosterLines,
-  libraryTeams,
+  libraryTeamDetail,
   splitCsvLine,
+  teamsForTab,
   teamsInAgeGroup,
+  type AgeGroupTab,
 } from '../lib/teams';
 import { ordinal } from '../../shared/matchUtils';
 import { cx, formatDurationInput, parseDurationInput, parseScoringIncrements } from '../lib/util';
@@ -2012,6 +2021,14 @@ const [editing, setEditing] = useState<SavedTournamentEntry | null>(null);
     [libraryAgeGroup, snapshot.state?.teamLibrary],
   );
 
+  // How many squads sit in each group, so the age buttons say where the teams
+  // are before the host taps one. The picker used to hide the whole strip as
+  // soon as the current group was empty, which left no way to reach the others.
+  const libraryCounts = useMemo(
+    () => ageGroupCounts(snapshot.state?.teamLibrary),
+    [snapshot.state?.teamLibrary],
+  );
+
   // "Already on this field" has to be answered from the roster the host is
   // looking at, which is the Radball one in Radball and the participant one
   // everywhere else.
@@ -2979,6 +2996,22 @@ onLoad={loadSetup}
                         {t('setup.manageLibrary')}
                       </Link>
                     </div>
+                    {libraryCounts.all > 0 ? (
+                      <Segmented
+                        className="setup-segmented"
+                        ariaLabel={t('setup.libraryAgeAria')}
+                        value={libraryAgeGroup}
+                        onChange={(value) => {
+                          setLibraryAge(value);
+                          setLibraryPicked(new Set());
+                          setLibraryNote(null);
+                        }}
+                        options={RADBALL_AGE_CATEGORIES.map((age) => ({
+                          value: age,
+                          label: libraryCounts[age] > 0 ? `${age} (${libraryCounts[age]})` : age,
+                        }))}
+                      />
+                    ) : null}
                     {libraryTeams.length === 0 ? (
                       <p className="hint">
                         {t('setup.noLibraryTeams', { age: ageGroupLabel(libraryAgeGroup) })}{' '}
@@ -2987,21 +3020,11 @@ onLoad={loadSetup}
                       </p>
                     ) : (
                       <>
-                        <Segmented
-                          className="setup-segmented"
-                          ariaLabel={t('setup.libraryAgeAria')}
-                          value={libraryAgeGroup}
-                          onChange={(value) => {
-                            setLibraryAge(value);
-                            setLibraryPicked(new Set());
-                            setLibraryNote(null);
-                          }}
-                          options={RADBALL_AGE_CATEGORIES.map((age) => ({ value: age, label: age }))}
-                        />
                         <LibraryPickerList label={t('setup.libraryAgeTeams', { age: libraryAgeGroup })}>
                           {libraryTeams.map((entry) => {
                               const onField = activeRosterNames.has(entry.name.toLowerCase());
                               const checked = libraryPicked.has(entry.id);
+                              const detail = libraryTeamDetail(entry);
 
                               return (
                                 <label
@@ -3019,10 +3042,7 @@ onLoad={loadSetup}
                                         will arrive with a mark before copying
                                         them onto a field. */}
                                     <CrestWithName logo={entry.logo} name={entry.name} size="sm" />
-                                    <span className="library-pick__players">
-                                      {entry.players[0]} &amp; {entry.players[1]}
-                                      {entry.club ? <span className="faint"> · {entry.club}</span> : null}
-                                    </span>
+                                    {detail ? <span className="library-pick__players">{detail}</span> : null}
                                   </span>
                                   {onField ? (
                                     <span className="badge">
@@ -4721,7 +4741,11 @@ function GroupLibraryPicker({
   const [open, setOpen] = useState(false);
   const [picked, setPicked] = useState<Set<string>>(() => new Set());
   const [note, setNote] = useState<string | null>(null);
-  const entries = useMemo(() => libraryTeams(library), [library]);
+  // A custom tournament may mix age groups, so its picker starts on all of them
+  // and still lets the host narrow the shelf to one group.
+  const [tab, setTab] = useState<AgeGroupTab>('all');
+  const counts = useMemo(() => ageGroupCounts(library), [library]);
+  const entries = useMemo(() => teamsForTab(library, tab), [library, tab]);
 
   const taken = (entry: TeamLibraryEntry) =>
     usedKeys.has(`${entry.name.toLowerCase()}|${(entry.club ?? '').toLowerCase()}`);
@@ -4758,12 +4782,33 @@ function GroupLibraryPicker({
               {t('setup.manageLibrary')}
             </Link>
           </div>
-          {entries.length === 0 ? (
+          {counts.all === 0 ? (
             <p className="hint">
               {t('setup.custom.libraryEmpty')} <Link to="/teams">{t('setup.openLibrary')}</Link>
             </p>
           ) : (
             <>
+              <Segmented
+                className="setup-segmented"
+                ariaLabel={t('setup.libraryAgeAria')}
+                value={tab}
+                onChange={setTab}
+                options={AGE_GROUP_TABS.map((value) => ({
+                  value,
+                  label:
+                    value === 'all'
+                      ? t('team.all')
+                      : counts[value] > 0
+                        ? `${value} (${counts[value]})`
+                        : value,
+                }))}
+              />
+              {entries.length === 0 ? (
+                <p className="hint">
+                  {tab === 'all' ? null : t('setup.noLibraryTeams', { age: tab })}
+                </p>
+              ) : (
+                <>
               <LibraryPickerList label={t('team.title')}>
                 {entries.map((entry) => (
                     <label
@@ -4787,10 +4832,9 @@ function GroupLibraryPicker({
                       />
                       <span className="grow">
                         <CrestWithName logo={entry.logo} name={entry.name} size="sm" />
-                        <span className="library-pick__players">
-                          {entry.players[0]} &amp; {entry.players[1]}
-                          {entry.club ? <span className="faint"> · {entry.club}</span> : null}
-                        </span>
+                        {libraryTeamDetail(entry) ? (
+                          <span className="library-pick__players">{libraryTeamDetail(entry)}</span>
+                        ) : null}
                       </span>
                       {taken(entry) ? <span className="badge">{t('setup.custom.libraryTaken')}</span> : null}
                     </label>
@@ -4816,6 +4860,8 @@ function GroupLibraryPicker({
                   </span>
                 </Button>
               </div>
+                </>
+              )}
             </>
           )}
         </div>
@@ -4984,6 +5030,21 @@ function CustomGroupGamesStep({
   // below is the authored order either way, so this never reaches the draft.
   const [sequenceMode, setSequenceMode] = useState(false);
 
+  // The row a drag started on, how far it has lifted from its gap (pixels), and
+  // the place the drop line names. The row stays in the list until release, so
+  // `games` only changes once, with the final order.
+  const [drag, setDrag] = useState<{ from: number; lift: number; target: number } | null>(null);
+
+  const dragRef = useRef<{
+    from: number;
+    startY: number;
+    offsetY: number;
+    boxes: { top: number; height: number }[];
+    target: number;
+  } | null>(null);
+
+  const sequenceRowsRef = useRef<Map<number, HTMLDivElement>>(new Map());
+
   /** Participant key -> group index, the membership the flat list relies on. */
   const groupOfKey = useMemo(() => {
     const map = new Map<string, number>();
@@ -5031,6 +5092,81 @@ function CustomGroupGamesStep({
   };
 
   const drop = (index: number) => onChange(games.filter((_, position) => position !== index));
+
+  const endDrag = (commit: boolean) => {
+    const active = dragRef.current;
+
+    if (!active) return;
+    setDrag(null);
+    dragRef.current = null;
+
+    if (!commit) return;
+    onChange(moveToSequence(games, active.from, active.target));
+  };
+
+  const dragHandlers = (index: number) => ({
+    onPointerDown: (event: React.PointerEvent<HTMLButtonElement>) => {
+      if (event.button !== undefined && event.button !== 0) return;
+      const row = sequenceRowsRef.current.get(index);
+
+      if (!row) return;
+
+      // Row positions are read once, at the press: once the row lifts, its own
+      // box moves with the pointer and every later reading would chase it.
+      const boxes = games.map((_, position) => {
+        const box = sequenceRowsRef.current.get(position)?.getBoundingClientRect();
+
+        return box ? { top: box.top, height: box.height } : { top: 0, height: 0 };
+      });
+
+      const own = boxes[index];
+
+      if (!own) return;
+      event.preventDefault();
+
+      try {
+        event.currentTarget.setPointerCapture(event.pointerId);
+      } catch {
+        // A synthetic or already-released pointer has nothing to capture;
+        // the drag still tracks by its own pointer events.
+      }
+
+      dragRef.current = {
+        from: index,
+        startY: event.clientY,
+        offsetY: event.clientY - own.top,
+        boxes,
+        target: index,
+      };
+      setDrag({ from: index, lift: 0, target: index });
+    },
+    onPointerMove: (event: React.PointerEvent<HTMLElement>) => {
+      const active = dragRef.current;
+
+      if (!active || active.from !== index) return;
+      const own = active.boxes[index];
+
+      if (!own) return;
+      const centre = event.clientY - active.offsetY + own.height / 2;
+      const target = sequenceDropTarget(active.boxes, active.from, centre);
+
+      dragRef.current = { ...active, target };
+      setDrag({ from: active.from, lift: event.clientY - active.startY, target });
+    },
+  });
+
+  // Move and release listen on the row, not the handle: with capture they
+  // follow the pointer anywhere, and without it a release anywhere on the
+  // lifted row still ends the drag instead of leaving it stuck.
+  const dragRowHandlers = (index: number) => ({
+    onPointerMove: dragHandlers(index).onPointerMove,
+    onPointerUp: () => {
+      if (drag?.from === index) endDrag(true);
+    },
+    onPointerCancel: () => {
+      if (drag?.from === index) endDrag(false);
+    },
+  });
 
   const moveInGroup = (groupIndex: number, index: number, by: 1 | -1) => {
     const rows = gamesOfGroup(groupIndex);
@@ -5109,8 +5245,60 @@ function CustomGroupGamesStep({
 
             const fieldId = group?.fieldId ?? null;
 
+            // The line sits where the row lands: before the row at the landing
+            // place when moving up (index 0 has no row above it, so the top
+            // row takes the line), and after the row just above the landing
+            // place -- at the last row -- when moving down.
+            const dropBefore =
+              drag !== null &&
+              drag.from !== index &&
+              drag.from > drag.target &&
+              ((drag.target > 0 && index === drag.target) ||
+                (drag.target === 0 && index === 0));
+
+            const dropAfter =
+              drag !== null &&
+              drag.from !== index &&
+              drag.from < drag.target &&
+              index === drag.target;
+
+            const dropAtEnd =
+              drag !== null &&
+              drag.from !== index &&
+              drag.from < drag.target &&
+              drag.target === games.length - 1 &&
+              index === games.length - 1 &&
+              drag.from !== games.length - 1;
+
             return (
-              <div key={`seq-${index}`} className="setup-draw-match setup-schedule__row">
+              <div
+                key={`seq-${index}`}
+                ref={(node) => {
+                  if (node) sequenceRowsRef.current.set(index, node);
+                  else sequenceRowsRef.current.delete(index);
+                }}
+                style={
+                  drag?.from === index ? { transform: `translateY(${drag.lift}px)` } : undefined
+                }
+                {...dragRowHandlers(index)}
+                className={cx(
+                  'setup-draw-match',
+                  'setup-schedule__row',
+                  drag?.from === index && 'setup-sequence__row--dragging',
+                  dropBefore && 'setup-sequence__row--drop-before',
+                  dropAfter && 'setup-sequence__row--drop-after',
+                  dropAtEnd && 'setup-sequence__row--drop-after',
+                )}
+              >
+                <button
+                  type="button"
+                  className="setup-sequence__handle"
+                  aria-label={t('setup.custom.sequenceDrag', { n: index + 1 })}
+                  title={t('setup.custom.sequenceDrag', { n: index + 1 })}
+                  {...dragHandlers(index)}
+                >
+                  ⠿
+                </button>
                 <span className="tiny dim setup-schedule__num">
                   {t('setup.matchNumber', { n: index + 1 })}
                 </span>

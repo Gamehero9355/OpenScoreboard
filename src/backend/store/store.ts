@@ -1212,6 +1212,16 @@ function sanitiseState(input: Partial<TournamentState>): TournamentState {
     state.settings.language = 'en';
   }
 
+  // The public site's own language: null means "follow the hall", so a value
+  // this build does not know is cleared instead of reaching the published page.
+  if (
+    state.settings.publicLanguage !== 'en' &&
+    state.settings.publicLanguage !== 'de' &&
+    state.settings.publicLanguage !== null
+  ) {
+    state.settings.publicLanguage = null;
+  }
+
   // Likewise the clock screen's look: an unknown style falls back to the hall
   // clock rather than leaving the wall rendering nothing.
   if (!isClockStyle(state.settings.clockStyle)) {

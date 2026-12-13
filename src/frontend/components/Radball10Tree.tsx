@@ -172,8 +172,8 @@ function GroupCard({ state, group }: { state: TournamentState; group: GroupSlot 
          * table that squeezes them clips the labels that name them -- a "PTS"
          * that does not fit is a table nobody can read. So the table keeps the
          * width its labels need and the card scrolls it, which is what the
-         * official table on the Standings page does. On the hall screen and the
-         * host's laptop there is nothing to scroll.
+         * official table on Results does. On the hall screen and the host's
+         * laptop there is nothing to scroll.
          */
         <div className="rbt__standing-wrap">
           <table className="table rbt__standing-table">
@@ -190,7 +190,7 @@ function GroupCard({ state, group }: { state: TournamentState; group: GroupSlot 
               the two figures sat in the far corner and the strip above them
               named only those two. So the width carries the group's own figures
               instead -- the same columns, in the same short labels and with the
-              same tooltips, as the official table on the Standings page, so the
+              same tooltips, as the official table on Results, so the
               two read as one table at two sizes.
 
               The labels are the abbreviated ones the official table uses (MP,

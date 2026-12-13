@@ -969,12 +969,13 @@ describe('websocket api', () => {
     expect(Object.keys(delta.teamLibrary?.teams ?? {})).toHaveLength(1);
     expect(delta.teamLibrary?.teams[delta.teamLibrary.order[0]].name).toBe('RV Nord I');
 
-    // A duplicate name is refused with a readable reason, not a crash.
+    // A duplicate name inside one age group is refused with a readable reason,
+    // not a crash. The same name under another group is a second squad.
     const duplicate = await host.command('team.add', {
       name: 'rv nord i',
       club: null,
       players: ['Cal', 'Dan'],
-      ageCategory: 'U17',
+      ageCategory: 'U15',
     });
 
     expect(duplicate.ok).toBe(false);
@@ -991,17 +992,19 @@ describe('websocket api', () => {
     expect(bad.ok).toBe(false);
     expect(bad.code).toBe('BAD_REQUEST');
 
-    // Bulk entry, then a move between age groups.
+    // Bulk entry, then a move between age groups. The crest file name rides
+    // along, so a library exported on one device keeps its crests on the next.
     const imported = await host.command('team.import', {
       mode: 'append',
       teams: [
-        { name: 'RV Sued I', club: 'RV Sued', players: ['Cal', 'Dan'], ageCategory: 'U15' },
+        { name: 'RV Sued I', club: 'RV Sued', players: ['Cal', 'Dan'], ageCategory: 'U15', logo: 'rv-sued.png' },
         { name: 'RV Ost I', club: null, players: ['Eve', 'Finn'], ageCategory: 'U15' },
       ],
     });
 
     expect(imported.ok).toBe(true);
     expect(server.store.state.teamLibrary.order).toHaveLength(3);
+    expect(server.store.state.teamLibrary.teams[server.store.state.teamLibrary.order[1]].logo).toBe('rv-sued.png');
 
     const target = server.store.state.teamLibrary.order[2];
 

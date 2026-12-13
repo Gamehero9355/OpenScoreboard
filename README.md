@@ -175,8 +175,14 @@ Clubs and players only have to be typed once. **Teams** in the top bar is a libr
 sorted into the Radball age groups (U11, U13, U15, U17, U19, U23, Elite):
 
 * Add a squad in the form at the top of the page, or **paste a list** —
-  `team name, club, player 1, player 2, age group` per line. Club and age group are optional, a
-  header row is ignored, and a CSV file works too. **CSV template** downloads the column layout.
+  `team name, club, player 1, player 2, age group, logo` per line. Club, age group and the logo
+  file name are optional, a header row is ignored, and a CSV file works too. **CSV template**
+  downloads the column layout.
+* **Export all teams** downloads the whole library as one CSV file, the crest file name of every
+  squad included. Import that file on the new device and the squads come back with their logo
+  names. The crest files themselves are not in the export: copy the `logos` folder to the new
+  device as well, with the same file names, and the pictures show again. Without them the teams
+  still import and show the default crest.
 * The rail on the left filters by age group; the count on each tab says how many squads are filed
   there. The **Age group** cell in the table re-files a squad in one click — handy between seasons,
   when the same club moves from U15 to U19.
@@ -214,7 +220,7 @@ the wizard walks the structure in order — all of it authored before the event 
 3. **Rounds** — as many as you want. Each round has a name; each game picks its two sides as
    references: a **team**, a **group place** ("Group A — 1st place"), or an **earlier game's
    winner/loser**. A game can also decide **final places** (winner 9th, loser 10th) — the final
-   standings on the Standings tab collect those, champion included. A drawn group game is a
+   standings on the Results page collect those, champion included. A drawn group game is a
    normal result; a round game always needs a winner, because it feeds a place or a slot. A
    **final-place game that ends level is not finished**: it needs a *Verlängerung* one half
    long, and if that is level too a shootout decides the place (below).
@@ -422,7 +428,7 @@ HTTP/WebSocket server.
 | WebSocket endpoint | `wss://scoreboard.example.com/ws` |
 
 What becomes public: the spectator pages (`/`, `/bracket`, `/radball`, `/results`, `/games`,
-`/standings`, `/display`, `/print`), `/api/state`, `/api/health` and `/ws`. Field control links
+`/display`, `/print`), `/api/state`, `/api/health` and `/ws`. Field control links
 keep working remotely with their existing token and optional PIN. The host interface is
 local-only by default (below).
 
@@ -618,8 +624,8 @@ How it behaves:
   Host pages and offline operation are unchanged. No command path exists on the Worker.
 
 A separate **public spectator site** is built from `src/frontend/public/` into
-`dist/client/public.html` and served by the Worker for `/`, `/display`, `/bracket`, `/games`,
-`/results` and `/standings`. It has its own `PublicTournamentProvider`, fetches
+`dist/client/public.html` and served by the Worker for `/`, `/display`, `/bracket`, `/games`
+and `/results`. It has its own `PublicTournamentProvider`, fetches
 `/api/state?syncId=…`, opens `/ws?syncId=…` and applies incremental events in place. The
 `syncId` can be supplied as `?syncId=<tournament-id>` (default `hall-1`). It contains no
 credentials, no Host/Operator routes, no controls and no command path; the local app and all

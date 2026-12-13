@@ -48,7 +48,7 @@ export const SNAPSHOT_STATE: PublicSnapshotState = {
     championId: null,
   },
   fields: [{ id: '1', name: 'Field 1' }],
-  participants: [{ id: 'p1', name: 'Team A', team: 'RV Test', seed: null, logo: null }],
+  participants: [{ id: 'p1', name: 'Team A', team: 'RV Test', seed: null, logo: null, fieldId: null }],
   matches: [MATCH],
   standings: null,
   settings: {

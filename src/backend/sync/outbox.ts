@@ -166,6 +166,37 @@ export class PublicOutbox {
     }
   }
 
+  /** Peek at the oldest deliverable rows without removing any. The agent drains a run of consecutive events as one batch request. */
+  peekPending(now: number, limit: number): OutboxItem[] {
+    const rawRows = this.db
+      .prepare(
+        'SELECT seq, event_id, payload, attempts, next_attempt_at FROM queue WHERE next_attempt_at <= ? ORDER BY seq ASC LIMIT ?',
+      )
+      .all(now, limit);
+
+    const rows: QueueRow[] = rawRows.map((row) => ({
+      seq: Number(row.seq),
+      event_id: String(row.event_id),
+      payload: String(row.payload),
+      attempts: Number(row.attempts),
+      next_attempt_at: Number(row.next_attempt_at),
+    }));
+
+    const items: OutboxItem[] = [];
+
+    for (const row of rows) {
+      try {
+        // SAFETY: enqueue() wrote this column as a PublicEnvelope; a corrupt row is skipped here and dropped by nextPending().
+        const envelope = JSON.parse(row.payload) as PublicEnvelope;
+        items.push({ seq: row.seq, envelope, attempts: row.attempts });
+      } catch {
+        this.db.prepare('DELETE FROM queue WHERE seq = ?').run(row.seq);
+      }
+    }
+
+    return items;
+  }
+
   /** Remove an item only after Cloudflare confirms durable processing. */
   markAcked(seq: number): void {
     this.db.exec('BEGIN IMMEDIATE');

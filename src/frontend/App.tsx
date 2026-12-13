@@ -10,7 +10,7 @@ import { useRoute, navigate, Link } from './lib/router';
 import { isTenTeamFormat } from './lib/radball10';
 import { cx } from './lib/util';
 import { Badge, Button, Toasts, useTournamentStatusLabel } from './components/primitives';
-import { IconClock, IconHome, IconList, IconSettings, IconStandings, IconTeams, IconTrophy, IconUsers, IconLock } from './components/icons';
+import { IconClock, IconHome, IconList, IconSettings, IconTeams, IconTrophy, IconUsers, IconLock } from './components/icons';
 import { HomePage } from './pages/HomePage';
 import { HostPage } from './pages/HostPage';
 import { OperatorPage } from './pages/OperatorPage';
@@ -20,7 +20,6 @@ import { RadballPage } from './pages/RadballPage';
 import { Radball10Page } from './pages/Radball10Page';
 import { ResultsPage } from './pages/ResultsPage';
 import { GamesPage } from './pages/GamesPage';
-import { StandingsPage } from './pages/StandingsPage';
 import { SetupPage } from './pages/SetupPage';
 import { TeamsPage } from './pages/TeamsPage';
 import { SettingsPage } from './pages/SettingsPage';
@@ -256,12 +255,6 @@ export function App() {
         return <ResultsPage />;
       case 'games':
         return <GamesPage />;
-      case 'standings':
-        // The official group tables, on their own page. A Radball competition is
-        // ranked group by group and ten teams never share a table, so there is no
-        // single ranking to show -- which is exactly why this is its own tab and
-        // not a panel hanging off Results.
-        return <StandingsPage />;
       case 'setup':
         return <SetupPage />;
       case 'teams':
@@ -340,14 +333,6 @@ export function App() {
           ) : null}
           <NavItem to="/results" label={t('nav.results')} icon={<IconTrophy size={14} />} current={route.path} />
           <NavItem to="/games" label={t('nav.games')} icon={<IconClock size={14} />} current={route.path} />
-          {/* Only Radball and the custom tournament have standings: a knockout is
-              ranked by its bracket, and offering a tab that can only ever say
-              "nothing here" trains people to stop reading the bar. The custom
-              tournament's groups and final places are exactly what that tab is
-              for. */}
-          {snapshot.state?.tournament?.format === 'radball' || snapshot.state?.tournament?.format === 'custom-tournament' ? (
-            <NavItem to="/standings" label={t('nav.standings')} icon={<IconStandings size={14} />} current={route.path} />
-          ) : null}
           <NavItem to="/setup" label={t('nav.setup')} icon={<IconUsers size={14} />} current={route.path} />
           <NavItem to="/teams" label={t('nav.teams')} icon={<IconTeams size={14} />} current={route.path} />
           <NavItem to="/settings" label={t('nav.settings')} icon={<IconSettings size={14} />} current={route.path} />
@@ -412,8 +397,6 @@ function titleFor(path: string, tournament: string, t: (key: MessageKey) => stri
 
   if (path.startsWith('/games')) return `${t('nav.games')} · ${tournament}`;
 
-  if (path.startsWith('/standings')) return `${t('nav.standings')} · ${tournament}`;
-
   if (path.startsWith('/settings')) return `${t('settings.title')} · ${t('app.name')}`;
 
   if (path.startsWith('/setup')) return `${t('nav.setup')} · ${t('app.name')}`;
@@ -455,8 +438,6 @@ function topicFor(path: string): string {
   if (path.startsWith('/results')) return 'results';
 
   if (path.startsWith('/games')) return 'games';
-
-  if (path.startsWith('/standings')) return 'standings';
 
   if (path.startsWith('/teams')) return 'teams';
 

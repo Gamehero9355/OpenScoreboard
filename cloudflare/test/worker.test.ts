@@ -39,6 +39,13 @@ describe('public read endpoints', () => {
     expect(response.headers.get('Access-Control-Allow-Origin')).toBe('*');
   });
 
+  it('answers the crest list without a 404 and lets the browser keep it', async () => {
+    const response = await call(new Request('http://example.test/api/logos'));
+    expect(response.status).toBe(200);
+    expect(await body(response)).toEqual({ files: [], defaultFile: null, dir: '', exists: false });
+    expect(response.headers.get('Cache-Control')).toContain('max-age=3600');
+  });
+
   it('requires syncId and validates cursors', async () => {
     expect((await call(new Request('http://example.test/api/state'))).status).toBe(400);
     expect((await call(new Request('http://example.test/api/state?syncId=A'))).status).toBe(400);
@@ -117,8 +124,8 @@ describe('authenticated ingestion', () => {
     expect(state.snapshot).toEqual(SNAPSHOT_STATE);
 
     const events = await body(await call(new Request(`http://example.test/api/events?syncId=${id}&after=9`)));
-    expect(events.events).toHaveLength(1);
-    expect((events.events as Array<{ seq: number }>)[0]?.seq).toBe(10);
+    expect(events.snapshot).toEqual(SNAPSHOT_STATE);
+    expect(events.stateSeq).toBe(10);
   });
 
   it('applies a monotonic event and deduplicates its event id', async () => {
@@ -140,8 +147,27 @@ describe('authenticated ingestion', () => {
     expect(state.stateSeq).toBe(11);
     const currentState = state.snapshot as { matches: Array<{ scoreA: number }> };
     expect(currentState.matches[0]?.scoreA).toBe(3);
-    const events = await body(await call(new Request(`http://example.test/api/events?syncId=${id}&after=9`)));
-    expect(events.events).toHaveLength(2);
+    const catchup = await body(await call(new Request(`http://example.test/api/events?syncId=${id}&after=9`)));
+    expect((catchup.snapshot as { matches: Array<{ scoreA: number }> }).matches[0]?.scoreA).toBe(3);
+    expect(catchup.upToDate).toBe(false);
+  });
+
+  it('applies a batch of events in one ingest', async () => {
+    const id = syncId('batch');
+    await call(ingest(snapshot(id, 10)));
+    const batch = {
+      schema: 1,
+      kind: 'batch',
+      syncId: id,
+      events: [scoreEvent(id, 11, 1), scoreEvent(id, 12, 2, 'evt-12-batch')],
+    };
+    const response = await call(ingest(batch));
+    expect(response.status).toBe(200);
+    const result = await body(response);
+    expect(result.lastSeq).toBe(12);
+    expect(result.count).toBe(2);
+    const state = await body(await call(new Request(`http://example.test/api/state?syncId=${id}`)));
+    expect((state.snapshot as { matches: Array<{ scoreA: number }> }).matches[0]?.scoreA).toBe(2);
   });
 
   it('rejects gaps, stale sequences and prevSeq mismatches with recovery hints', async () => {

@@ -84,6 +84,16 @@ export function ageGroupCounts(library: TeamLibrary | null | undefined): Record<
   return counts;
 }
 
+/**
+ * The line under a squad's name in a picture list: its two riders, then its club.
+ *
+ * Empty when the squad has neither. The library lets a squad be filed before its
+ * riders are known, and " & " with nothing on either side of it says nothing.
+ */
+export function libraryTeamDetail(entry: TeamLibraryEntry): string {
+  return [entry.players.filter(Boolean).join(' & '), entry.club ?? ''].filter(Boolean).join(' · ');
+}
+
 export function teamLabel(entry: TeamLibraryEntry): string {
   const [first, second] = entry.players;
 
@@ -104,6 +114,8 @@ export interface ParsedLibraryTeam {
   /** Either name may be empty: the players are optional, the team is not. */
   players: [string, string];
   ageCategory: RadballAgeCategory;
+  /** Crest file name from the host's logos folder, or null for the default. */
+  logo: string | null;
   line: number;
 }
 
@@ -127,6 +139,11 @@ const COLUMN_HEADERS = new Set([
   'age',
   'age group',
   'age category',
+  'logo',
+  'crest',
+  'image',
+  'file',
+  'filename',
   'u11',
   'u13',
   'u15',
@@ -178,8 +195,15 @@ export function splitCsvLine(line: string): string[] {
  *
  * Accepted column orders, so a list exported from a club sheet usually needs no
  * editing: `team, player 1, player 2`, `team, club, player 1, player 2`, and
- * either of those with a trailing age group. The age group falls back to
- * whichever tab the host is on, which is what makes "paste into U13" work.
+ * either of those with a trailing age group and a trailing logo file name. The
+ * age group falls back to whichever tab the host is on, which is what makes
+ * "paste into U13" work.
+ *
+ * The logo column is recognised only in last place, after the age group, and
+ * only when it looks like a file name the logos folder serves. That is the
+ * shape `libraryCsv` writes, so an export round-trips. A hand-typed sheet
+ * without the column keeps parsing exactly as before, and a name that merely
+ * ends in `.png` is never filed as a crest by accident.
  */
 export function parseLibraryTeams(raw: string, fallbackAge: RadballAgeCategory = DEFAULT_AGE_GROUP): ParsedLibraryTeam[] {
   const out: ParsedLibraryTeam[] = [];
@@ -194,8 +218,32 @@ export function parseLibraryTeams(raw: string, fallbackAge: RadballAgeCategory =
       return;
     }
 
-    const trailingAge = cells.length >= 5 ? parseAgeCell(cells[cells.length - 1]) : null;
-    const body = trailingAge ? cells.slice(0, -1) : cells;
+    // A crest and an age group both sit behind the players, in that order.
+    // A row may carry either, both, or neither. An export always writes both
+    // trailing cells (age group, then logo, possibly empty), so a team with
+    // no crest still ends in an empty logo cell and its age group sits one
+    // cell earlier. The empty logo cell has to come off first, or
+    // `parseAgeCell` refuses it and the team is filed under the tab the host
+    // happened to be on instead of the group it was exported under.
+    let rest = cells;
+    let trailingLogo: string | null = null;
+    const lastCell = cells[cells.length - 1] ?? '';
+    const secondLastCell = cells[cells.length - 2] ?? '';
+
+    if (cells.length >= 5 && parseLogoCell(lastCell)) {
+      trailingLogo = parseLogoCell(lastCell);
+      rest = cells.slice(0, -1);
+    } else if (cells.length >= 6 && lastCell.trim() === '' && parseAgeCell(secondLastCell)) {
+      // The empty sixth cell of an export row: a missing crest, not a column
+      // that was never there. Dropping it lets the age group be read next.
+      rest = cells.slice(0, -1);
+    }
+
+    // The age group is only ever read behind a four-cell body, as before:
+    // a three-column row whose second player happens to be called "U15" is
+    // a player, not a filing label.
+    const trailingAge = cells.length >= 5 && rest.length >= 5 ? parseAgeCell(rest[rest.length - 1] ?? '') : null;
+    const body = trailingAge ? rest.slice(0, -1) : rest;
     const hasClub = body.length >= 4;
     const name = (body[0] ?? '').trim();
     const club = hasClub ? (body[1] ?? '').trim() || null : null;
@@ -209,11 +257,31 @@ export function parseLibraryTeams(raw: string, fallbackAge: RadballAgeCategory =
       club,
       players,
       ageCategory: trailingAge ?? fallbackAge,
+      logo: trailingLogo,
       line: index + 1,
     });
   });
 
   return out;
+}
+
+/**
+ * A trailing logo file name, or null. The same fences the server puts on a
+ * crest (`parseLogoName` in `src/shared/commands.ts`): a bare file name, at
+ * most 120 characters, with an image extension the logos folder serves. A
+ * cell that fails any of them is not a crest -- it stays in the row, where it
+ * is read as a player or an unreadable age group, exactly as before.
+ */
+function parseLogoCell(value: string): string | null {
+  const trimmed = value.trim();
+
+  if (!trimmed || trimmed.length > 120) return null;
+
+  if (/[\\/]/.test(trimmed) || trimmed === '.' || trimmed === '..') return null;
+
+  if (!/\.(png|jpe?g|webp|gif|svg|avif)$/i.test(trimmed)) return null;
+
+  return trimmed;
 }
 
 function parseAgeCell(value: string): RadballAgeCategory | null {
@@ -238,11 +306,14 @@ function parseAgeCell(value: string): RadballAgeCategory | null {
  * `t` reaches only the catalogue entries named outright. The players are
  * optional -- a squad can be filed before its duo is known -- so a missing
  * name is not an issue; only a doubled player and over-long names are.
+ * A repeated team name is only an issue inside one age group: the same name
+ * may be filed under U11 and under U13.
  */
 export function libraryTeamIssues(teams: ParsedLibraryTeam[], t?: Translate): LibraryTeamIssue[] {
   const issues: LibraryTeamIssue[] = [];
   const say = (key: MessageKey, params?: MessageParams) => (t ? t(key, params) : tr(key, params));
-  const names = new Map<string, number[]>();
+  // Keyed by name and age group, because the same name may sit in two groups.
+  const names = new Map<string, { name: string; age: RadballAgeCategory; lines: number[] }>();
 
   for (const team of teams) {
     const add = (message: string) => issues.push({ line: team.line, message });
@@ -258,17 +329,27 @@ export function libraryTeamIssues(teams: ParsedLibraryTeam[], t?: Translate): Li
       add(say('teams.err.playerNamesLong'));
     }
 
+    if (team.logo && team.logo.length > 120) add(say('teams.err.logoLong'));
+
+
     if (team.name) {
-      const key = team.name.toLowerCase();
-      names.set(key, [...(names.get(key) ?? []), team.line]);
+      const key = `${team.name.toLowerCase()}|${team.ageCategory}`;
+      const seen = names.get(key);
+
+      if (seen) seen.lines.push(team.line);
+      else names.set(key, { name: team.name, age: team.ageCategory, lines: [team.line] });
     }
   }
 
-  for (const [name, lines] of names) {
-    if (lines.length < 2) continue;
+  for (const dup of names.values()) {
+    if (dup.lines.length < 2) continue;
     issues.push({
-      line: lines[1],
-      message: say('teams.err.duplicateName', { name, count: lines.length }),
+      line: dup.lines[1] ?? 0,
+      message: say('teams.err.duplicateName', {
+        name: dup.name,
+        age: dup.age,
+        count: dup.lines.length,
+      }),
     });
   }
 
@@ -289,6 +370,32 @@ export function libraryIssueSummary(issues: LibraryTeamIssue[]): string {
   return rest > 0
     ? tr('teams.lineSummaryMore', { line: first.line, message: first.message, n: rest })
     : tr('teams.lineSummary', { line: first.line, message: first.message });
+}
+
+/** The header row of a library export, so a club sheet can be read back. */
+export const LIBRARY_CSV_HEADER = 'team,club,player 1,player 2,age group,logo';
+
+/**
+ * Render the whole library as one CSV text, in library order.
+ *
+ * This is the move-to-another-device shape: `parseLibraryTeams` reads it back
+ * unchanged, crest file names included, so exporting on the old host and
+ * importing on the new one restores the same squads. The crest file itself
+ * still lives in the host's logos folder, which the export cannot carry -- the
+ * name travels, the picture has to be copied with it.
+ *
+ * An empty library exports as the header alone, which the import refuses
+ * ("paste at least one team"); that is deliberate, so a blank file can never
+ * wipe a shelf by being read as a replace.
+ */
+export function libraryCsv(entries: TeamLibraryEntry[]): string {
+  const lines = entries.map((entry) =>
+    [entry.name, entry.club ?? '', entry.players[0], entry.players[1], entry.ageCategory, entry.logo ?? '']
+      .map((cell) => csvCell(cell))
+      .join(','),
+  );
+
+  return [LIBRARY_CSV_HEADER, ...lines].join('\n');
 }
 
 /* ------------------------------------------------------------------ */

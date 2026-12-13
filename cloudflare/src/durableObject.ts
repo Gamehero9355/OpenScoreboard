@@ -10,6 +10,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import { materialize } from './materialize';
 import type {
+  BatchEnvelope,
   EventEnvelope,
   IngestEnvelope,
   PublicChanges,
@@ -53,6 +54,19 @@ export type IngestResult =
       needsSnapshot: boolean;
       message: string;
     };
+
+export type BatchIngestResult =
+  | {
+      ok: true;
+      applied: boolean;
+      duplicate: boolean;
+      seq: number;
+      eventId: string;
+      lastSeq: number;
+      snapshotSeq: number;
+      count: number;
+    }
+  | Extract<IngestResult, { ok: false }>;
 
 export interface MirrorState {
   schema: 1;
@@ -126,12 +140,14 @@ export class TournamentDurableObject extends DurableObject<Env> {
   /* RPC: ingestion                                                    */
   /* ---------------------------------------------------------------- */
 
-  ingest(envelope: IngestEnvelope): IngestResult {
+  ingest(envelope: IngestEnvelope): IngestResult | BatchIngestResult {
     const meta = this.getMeta();
 
     if (meta && meta.syncId !== envelope.syncId) {
       return this.reject('SYNC_ID_MISMATCH', meta, 'This mirror belongs to another sync id.', false);
     }
+
+    if (envelope.kind === 'batch') return this.ingestBatch(envelope, meta);
 
     if (this.hasEventId(envelope.eventId)) {
       return this.duplicate(envelope, meta);
@@ -140,6 +156,109 @@ export class TournamentDurableObject extends DurableObject<Env> {
     return envelope.kind === 'snapshot'
       ? this.applySnapshot(envelope, meta)
       : this.applyEvent(envelope, meta);
+  }
+
+  private ingestBatch(envelope: BatchEnvelope, meta: MetaRow | null): IngestResult | BatchIngestResult {
+    let lastSeq = meta?.lastSeq ?? 0;
+    let applied = 0;
+    let firstFailure: Extract<IngestResult, { ok: false }> | null = null;
+
+    // Apply the whole batch in one transaction per event, but answer with one
+    // response. A duplicate is skipped; the first real ordering failure stops
+    // the batch and reports its code so the agent can recover with a snapshot.
+    this.ctx.storage.transactionSync(() => {
+      for (const event of envelope.events) {
+        if (this.hasEventId(event.eventId)) continue;
+        if (!meta || meta.snapshotSeq === 0) {
+          firstFailure ??= this.reject('SNAPSHOT_REQUIRED', meta, 'A full snapshot must be ingested first.', true);
+          break;
+        }
+        if (event.seq <= lastSeq) {
+          firstFailure ??= this.reject('STALE_SEQUENCE', { ...meta, lastSeq }, 'The event sequence is not newer than the mirrored state.', true);
+          break;
+        }
+        if (event.seq > lastSeq + 1) {
+          firstFailure ??= this.reject('GAP', { ...meta, lastSeq }, 'An event sequence is missing; send a full snapshot to recover.', true);
+          break;
+        }
+        if (event.prevSeq !== lastSeq) {
+          firstFailure ??= this.reject('PREV_MISMATCH', { ...meta, lastSeq }, 'prevSeq does not match the current sequence.', true);
+          break;
+        }
+        this.commitEvent(event, meta);
+        lastSeq = event.seq;
+        applied += 1;
+      }
+    });
+
+    if (applied > 0) {
+      const last = envelope.events[applied - 1] as EventEnvelope;
+      // One frame carries every applied change, so a client applies the whole
+      // batch without any further HTTP call.
+      this.broadcastBatchChanges(envelope.events.slice(0, applied), last.seq);
+    }
+
+    if (firstFailure) return firstFailure;
+
+    return {
+      ok: true,
+      applied: applied > 0,
+      duplicate: applied === 0,
+      seq: lastSeq,
+      eventId: envelope.events.at(-1)?.eventId ?? '',
+      lastSeq,
+      snapshotSeq: meta?.snapshotSeq ?? 0,
+      count: applied,
+    };
+  }
+
+  private broadcastBatchChanges(events: EventEnvelope[], lastSeq: number): void {
+    const payload = JSON.stringify({
+      type: 'batch',
+      seq: lastSeq,
+      serverTime: Date.now(),
+      events: events.map((event) => ({ seq: event.seq, changes: event.changes })),
+    });
+    for (const ws of this.ctx.getWebSockets()) {
+      try {
+        ws.send(payload);
+      } catch {
+        /* a dead socket is removed by the runtime */
+      }
+    }
+  }
+
+  private commitEvent(envelope: EventEnvelope, meta: MetaRow): void {
+    this.sql.exec(
+      'INSERT INTO events (event_id, seq, kind, created_at, payload) VALUES (?, ?, ?, ?, ?)',
+      envelope.eventId,
+      envelope.seq,
+      'event',
+      envelope.createdAt,
+      JSON.stringify({ kind: 'event', changes: envelope.changes }),
+    );
+    this.sql.exec('UPDATE meta SET last_seq = ?, updated_at = ? WHERE id = 1', envelope.seq, envelope.createdAt);
+    this.sql.exec(
+      'DELETE FROM events WHERE seq < ? AND seq != ?',
+      envelope.seq - MAX_RETAINED_EVENTS,
+      meta.snapshotSeq,
+    );
+    const snapshot = this.getSnapshotRow();
+    if (snapshot) {
+      try {
+        const current = JSON.parse(snapshot.payload) as PublicSnapshotState;
+        const updated = materialize(current, envelope.changes);
+        this.sql.exec(
+          'UPDATE snapshot SET state_seq = ?, payload = ?, updated_at = ? WHERE id = 1',
+          envelope.seq,
+          JSON.stringify(updated),
+          envelope.createdAt,
+        );
+      } catch {
+        // A corrupt snapshot row cannot be materialized; the event log and
+        // sequence metadata are still committed. A fresh snapshot repairs it.
+      }
+    }
   }
 
   private applySnapshot(envelope: SnapshotEnvelope, meta: MetaRow | null): IngestResult {
@@ -207,39 +326,10 @@ export class TournamentDurableObject extends DurableObject<Env> {
     }
 
     this.ctx.storage.transactionSync(() => {
-      this.sql.exec(
-        'INSERT INTO events (event_id, seq, kind, created_at, payload) VALUES (?, ?, ?, ?, ?)',
-        envelope.eventId,
-        envelope.seq,
-        'event',
-        envelope.createdAt,
-        JSON.stringify({ kind: 'event', changes: envelope.changes }),
-      );
-      this.sql.exec('UPDATE meta SET last_seq = ?, updated_at = ? WHERE id = 1', envelope.seq, envelope.createdAt);
-      this.sql.exec(
-        'DELETE FROM events WHERE seq < ? AND seq != ?',
-        envelope.seq - MAX_RETAINED_EVENTS,
-        meta.snapshotSeq,
-      );
-      const snapshot = this.getSnapshotRow();
-      if (snapshot) {
-        try {
-          const current = JSON.parse(snapshot.payload) as PublicSnapshotState;
-          const updated = materialize(current, envelope.changes);
-          this.sql.exec(
-            'UPDATE snapshot SET state_seq = ?, payload = ?, updated_at = ? WHERE id = 1',
-            envelope.seq,
-            JSON.stringify(updated),
-            envelope.createdAt,
-          );
-        } catch {
-          // A corrupt snapshot row cannot be materialized; the event log and
-          // sequence metadata are still committed. A fresh snapshot repairs it.
-        }
-      }
+      this.commitEvent(envelope, meta);
     });
 
-    this.broadcast({ type: 'event', seq: envelope.seq, eventId: envelope.eventId, serverTime: Date.now() });
+    this.broadcast({ type: 'event', seq: envelope.seq, eventId: envelope.eventId, serverTime: Date.now(), changes: envelope.changes });
     return {
       ok: true,
       applied: true,
@@ -251,7 +341,7 @@ export class TournamentDurableObject extends DurableObject<Env> {
     };
   }
 
-  private duplicate(envelope: IngestEnvelope, meta: MetaRow | null): IngestResult {
+  private duplicate(envelope: SnapshotEnvelope | EventEnvelope, meta: MetaRow | null): IngestResult {
     const lastSeq = meta?.lastSeq ?? 0;
     const snapshotSeq = meta?.snapshotSeq ?? 0;
     return { ok: true, applied: false, duplicate: true, seq: lastSeq, eventId: envelope.eventId, lastSeq, snapshotSeq };
@@ -262,7 +352,7 @@ export class TournamentDurableObject extends DurableObject<Env> {
     meta: MetaRow | null,
     message: string,
     needsSnapshot: boolean,
-  ): IngestResult {
+  ): Extract<IngestResult, { ok: false }> {
     return { ok: false, code, currentSeq: meta?.lastSeq ?? 0, needsSnapshot, message };
   }
 
@@ -303,6 +393,26 @@ export class TournamentDurableObject extends DurableObject<Env> {
         this.sql.exec<{ n: number }>('SELECT COUNT(*) AS n FROM events').one()?.n ?? 0,
       ),
       updatedAt: meta?.updatedAt ?? 0,
+    };
+  }
+
+  /**
+   * One-call catch-up for a client that missed frames while its socket was
+   * down. Returns the full materialized state when it is newer than `after`,
+   * so the client swaps state once instead of replaying many small events.
+   */
+  getStateForCatchup(after: number): {
+    seq: number;
+    stateSeq: number;
+    snapshot: PublicSnapshotState | null;
+    upToDate: boolean;
+  } {
+    const state = this.getState();
+    return {
+      seq: state.seq,
+      stateSeq: state.stateSeq,
+      snapshot: state.seq > after ? state.snapshot : null,
+      upToDate: state.seq <= after,
     };
   }
 
@@ -362,6 +472,27 @@ export class TournamentDurableObject extends DurableObject<Env> {
     const server = pair[1];
     this.ctx.acceptWebSocket(server);
     server.serializeAttachment({ connectedAt: Date.now() });
+
+    // Greet the visitor with the whole mirror state. A cold page load then
+    // reads everything from this one socket instead of spending a second
+    // request on `/api/state`. A page that already holds a state at least as
+    // new as the greeting skips it, so a reconnect costs nothing either.
+    try {
+      const state = this.getState();
+      server.send(
+        JSON.stringify({
+          type: 'hello',
+          seq: state.seq,
+          stateSeq: state.stateSeq,
+          snapshotSeq: state.snapshotSeq,
+          serverTime: Date.now(),
+          state: state.snapshot,
+        }),
+      );
+    } catch {
+      /* the socket is already gone; it will reconnect */
+    }
+
     return new Response(null, { status: 101, webSocket: client });
   }
 

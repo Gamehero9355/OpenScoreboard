@@ -80,7 +80,19 @@ export default {
           eventId: result.eventId,
           lastSeq: result.lastSeq,
           snapshotSeq: result.snapshotSeq,
+          ...('count' in result ? { count: result.count } : {}),
         });
+      }
+
+      if (path === '/api/logos' && method === 'GET') {
+        // The public mirror carries crest file names but no image files, so the
+        // list is empty here, always. One hour of cache turns the answer into a
+        // file the browser keeps: a reload then costs no request at all.
+        return jsonResponse(
+          { files: [], defaultFile: null, dir: '', exists: false },
+          200,
+          { publicRead: true, headers: { 'Cache-Control': 'public, max-age=3600' } },
+        );
       }
 
       if (path === '/api/state' && method === 'GET') {
@@ -92,8 +104,10 @@ export default {
       if (path === '/api/events' && method === 'GET') {
         const syncId = parseSyncId(url.searchParams.get('syncId'));
         const after = parseAfter(url.searchParams.get('after'));
-        const limit = parseLimit(url.searchParams.get('limit'));
-        const result = await env.TOURNAMENT_MIRROR.getByName(syncId).getEventsAfter(after, limit);
+        // `limit` is validated for old clients but no longer slices the answer:
+        // one catch-up call returns the whole materialized state.
+        parseLimit(url.searchParams.get('limit'));
+        const result = await env.TOURNAMENT_MIRROR.getByName(syncId).getStateForCatchup(after);
         return jsonResponse({ ok: true, syncId, ...result }, 200, { publicRead: true });
       }
 

@@ -26,6 +26,19 @@ let inflight: Promise<LogoIndex> | null = null;
 
 const listeners = new Set<(index: LogoIndex) => void>();
 
+/**
+ * The public mirror carries no crest files, so its list is empty by definition.
+ * Asking the Worker for that empty list costs one request on every page load,
+ * so the public site mutes the catalogue and draws the same nothing for free.
+ */
+let muted = false;
+
+export function muteLogoCatalogue(): void {
+  muted = true;
+  cached = EMPTY;
+  inflight = null;
+}
+
 function publish(index: LogoIndex): LogoIndex {
   cached = index;
 
@@ -34,11 +47,16 @@ function publish(index: LogoIndex): LogoIndex {
   return index;
 }
 
-async function fetchIndex(): Promise<LogoIndex> {
+async function fetchIndex(bypassCache = false): Promise<LogoIndex> {
+  if (muted) return EMPTY;
+
   if (cached) return cached;
 
   if (!inflight) {
-    inflight = fetch('/api/logos', { cache: 'no-store' })
+    // A normal load may use the browser cache: the public mirror answers this
+    // list with a long max-age, so a reload costs no request. An explicit
+    // refresh must see the folder as it is now, so it goes to the server.
+    inflight = fetch('/api/logos', bypassCache ? { cache: 'no-store' } : undefined)
       .then(async (response) => {
         if (!response.ok) throw new Error('logo list unavailable');
 
@@ -98,7 +116,7 @@ export function useLogos(): LogoIndex {
 export function refreshLogos(): Promise<LogoIndex> {
   cached = null;
 
-  return fetchIndex();
+  return fetchIndex(true);
 }
 
 /**

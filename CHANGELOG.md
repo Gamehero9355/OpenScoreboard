@@ -12,7 +12,113 @@ claimed to do, not as a list of regressions that were shipped and later patched.
 
 ## [Unreleased]
 
+### Fixed
+
+- **A long tournament name no longer breaks the field name on the host page.** In the
+  Playing fields panel and in the field head, the name label took all the space and the
+  field name (“Field 1”) was left with a few pixels, so it broke into one letter per line.
+  The tournament label now gives space back and ends with dots when the name is long; point
+  at it to read the full name. The field name also no longer breaks inside a word.
+
+### Added
+
+- **The single-field scores board names the half above the time.** It now shows a small
+  "1st half" / "2nd half" label over the clock — "Break" at halftime and "Extra time" in
+  overtime — the same words the combined field rows and the score sheets already used. The
+  label is gone once the game is finished, when the winner line takes its place.
+
 ### Changed
+
+- **Team logos on the scores display are bigger and sit without a frame.** The pale box behind
+  each crest read as part of the logo at projector distance. The single-field board now draws
+  the crest up to 132 px and the field rows up to 120 px, with no background, padding or rounded
+  corners under it. Standings tables and the host screens keep the small framed crest.
+
+### Fixed
+
+- **The team library picker in the tournament wizard keeps its age buttons.** They used to vanish
+  when the current age group held no squad, which left no way to reach U11 or U13 at all. The
+  buttons now always stay, name the number of squads per group, and say when one group is empty.
+  A squad with no riders also no longer shows a stray " & ", and a button label that carries a long
+  field name wraps inside the button instead of running out of it.
+- **The public Display page now shows the games waiting for each field.** It drew only the game on
+  a field and nothing else, so the hall could not see what came next. Each board now lists the
+  next fixtures for its field (the field's own queue first, then the shared games), and the
+  public mirror now carries each player's home field so the queues can be built at all.
+- **The public *Standings & Schedule* screen keeps the games still in the queue.** A group's
+  schedule was filtered to the fixtures already on its field, and a fixture that is still waiting
+  has no field yet — so the wall showed the one game in play and nothing else, with a progress
+  line reading "0 of 1 played". The schedule now takes the group's own fixtures plus whatever sits
+  on its field.
+
+### Changed
+
+- **A reload of the public site costs one mirror request.** The page itself is the only request
+  left: the WebSocket now opens with a `hello` frame that carries the whole tournament state, so a
+  page load no longer asks `/api/state` as well. The crest list is not requested at all any more,
+  because the public mirror holds no crest files and the page draws the same empty list for free. A
+  page whose socket stays silent for three seconds still reads the state over HTTP once, and an
+  older Worker that greets without a state keeps working. A tab that comes back into view with a
+  live socket no longer buys a fresh snapshot, because a 60-second `ping` proves the socket is
+  still delivering; only a dead socket refetches. The minute is deliberate: each ping wakes the
+  mirror and writes one log event, so a slower ping keeps the Cloudflare log small. Updates still
+  arrive live.
+
+- **A burst of changes leaves the host PC as one request.** A goal often comes with a clock start,
+  a timeout and a card inside a second, and each change used to leave on its own. The public sync
+  now waits a quarter of a second for the burst to finish, then sends the whole run as one batch.
+  The spectator sees the change with that small delay and nothing else changes.
+
+- **The crest list no longer costs a request on every website load.** The public site does not ask
+  for it at all: the mirror holds no crest files, so the list is empty there by definition. The
+  browser was also told not to use its cache for `/api/logos`, so the five-minute cache on the
+  Worker answer never helped; a load of the local app now keeps that answer for up to an hour, and
+  only *Refresh logos* goes to the server again.
+
+- **The public mirror costs far fewer Cloudflare requests.** The page files (scripts, styles,
+  icons) no longer run through the Worker: `run_worker_first` now covers only the API and the
+  WebSocket paths, so every file is served straight from static assets. A spectator applies a
+  live score straight from the WebSocket frame -- the change travels inside it -- instead of
+  fetching it with a second request, and the ten-second state poll is gone. A reconnect or a
+  sequence gap costs one catch-up call that returns the whole current state. The host PC now
+  sends a run of queued changes as one batch ingest instead of one request per change, so a
+  busy tournament day stays well under the free daily limit. Live updates are unchanged.
+
+### Added
+
+- **A game in the custom tournament sequence can be dragged to its place.** In the group-games
+  step, with the custom sequence switched on, each game now carries a ⠿ handle: click and hold
+  it (or touch and hold on a phone), and the row follows the pointer while a line shows where
+  it will land. The order applies when the pointer is released, and the ↑/↓ buttons stay as a
+  backup. A drag moves across group borders, just like the arrows.
+
+- **The team library takes the same name in two age groups.** A name had to be unique across the
+  whole library, so a club could not file *RV Plattenhardt I* under U11 and again under U13. The
+  name is now unique inside one age group only: the add form, the edit form, the CSV import and the
+  restored file all accept the second squad, and still refuse a second copy in the same group.
+
+- **The public website can have its own language.** Settings → Public Sync has *Website language*:
+  English, Deutsch, or *Like the hall*. The choice is published with the mirror and changes only the
+  spectator site; the hall's own language and every local screen stay as they are. *Like the hall*
+  is the default, so an untouched install publishes one language everywhere.
+
+- **The team library can be exported, logo names included.** *Export all teams* on the Teams tab
+  downloads every squad as one CSV file -- name, club, both players, age group and crest file name
+  -- and importing that file on another device restores them all, crests still attached by name.
+  The bulk import now reads that trailing logo column, which it used to drop silently, so a crest
+  chosen in the add form survives the move. The image files themselves stay in the host's logos
+  folder and are not part of the export; copy that folder across with the same file names and the
+  pictures show again, and without it the squads import with the default crest.
+
+### Changed
+
+- **The Standings tab is gone; Results carries the group tables and the final places.** The group
+  statistics showed in both places, so the tab that only repeated them is removed, together with
+  its page and its `/standings` route. A Radball competition now shows its tables on Results even
+  with one group, because that table is the whole competition and had no other home. A custom
+  tournament shows the same tables always -- no switch hides them -- and its final places panel
+  sits on Results too, with the tables for more than one group and on its own for one group, where
+  the generic participant statistics now stand. The wall screens named *Standings* are unchanged.
 
 - **The Node floor is 26, the current LTS line.** Only the number moved, not the code: the
   declaration lives in five places — `engines.node`, the README's requirement and its install

@@ -13,6 +13,8 @@ export const DEFAULT_SETTINGS: Settings = {
   // Absent means "not chosen yet", which the client reads as English. Keeping it
   // optional means a backup written before the setting existed loads unchanged.
   language: 'en',
+  // The public site follows the hall until the host picks a language for it.
+  publicLanguage: null,
   theme: 'dark',
   primaryColor: '#2f6fe4',
   accentColor: '#f1c21b',

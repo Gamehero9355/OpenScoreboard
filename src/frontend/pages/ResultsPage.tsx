@@ -40,7 +40,7 @@ import { GamesTable } from '../components/GamesTable';
 import { CustomTieBanner } from '../components/CustomTieBanner';
 import { TournamentPicker } from '../components/TournamentPicker';
 import { RadballStandings } from '../components/RadballStandings';
-import { CustomStandings } from '../components/CustomStandings';
+import { CustomFinalPlaces, CustomStandings } from '../components/CustomStandings';
 import { CustomPlaceTieBanner } from '../components/CustomPlaceTieBanner';
 import { EndMatchDialog, ScoreCorrectionDialog } from '../components/dialogs';
 import { IconDownload } from '../components/icons';
@@ -178,8 +178,9 @@ export function ResultsPage() {
 
   // A Radball competition is only ever ranked group by group. The generic
   // report would merge teams into one ranking that the rules never produce, so
-  // a multi-group event gets its own tables below the games. One group needs no
-  // split: its table is the whole competition and lives on the Standings tab.
+  // every Radball event gets its own tables below the games, a one-group event
+  // included: its table is the whole competition and there is no other home
+  // for it now that the Standings tab is gone.
   if (state.radball) {
     return (
       <div className="scroll stack g4">
@@ -206,7 +207,7 @@ export function ResultsPage() {
           <GamesTable state={state} games={games} />
         </Panel>
 
-        {showGroups && state.radball.groupOrder.length > 1 ? <RadballStandings state={state} /> : null}
+        {showGroups ? <RadballStandings state={state} /> : null}
       </div>
     );
   }
@@ -264,8 +265,10 @@ export function ResultsPage() {
       <AbsentTeamsPanel state={state} />
 
       <div className="stack g4">
-        {showGroups && state.custom && state.custom.groupOrder.length > 1 ? (
-          <CustomStandings state={state} showPlaces={false} />
+        {state.custom && state.custom.groupOrder.length > 1 ? (
+          <CustomStandings state={state} />
+        ) : state.custom ? (
+          <CustomFinalPlaces state={state} />
         ) : null}
         {showStats ? (
           <Panel

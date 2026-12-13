@@ -40,10 +40,9 @@ export function PublicTournamentProvider({
   useEffect(() => {
     void client.start();
 
-    // A failed first fetch must not leave the screen on "Connecting…" forever:
-    // keep polling the public API until a snapshot arrives, then re-anchor.
-    const dataTimer = window.setInterval(() => void client.refresh(), 10_000);
-
+    // No polling: the socket pushes every change, and a dropped socket is
+    // recovered by the client's own reconnect backoff. Only the first load
+    // (and a gap) costs an HTTP request.
     const onOnline = () => client.revive();
 
     const onVisible = () => {
@@ -54,7 +53,6 @@ export function PublicTournamentProvider({
     document.addEventListener('visibilitychange', onVisible);
 
     return () => {
-      window.clearInterval(dataTimer);
       window.removeEventListener('online', onOnline);
       document.removeEventListener('visibilitychange', onVisible);
       client.stop();

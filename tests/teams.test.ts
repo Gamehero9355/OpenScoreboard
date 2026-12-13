@@ -19,6 +19,7 @@ import {
   ageGroupCounts,
   ageGroupLabel,
   appendLibraryTeamsToGroupCsv,
+  libraryCsv,
   libraryIssueSummary,
   libraryParticipantLines,
   libraryRosterLines,
@@ -90,17 +91,24 @@ describe('team library engine', () => {
     expect(entry.createdAt).toBe(entry.updatedAt);
   });
 
-  it('rejects a duplicate team name regardless of case or age group', async () => {
+  it('rejects a duplicate name in one age group but files it in another', async () => {
     const harness = await makeStore('library');
     add(harness, 'RV Nord I', 'U15');
     const ctx = adminCtx(harness.store);
     expect(() =>
       run(harness.store, ctx, (state, c, mut) => {
-        addLibraryTeam(state, squad('rv nord i', 'U17'), c, mut);
+        addLibraryTeam(state, squad('rv nord i', 'U15'), c, mut);
       }),
     ).toThrow(/already holds/i);
-    // Nothing was filed.
+    // Nothing was filed by the refused call.
     expect(libraryTeams(harness.store.state.teamLibrary)).toHaveLength(1);
+
+    // The same name in another age group is a different squad.
+    add(harness, 'RV Nord I', 'U11');
+    expect(libraryTeams(harness.store.state.teamLibrary).map((t) => `${t.name}/${t.ageCategory}`)).toEqual([
+      'RV Nord I/U15',
+      'RV Nord I/U11',
+    ]);
   });
 
   it('rejects a squad whose given players are not two different people', async () => {
@@ -166,6 +174,18 @@ describe('team library engine', () => {
     expect(() =>
       run(harness.store, ctx, (state, c, mut) => {
         updateLibraryTeam(state, second, { name: 'RV Nord I' }, c, mut);
+      }),
+    ).toThrow(/already holds/i);
+  });
+
+  it('refuses to re-file a squad into a group that already holds its name', async () => {
+    const harness = await makeStore('library');
+    const first = add(harness, 'RV Nord I', 'U11');
+    add(harness, 'RV Nord I', 'U13');
+    const ctx = adminCtx(harness.store);
+    expect(() =>
+      run(harness.store, ctx, (state, c, mut) => {
+        updateLibraryTeam(state, first, { ageCategory: 'U13' }, c, mut);
       }),
     ).toThrow(/already holds/i);
   });
@@ -364,15 +384,17 @@ describe('team library persistence', () => {
     expect(library.order).toEqual(['good', 'noPair', 'noPlayers', 'oddAge']);
   });
 
-  it('keeps one entry per team name when a file has a duplicate', () => {
+  it('keeps one entry per team name and age group when a file has a duplicate', () => {
     const library = sanitiseTeamLibrary({
       teams: {
         first: { id: 'first', name: 'RV Nord I', players: ['A', 'B'], ageCategory: 'U15' },
         second: { id: 'second', name: 'rv nord i', players: ['C', 'D'], ageCategory: 'U15' },
+        otherGroup: { id: 'otherGroup', name: 'rv nord i', players: ['E', 'F'], ageCategory: 'U13' },
       },
     });
 
-    expect(Object.keys(library.teams)).toEqual(['first']);
+    // The copy in U15 is dropped; the same name under U13 is a real squad.
+    expect(Object.keys(library.teams)).toEqual(['first', 'otherGroup']);
   });
 });
 
@@ -463,9 +485,79 @@ describe('team library bulk parsing', () => {
     expect(libraryIssueSummary(issues)).toMatch(/^Line \d+:/);
   });
 
+  it('accepts the same team name under two age groups in one paste', () => {
+    const issues = libraryTeamIssues(
+      parseLibraryTeams('RV Nord I,RV Nord,Anna,Ben,U11\nRV Nord I,RV Nord,Cal,Dan,U13', 'U15'),
+    );
+
+    expect(issues).toEqual([]);
+  });
+
   it('reports no issues for a clean list', () => {
     expect(libraryTeamIssues(parseLibraryTeams('A,Anna,Ben\nB,Cal,Dan', 'U15'))).toEqual([]);
     expect(libraryIssueSummary([])).toBe('');
+  });
+
+  it('reads a trailing logo file name after the age group', () => {
+    const [team] = parseLibraryTeams('RV Nord I,RV Nord,Anna,Ben,U15,rv-nord.png', 'U19');
+    expect(team).toMatchObject({ name: 'RV Nord I', club: 'RV Nord', ageCategory: 'U15', logo: 'rv-nord.png' });
+    expect(team.players).toEqual(['Anna', 'Ben']);
+  });
+
+  it('reads a logo without an age group, keeping the fallback tab', () => {
+    const [team] = parseLibraryTeams('RV Nord I,RV Nord,Anna,Ben,,rv-nord.svg', 'U19');
+    expect(team).toMatchObject({ ageCategory: 'U19', logo: 'rv-nord.svg' });
+  });
+
+  it('ignores the logo header row an export carries', () => {
+    const parsed = parseLibraryTeams('team,club,player 1,player 2,age group,logo\nA,x,P1,P2,U13,a.png');
+    expect(parsed).toHaveLength(1);
+    expect(parsed[0]).toMatchObject({ name: 'A', ageCategory: 'U13', logo: 'a.png' });
+  });
+
+  it('keeps a file name out of the crest when the age group is missing and the cell is a path', () => {
+    // A path is never a crest: the row keeps the cell where player 2 sits, so
+    // nothing is filed under a logo the server would refuse to serve.
+    const [team] = parseLibraryTeams('RV Nord I,RV Nord,Anna,../secret.png', 'U15');
+    expect(team.logo).toBeNull();
+  });
+
+  it('exports the whole library and reads it back with crest names intact', () => {
+    const library = sanitiseTeamLibrary({
+      teams: {
+        withCrest: {
+          id: 'withCrest',
+          name: 'RV Nord I',
+          club: 'RV Nord',
+          players: ['Anna', 'Ben'],
+          ageCategory: 'U15',
+          logo: 'rv-nord.png',
+        },
+        bare: { id: 'bare', name: 'RV Sued I', players: ['Cal', ''], ageCategory: 'ELITE' },
+      },
+      order: ['withCrest', 'bare'],
+    });
+
+    const csv = libraryCsv(libraryTeams(library));
+    expect(csv.split('\n')[0]).toBe('team,club,player 1,player 2,age group,logo');
+
+    const parsed = parseLibraryTeams(csv, 'U19');
+    expect(parsed).toHaveLength(2);
+    expect(parsed[0]).toMatchObject({
+      name: 'RV Nord I',
+      club: 'RV Nord',
+      players: ['Anna', 'Ben'],
+      ageCategory: 'U15',
+      logo: 'rv-nord.png',
+    });
+    expect(parsed[1]).toMatchObject({ name: 'RV Sued I', club: null, players: ['Cal', ''], ageCategory: 'ELITE', logo: null });
+    expect(libraryTeamIssues(parsed)).toEqual([]);
+  });
+
+  it('exports an empty library as a header the import refuses', () => {
+    const csv = libraryCsv([]);
+    expect(csv).toBe('team,club,player 1,player 2,age group,logo');
+    expect(parseLibraryTeams(csv)).toEqual([]);
   });
 });
 

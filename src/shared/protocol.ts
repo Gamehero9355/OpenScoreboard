@@ -249,6 +249,19 @@ export function validateSettingsPatch(
         break;
       }
 
+      case 'publicLanguage': {
+        // Null means "the hall's language", so the Public Sync tab can hand the
+        // website back to the hall without a second setting.
+        if (raw === null || raw === undefined) {
+          out.publicLanguage = null;
+          break;
+        }
+
+        if (raw !== 'en' && raw !== 'de') return invalid('publicLanguage must be en, de or null');
+        out.publicLanguage = raw;
+        break;
+      }
+
       case 'primaryColor': {
         const v = asHexColor(raw);
 

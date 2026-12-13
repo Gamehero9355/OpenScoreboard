@@ -9,11 +9,65 @@
  * fullscreen button and no wake lock, because a browser tab is not a projector.
  */
 import type { JSX } from 'react';
-import type { FieldId, TournamentState } from '../../shared/types';
-import { fieldDisplayName, isRealMatch, nameOf } from '../../shared/matchUtils';
+import type { FieldId, Match, TournamentState } from '../../shared/types';
+import {
+  fieldDisplayName,
+  fieldQueue,
+  isPlayable,
+  isRealMatch,
+  nameOf,
+  sharedQueue,
+} from '../../shared/matchUtils';
 import { asTranslate, useI18n } from '../lib/useI18n';
 import { cx } from '../lib/util';
 import { ClockPhaseLabel, DisplayArena, DisplayRows, MatchClock } from '../components/scoreboard';
+
+/** The next games in this field's queue, after the one on the field. */
+const QUEUE_LIMIT = 3;
+
+function nextGamesForField(state: TournamentState, fieldId: FieldId, match: Match | null): Match[] {
+  const queue = [...fieldQueue(state, fieldId), ...sharedQueue(state)].filter(isPlayable);
+  const at = queue.findIndex((candidate) => candidate.id === match?.id);
+
+  // Show what plays after the current game. When the current game is not in
+  // the queue, the queue start is the right answer: it is the next thing to
+  // come onto this field after the screen clears.
+  return (at >= 0 ? queue.slice(at + 1) : queue).slice(0, QUEUE_LIMIT);
+}
+
+function QueueList({
+  state,
+  fieldId,
+  match,
+}: {
+  state: TournamentState;
+  fieldId: FieldId;
+  match: Match | null;
+}): JSX.Element | null {
+  const { t } = useI18n();
+  const next = nextGamesForField(state, fieldId, match);
+
+  if (next.length === 0) return null;
+
+  const label = next.length === 1 ? t('queue.upNext') : t('disp.nextGames');
+
+  return (
+    <div className="disp-queue" aria-label={label}>
+      <span className="disp-queue__label">{label}</span>
+      <ul className="disp-queue__list">
+        {next.map((candidate) => (
+          <li className="disp-queue__item" key={candidate.id}>
+            <span className="disp-queue__teams">
+              {nameOf(state, candidate.participantAId)} <span className="faint">vs</span>{' '}
+              {nameOf(state, candidate.participantBId)}
+            </span>
+            <span className="disp-queue__round">{candidate.roundName}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
 
 export function PublicScoreboards({
   state,
@@ -71,6 +125,7 @@ export function PublicScoreboards({
             ) : (
               <div className="disp-idle">{t('disp.waiting')}</div>
             )}
+            <QueueList state={state} fieldId={fieldId} match={match} />
           </section>
         );
       })}

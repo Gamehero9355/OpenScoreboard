@@ -1366,6 +1366,13 @@ export interface Settings {
   tournamentName: string;
   /* Language: `en` or `de`. Absent in backups written before the setting existed. */
   language?: 'en' | 'de';
+  /**
+   * The language of the **public spectator site**, kept apart from `language`
+   * (the hall's own): the people at home may read German while the hall reads
+   * English. Null -- and absent, on older snapshots -- means "the hall's
+   * language", so an untouched install publishes one language everywhere.
+   */
+  publicLanguage?: 'en' | 'de' | null;
   /* Appearance */
   theme: Theme;
   primaryColor: string;

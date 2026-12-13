@@ -56,7 +56,12 @@ function temporaryDir(label: string): string {
   return dir;
 }
 
-async function setup(label: string, fetchImpl: typeof fetch, logs: string[] = []) {
+async function setup(
+  label: string,
+  fetchImpl: typeof fetch,
+  logs: string[] = [],
+  options: { coalesceMs?: number } = {},
+) {
   const harness = await createTestStore(label);
   openStores.push(harness);
   createQuickTournament(harness.store, { participants: 8 });
@@ -79,6 +84,7 @@ async function setup(label: string, fetchImpl: typeof fetch, logs: string[] = []
     log: (message) => logs.push(message),
     retryBaseMs: 5,
     retryMaxMs: 20,
+    coalesceMs: options.coalesceMs,
   });
 
   return { ...harness, outbox, agent, logs };
@@ -96,6 +102,18 @@ interface AckFixture {
 function parseSent(raw: BodyInit | null | undefined): PublicEnvelope {
   // SAFETY: the stub only receives bodies the agent produced with JSON.stringify.
   return JSON.parse(String(raw)) as PublicEnvelope;
+}
+
+function sentEvents(envelopes: PublicEnvelope[]): Array<{ seq: number }> {
+  const out: Array<{ seq: number }> = [];
+
+  for (const envelope of envelopes) {
+    if (envelope.kind === 'snapshot') out.push({ seq: envelope.seq });
+    else if (envelope.kind === 'batch') for (const event of envelope.events) out.push({ seq: event.seq });
+    else out.push({ seq: envelope.seq });
+  }
+
+  return out;
 }
 
 function ack(overrides: AckFixture = {}): Response {
@@ -240,6 +258,19 @@ describe('public projection allowlist', () => {
     expect(snapshot.settings.publicDisplayScreen).toBe('results');
   });
 
+  it('publishes the website language apart from the hall language', async () => {
+    const harness = await createTestStore('public-language-projection');
+    openStores.push(harness);
+    harness.store.state.settings.language = 'en';
+    harness.store.state.settings.publicLanguage = 'de';
+
+    expect(buildPublicSnapshot(harness.store.state, 1000).settings.language).toBe('de');
+
+    // Null hands the website back to the hall's own language.
+    harness.store.state.settings.publicLanguage = null;
+    expect(buildPublicSnapshot(harness.store.state, 1000).settings.language).toBe('en');
+  });
+
   it('publishes group names with the tables they title', async () => {
     const harness = await createTestStore('custom-groups-projection');
     openStores.push(harness);
@@ -301,7 +332,7 @@ describe('durable outbox', () => {
       1000,
     );
 
-    expect(queued.envelope.eventId).toBe(`${TOURNAMENT_ID}:${queued.seq}`);
+    expect(queued.envelope.kind === 'event' ? queued.envelope.eventId : '').toBe(`${TOURNAMENT_ID}:${queued.seq}`);
     first.close();
 
     const reopened = PublicOutbox.open(file);
@@ -443,16 +474,83 @@ describe('PublicSyncAgent', () => {
     await waitForDue(outbox);
     expect(await agent.flush()).toBeGreaterThan(0);
 
-    const sequence = sent.map((envelope) => envelope.seq);
+    const sequence = sentEvents(sent).map((envelope) => envelope.seq);
     expect(sequence).toEqual([...sequence].sort((a, b) => a - b));
     expect(new Set(sequence).size).toBe(sequence.length);
 
     for (const envelope of sent) {
       if (envelope.kind === 'event') expect(envelope.prevSeq).toBe(envelope.seq - 1);
+
+      if (envelope.kind === 'batch') {
+        for (const event of envelope.events) {
+          expect(event.prevSeq).toBe(event.seq - 1);
+        }
+      }
+
       expect(envelope.syncId).toBe(TOURNAMENT_ID);
       expect(envelope.schema).toBe(1);
     }
 
+    agent.stop();
+  });
+
+  it('sends queued events as one batch request', async () => {
+    let available = false;
+    const sentBodies: PublicEnvelope[] = [];
+
+    const { store, outbox, agent } = await setup('batch', async (_url, init) => {
+      if (!available) return ack();
+      sentBodies.push(parseSent(init?.body));
+
+      return ack();
+    });
+
+    agent.start();
+    await agent.flush();
+    const sent: PublicEnvelope[] = [];
+    available = true;
+    scoreOnce(store);
+    scoreOnce(store);
+    scoreOnce(store);
+    expect(outbox.count()).toBeGreaterThanOrEqual(3);
+    await agent.flush();
+    sent.push(...sentBodies);
+    expect(outbox.count()).toBe(0);
+    const batches = sent.filter((envelope) => envelope.kind === 'batch');
+    expect(batches.length).toBe(1);
+    expect(batches[0]?.kind === 'batch' ? batches[0].events.length : 0).toBeGreaterThanOrEqual(3);
+    agent.stop();
+  });
+
+  it('waits one short beat so a burst of changes leaves as one request', async () => {
+    const sent: PublicEnvelope[] = [];
+
+    const { store, agent } = await setup(
+      'coalesce',
+      async (_url, init) => {
+        sent.push(parseSent(init?.body));
+
+        return ack();
+      },
+      [],
+      { coalesceMs: 40 },
+    );
+
+    agent.start();
+    await agent.flush();
+    // Let the start-up snapshot's own timer drain before measuring.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    sent.length = 0;
+
+    // A goal arrives with a clock start, a timeout and a card.
+    scoreOnce(store);
+    scoreOnce(store);
+    expect(sent).toHaveLength(0);
+
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    const batches = sent.filter((envelope) => envelope.kind === 'batch');
+    expect(batches).toHaveLength(1);
+    expect(batches[0]?.kind === 'batch' ? batches[0].events.length : 0).toBe(2);
     agent.stop();
   });
 
@@ -509,7 +607,7 @@ describe('PublicSyncAgent', () => {
     expect(await agent.flush()).toBe(0);
     await waitForDue(outbox);
     expect(await agent.flush()).toBeGreaterThan(0);
-    expect(sent[0]?.seq).toBe(5001);
+    expect(sent[0] && sent[0].kind !== 'batch' ? sent[0].seq : -1).toBe(5001);
     expect(outbox.count()).toBe(0);
     agent.stop();
   });

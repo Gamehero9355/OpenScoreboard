@@ -9,7 +9,13 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { PublicTournamentClient, type PublicSocket } from '../src/frontend/public/client';
-import { applyPublicChanges, matchesOnField, publicViewOptions, stateFromPublic } from '../src/frontend/public/model';
+import {
+  applyPublicChanges,
+  groupSchedule,
+  matchesOnField,
+  publicViewOptions,
+  stateFromPublic,
+} from '../src/frontend/public/model';
 import type { PublicChanges, PublicSnapshotState } from '../src/shared/publicSync';
 import { isRealMatch, periodLeftSec } from '../src/shared/matchUtils';
 import { phaseViews } from '../src/frontend/lib/radball';
@@ -33,8 +39,8 @@ const SNAPSHOT: PublicSnapshotState = {
   },
   fields: [{ id: '1', name: 'Field 1' }],
   participants: [
-    { id: 'p1', name: 'Team A', team: null, seed: null, logo: null },
-    { id: 'p2', name: 'Team B', team: null, seed: null, logo: null },
+    { id: 'p1', name: 'Team A', team: null, seed: null, logo: null, fieldId: null },
+    { id: 'p2', name: 'Team B', team: null, seed: null, logo: null, fieldId: null },
   ],
   matches: [
     {
@@ -159,11 +165,14 @@ function harness(events: PublicChanges[] = []): Harness {
     if (url.includes('/api/events')) {
       counts.events += 1;
       const after = Number(new URL(url).searchParams.get('after') ?? 0);
-      const stored = events.map((changes, index) => ({ seq: 1001 + index, changes }));
+      const seq = 1000 + events.length;
+      const upToDate = seq <= after;
+      const snapshot = upToDate ? null : events.reduce((state, changes) => applyPublicChanges(state, changes), SNAPSHOT);
 
-      return new Response(JSON.stringify({ ok: true, seq: 1000 + stored.length, events: stored.filter((e) => e.seq > after) }), {
-        status: 200,
-      });
+      return new Response(
+        JSON.stringify({ ok: true, seq, stateSeq: seq, snapshot, upToDate }),
+        { status: 200 },
+      );
     }
 
     return new Response('not found', { status: 404 });
@@ -183,6 +192,9 @@ function harness(events: PublicChanges[] = []): Harness {
     },
     retryBaseMs: 5,
     retryMaxMs: 20,
+    // The tests open the socket themselves, so the fallback read that a silent
+    // greeting waits for must not fire in the middle of a case.
+    initialReadMs: 60_000,
   });
 
   return { client, sockets, counts };
@@ -294,6 +306,26 @@ describe('public hydration', () => {
     expect(matchesOnField(matches, '3')).toEqual([]);
   });
 
+  it('keeps a group schedule that has games still waiting in the queue', () => {
+    const state = stateFromPublic(SNAPSHOT);
+    const base = state.matches['m1']!;
+    const group = { groupId: 'g1', places: null, sideChange: false, sidesSwapped: false };
+
+    const inPlay = { ...base, custom: group, fieldId: '1' as const };
+    const queued = { ...base, id: 'm2', custom: group, fieldId: null, state: 'READY' as const };
+    const otherGroup = { ...base, id: 'm3', custom: { ...group, groupId: 'g2' }, fieldId: null };
+
+    const withMatches = {
+      ...state,
+      matches: { m1: inPlay, m2: queued, m3: otherGroup },
+      matchOrder: ['m1', 'm2', 'm3'],
+    };
+
+    // The queued game has no field yet; it is kept by its group, not dropped.
+    expect(groupSchedule(withMatches, 'g1', '1').map((match) => match.id)).toEqual(['m1', 'm2']);
+    expect(groupSchedule(withMatches, 'g2', '1').map((match) => match.id)).toEqual(['m1', 'm3']);
+  });
+
   it('lists every running tournament and hydrates the one the visitor picked', () => {
     const snapshot: PublicSnapshotState = {
       ...SNAPSHOT,
@@ -314,7 +346,7 @@ describe('public hydration', () => {
           format: 'custom-tournament',
           status: 'RUNNING',
           fields: [{ id: '2', name: 'Field 2' }],
-          participants: [{ id: 'p3', name: 'Team C', team: null, seed: null, logo: null }],
+          participants: [{ id: 'p3', name: 'Team C', team: null, seed: null, logo: null, fieldId: null }],
           matches: [],
           standings: null,
         },
@@ -463,13 +495,19 @@ describe('public WebSocket client', () => {
   it('resumes after a StrictMode-style stop/start', async () => {
     const h = harness();
     await h.client.start();
-    expect(h.counts.state).toBe(1);
+    h.sockets[0]!.open();
+    h.sockets[0]!.message(JSON.stringify({ type: 'hello', seq: 1000, stateSeq: 1000, state: SNAPSHOT }));
+    await tick();
+    expect(h.counts.state).toBe(0);
     expect(h.client.getSnapshot().state).not.toBeNull();
 
     h.client.stop();
     await h.client.start();
+    h.sockets[1]!.open();
+    h.sockets[1]!.message(JSON.stringify({ type: 'hello', seq: 1000, stateSeq: 1000, state: SNAPSHOT }));
+    await tick();
 
-    expect(h.counts.state).toBe(2);
+    expect(h.counts.state).toBe(0);
     expect(h.client.getSnapshot().state).not.toBeNull();
     h.client.stop();
   });
@@ -519,28 +557,107 @@ describe('public WebSocket client', () => {
       // SAFETY: the stub implements the fetch signature the client uses.
       fetchImpl: (async () => new Response(JSON.stringify({ ok: true, snapshot: null }), { status: 200 })) as typeof fetch,
       socketFactory: (url) => new FakeSocket(url),
+      initialReadMs: 20,
     });
 
     await client.start();
+    // The socket stays silent, so the fallback read answers instead.
+    await tick(60);
     expect(client.getSnapshot().connection).toBe('error');
     expect(client.getSnapshot().error).toContain(SYNC_ID);
     client.stop();
   });
 
-  it('fetches the snapshot then applies incremental updates without a reload', async () => {
+  it('applies changes carried in the socket frame with no extra request', async () => {
     const h = harness([SCORE_CHANGE]);
     await h.client.start();
-    expect(h.counts.state).toBe(1);
+    h.sockets[0]!.open();
+    h.sockets[0]!.message(JSON.stringify({ type: 'hello', seq: 1000, stateSeq: 1000, state: SNAPSHOT }));
+    await tick();
+    expect(h.counts.state).toBe(0);
     expect(h.client.getSnapshot().state?.matches['m1']?.scoreA).toBe(0);
     expect(h.sockets).toHaveLength(1);
     expect(h.sockets[0]?.url).toBe('wss://public.example.com/ws?syncId=hall-1');
 
     h.sockets[0]!.open();
-    h.sockets[0]!.message(JSON.stringify({ type: 'event', seq: 1001 }));
+    const afterOpen = h.counts.events;
+    h.sockets[0]!.message(JSON.stringify({ type: 'event', seq: 1001, changes: SCORE_CHANGE }));
     await tick();
 
-    expect(h.counts.events).toBeGreaterThan(0);
+    // onopen may catch up once for anything missed during connect; the live
+    // frame itself must not trigger another HTTP call.
+    expect(h.counts.events).toBe(afterOpen);
     expect(h.client.getSnapshot().seq).toBe(1001);
+    expect(h.client.getSnapshot().state?.matches['m1']?.scoreA).toBe(3);
+    h.client.stop();
+  });
+
+  it('reads the whole state from the greeting, so a load costs no HTTP request', async () => {
+    const h = harness();
+    await h.client.start();
+    h.sockets[0]!.open();
+    h.sockets[0]!.message(JSON.stringify({ type: 'hello', seq: 1050, stateSeq: 1050, state: SNAPSHOT }));
+    await tick(60);
+
+    expect(h.counts.state).toBe(0);
+    expect(h.counts.events).toBe(0);
+    expect(h.client.getSnapshot().state).not.toBeNull();
+    expect(h.client.getSnapshot().seq).toBe(1050);
+    h.client.stop();
+  });
+
+  it('reads the state once over HTTP from a greeting without a state', async () => {
+    const h = harness();
+    await h.client.start();
+    h.sockets[0]!.open();
+    h.sockets[0]!.message(JSON.stringify({ type: 'hello', seq: 1000 }));
+    await tick(60);
+
+    expect(h.counts.state).toBe(1);
+    expect(h.counts.events).toBe(0);
+    expect(h.client.getSnapshot().state).not.toBeNull();
+    h.client.stop();
+  });
+
+  it('catches up when the greeting is ahead of the state it holds', async () => {
+    const h = harness([SCORE_CHANGE]);
+    await h.client.start();
+    h.sockets[0]!.open();
+    h.sockets[0]!.message(JSON.stringify({ type: 'hello', seq: 1000, stateSeq: 1000, state: SNAPSHOT }));
+    await tick();
+    h.sockets[0]!.message(JSON.stringify({ type: 'hello', seq: 1001 }));
+    await tick(500);
+
+    expect(h.counts.events).toBe(1);
+    expect(h.client.getSnapshot().state?.matches['m1']?.scoreA).toBe(3);
+    h.client.stop();
+  });
+
+  it('does not buy a snapshot when a live tab comes back into view', async () => {
+    const h = harness();
+    await h.client.start();
+    h.sockets[0]!.open();
+    h.sockets[0]!.message(JSON.stringify({ type: 'hello', seq: 1000, stateSeq: 1000, state: SNAPSHOT }));
+    await tick();
+    const before = h.counts.state;
+
+    h.client.revive();
+    await tick(40);
+
+    expect(h.counts.state).toBe(before);
+    expect(h.sockets).toHaveLength(1);
+    h.client.stop();
+  });
+
+  it('catches up in one call after a gap', async () => {
+    const h = harness([SCORE_CHANGE]);
+    await h.client.start();
+    h.sockets[0]!.open();
+    const before = h.counts.events;
+    h.sockets[0]!.message(JSON.stringify({ type: 'event', seq: 1001 }));
+    await tick(500);
+
+    expect(h.counts.events - before).toBeLessThanOrEqual(1);
     expect(h.client.getSnapshot().state?.matches['m1']?.scoreA).toBe(3);
     h.client.stop();
   });
@@ -558,14 +675,16 @@ describe('public WebSocket client', () => {
     h.client.stop();
   });
 
-  it('requests a fresh snapshot after a sequence gap', async () => {
+  it('uses one catch-up call after a sequence gap', async () => {
     const h = harness();
     await h.client.start();
     const before = h.counts.state;
     h.sockets[0]!.open();
+    const eventsBefore = h.counts.events;
     h.sockets[0]!.message(JSON.stringify({ type: 'event', seq: 1100 }));
-    await tick();
-    expect(h.counts.state).toBeGreaterThan(before);
+    await tick(500);
+    expect(h.counts.events - eventsBefore).toBeLessThanOrEqual(1);
+    expect(h.counts.state).toBe(before);
     h.client.stop();
   });
 });

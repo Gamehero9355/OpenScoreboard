@@ -60,7 +60,7 @@ export function FieldCard(props: FieldCardProps) {
 
               if (tournament) {
                 return (
-                  <Badge tone="info" title={t('host.fieldTournamentHint')}>
+                  <Badge tone="info" className="badge--shrink" title={tournament}>
                     {tournament}
                   </Badge>
                 );

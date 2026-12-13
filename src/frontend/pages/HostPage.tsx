@@ -436,7 +436,7 @@ export function HostPage() {
 
                         if (tournament) {
                           return (
-                            <Badge tone="info" title={t('host.fieldTournamentHint')}>
+                            <Badge tone="info" className="badge--shrink" title={tournament}>
                               {tournament}
                             </Badge>
                           );
@@ -1005,7 +1005,7 @@ function FieldTabs({
             {tournament || notUsed || field?.controlledBy ? (
               <span className="field-tabs__context">
                 {tournament ? (
-                  <Badge tone="info" title={t('host.fieldTournamentHint')}>
+                  <Badge tone="info" className="badge--shrink" title={tournament}>
                     {tournament}
                   </Badge>
                 ) : null}

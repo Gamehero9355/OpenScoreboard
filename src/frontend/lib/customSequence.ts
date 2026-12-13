@@ -47,3 +47,54 @@ export function moveInSequence<T>(items: T[], index: number, by: 1 | -1): T[] {
 
   return next;
 }
+
+/**
+ * Move one entry to a new place in the whole list, across group borders: the
+ * entry drag-and-drop settles on drop. `target` is the place in the list
+ * after the move, so 0 is the top and the last index the bottom. Returns the
+ * same array when the entry is already there or either index leaves the
+ * list, so the caller can pass the result straight to `onChange`.
+ */
+export function moveToSequence<T>(items: T[], from: number, target: number): T[] {
+  const last = items.length - 1;
+
+  if (from < 0 || from > last || target < 0 || target > last || from === target) {
+    return items;
+  }
+
+  const next = [...items];
+  const [row] = next.splice(from, 1);
+
+  if (row === undefined) return items;
+  next.splice(target, 0, row);
+
+  return next;
+}
+
+/**
+ * The place a dragged row lands on, given the centre of the dragged row.
+ *
+ * Count the other rows whose midpoint sits above the centre: that count is
+ * the landing place in the list with the dragged row taken out, which is
+ * the same index the row holds after `moveToSequence`. Counting works in
+ * both directions -- past two rows below lands two places down, and past
+ * two rows above lands two places up. Keeping the last row passed in a
+ * top-to-bottom scan would stop an upward drag one place up.
+ */
+export function sequenceDropTarget(
+  boxes: readonly { top: number; height: number }[],
+  from: number,
+  centreY: number,
+): number {
+  let target = 0;
+
+  for (let position = 0; position < boxes.length; position += 1) {
+    const other = boxes[position];
+
+    if (!other || position === from) continue;
+
+    if (centreY > other.top + other.height / 2) target += 1;
+  }
+
+  return target;
+}

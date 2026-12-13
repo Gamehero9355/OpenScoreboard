@@ -472,6 +472,7 @@ export function DisplayArena({ state, match }: { state: TournamentState; match: 
     <div className="arena">
       <DisplayTeam side="A" data={a} />
       <div className="arena__center">
+        <ClockPhaseLabel match={match} />
         <DisplayClock match={match} />
         {match.state === 'FINISHED' ? (
           <span className="arena__result">

@@ -170,6 +170,61 @@
   color: var(--text-dim);
 }
 
+.disp-queue {
+  display: flex;
+  flex-direction: column;
+  gap: clamp(var(--space-2), 0.8vw, var(--space-3));
+  min-height: 0;
+  border-top: 2px solid var(--line-strong);
+  padding-top: clamp(var(--space-2), 0.8vw, var(--space-4));
+}
+
+.disp-queue__label {
+  font-size: calc(clamp(0.7rem, 1.1vw, 1rem) * var(--dsp-font-scale));
+  font-weight: 750;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+}
+
+.disp-queue__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.disp-queue__item {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.disp-queue__teams {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  font-size: calc(clamp(0.9rem, 1.6vw, 1.5rem) * var(--dsp-font-scale));
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.disp-queue__round {
+  flex: none;
+  font-size: calc(clamp(0.65rem, 1vw, 0.9rem) * var(--dsp-font-scale));
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+  white-space: nowrap;
+}
+
 .disp--single {
   width: 100%;
   max-width: 100vw;
@@ -240,9 +295,15 @@
 }
 
 /* The crest takes the margin the name's own top spacing used to have, so adding
-   one does not push the team name off the board. */
+   one does not push the team name off the board. No pale frame behind it: on
+   the scores display the logo stands alone, a little larger than before. */
 .arena__identity .crest {
   margin-bottom: clamp(var(--space-2), 0.8vw, var(--space-4));
+  width: clamp(64px, 9vw, 132px);
+  height: clamp(64px, 9vw, 132px);
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
 }
 
 .arena__name {
@@ -301,6 +362,14 @@
   line-height: 1.25;
   text-transform: uppercase;
   overflow-wrap: anywhere;
+}
+
+/* The half or break above the time. The generic clock-phase size is for the
+   compact score blocks; here it is read from across the hall, so it takes
+   the same display scale and the arena label's place in the centre column. */
+.arena__center .clock-phase {
+  font-size: calc(clamp(0.85rem, 1.4vw, 1.15rem) * var(--dsp-font-scale));
+  letter-spacing: 0.12em;
 }
 
 /* A five-glyph readout is roughly 2.65em wide. The bay above is sized to hold it
@@ -565,6 +634,10 @@
     font-size: calc(clamp(2.5rem, 12vw, 4rem) * var(--dsp-font-scale));
   }
 
+  .arena__center .clock-phase {
+    font-size: calc(clamp(0.7rem, 2.8vw, 0.95rem) * var(--dsp-font-scale));
+  }
+
   .arena__result {
     grid-column: 1 / -1;
   }
@@ -632,6 +705,14 @@
   font-weight: 750;
   line-height: 1.05;
   letter-spacing: -0.015em;
+}
+
+.disp-row__crest {
+  width: clamp(76px, 8vw, 120px);
+  height: clamp(76px, 8vw, 120px);
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
 }
 
 .disp-row__label {

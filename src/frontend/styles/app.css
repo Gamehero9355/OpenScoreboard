@@ -404,6 +404,9 @@
   font-size: 0.625rem;
   flex: none;
 }
+.shell .field-tabs__context .badge--shrink {
+  flex: 1 1 auto;
+}
 .shell .field-tabs__match {
   display: flex;
   align-items: baseline;
@@ -569,14 +572,18 @@
 .host-field-row__head .badge {
   flex: none;
 }
-.host-field-row__name {
+.host-field-row__head .badge--shrink {
+  flex: 1 1 auto;
+  min-width: 0;
+}.host-field-row__name {
+  flex: none;
   min-width: 0;
   color: var(--text-dim);
   font-size: var(--step--1);
   font-weight: 750;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  overflow-wrap: anywhere;
+  white-space: nowrap;
 }
 .host-field-row__match {
   grid-column: 1 / -1;
@@ -1079,6 +1086,25 @@
   animation: pulse 2s infinite;
 }
 
+/* A long tournament name must not take all the space in a field header. This
+   badge gives space back and shows the end with dots. The full name stays in
+   the title text, so point at the badge to read it. */
+.badge--shrink {
+  min-width: 0;
+  max-width: 100%;
+}
+.badge__text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.badge--shrink .badge__text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 @keyframes pulse {
   0%,
   100% {
@@ -1106,19 +1132,32 @@
 
 .field__head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-3);
+  gap: var(--space-2) var(--space-3);
   padding: var(--space-3) var(--space-4);
   border-bottom: 2px solid var(--line-strong);
   background: color-mix(in srgb, var(--surface-2) 70%, transparent);
 }
+.field__head > :first-child {
+  min-width: 0;
+}
+.field__head > :last-child {
+  flex-wrap: wrap;
+}
+.field__head .badge--shrink {
+  min-width: 0;
+  max-width: 100%;
+}
 
 .field__name {
+  flex: none;
   font-size: var(--step-1);
   font-weight: 800;
   letter-spacing: 0.05em;
   text-transform: uppercase;
+  white-space: nowrap;
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -1134,11 +1173,13 @@
 }
 
 .field__meta {
+  min-width: 0;
   font-size: var(--step--1);
   color: var(--text-faint);
   text-transform: uppercase;
   letter-spacing: 0.07em;
   font-weight: 700;
+  overflow-wrap: anywhere;
 }
 
 .field__body {
@@ -3270,16 +3311,77 @@ button.setup-shelf__name--link:hover {
   grid-column: 1 / -1;
 }
 
+/* The custom-sequence row carries a drag handle before its number, so it
+   needs one track more than the plain schedule rows. */
+.setup-schedule .setup-schedule__row:has(> .setup-sequence__handle) {
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
+}
+
 .setup-schedule .setup-schedule__num {
   min-width: 2.5rem;
   color: var(--text-dim);
   font-variant-numeric: tabular-nums;
 }
 
+/* The drag handle for the custom sequence list. Touch is held by the handle so
+   a drag never starts a scroll, and the cursor names the hold: grab to start,
+   grabbing while the row follows the pointer. */
+.setup-schedule .setup-sequence__handle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--touch);
+  min-height: var(--touch);
+  padding: 0 var(--space-1);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-dim);
+  cursor: grab;
+  touch-action: none;
+}
+
+.setup-schedule .setup-sequence__handle:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.setup-schedule .setup-sequence__handle:active {
+  cursor: grabbing;
+}
+
+.setup-schedule .setup-sequence__row--dragging {
+  position: relative;
+  z-index: 2;
+  cursor: grabbing;
+  box-shadow: var(--shadow-pop);
+}
+
+/* The drop place: a line across the gap the row will land in. A border, not a
+   shadow, so it stays visible on a row that is itself being dragged. */
+.setup-schedule .setup-sequence__row--drop-before {
+  border-top-color: var(--info);
+}
+
+.setup-schedule .setup-sequence__row--drop-after {
+  border-bottom-color: var(--info);
+}
+
 @media (max-width: 720px) {
   .setup-schedule .setup-schedule__row {
     grid-template-columns: 1fr;
     gap: var(--space-2);
+  }
+
+  /* A handle row keeps its handle beside the number instead of stacking: the
+     number, both teams and the buttons stay on one line. */
+  .setup-schedule .setup-schedule__row:has(> .setup-sequence__handle) {
+    grid-template-columns: auto auto minmax(0, 1fr);
+  }
+
+  .setup-schedule .setup-schedule__row:has(> .setup-sequence__handle) > .row {
+    grid-column: 1 / -1;
+    justify-content: flex-end;
   }
 }
 
@@ -3903,9 +4005,9 @@ button.setup-shelf__name--link:hover {
  * like a layout that had given up halfway across.
  *
  * So the width carries the group's own figures instead, and the table is the
- * same table the Standings page shows -- the same columns, the same short
- * labels, the same tooltips -- at the size a hall reads it. One table, two
- * sizes, rather than two tables that drift apart.
+ * same table Results shows -- the same columns, the same short labels, the
+ * same tooltips -- at the size a hall reads it. One table, two sizes, rather
+ * than two tables that drift apart.
  *
  * `table-layout: fixed`, with the column widths declared on the header row as
  * percentages rather than pixels: the figures hold an even band of their own on
@@ -3917,9 +4019,9 @@ button.setup-shelf__name--link:hover {
  */
 
 /* The table keeps the width its column labels need and the card scrolls it,
-   the way the official table on the Standings page does. Squeezed into a
-   phone's width instead, the labels that name the figures would be clipped and
-   the table would say nothing. */
+   the way the official table on Results does. Squeezed into a phone's width
+   instead, the labels that name the figures would be clipped and the table
+   would say nothing. */
 .rbt__standing-wrap {
   overflow-x: auto;
 }
@@ -4437,6 +4539,15 @@ button.setup-shelf__name--link:hover {
   overflow-y: auto;
   scrollbar-gutter: stable;
   padding-right: var(--space-1);
+}
+
+/* A button in the picker may name the field it adds to, and the host chooses
+   that name. A nowrap label would then leave the button and draw over its own
+   card, so the label wraps and stays where it is clickable. */
+.library-picker .btn {
+  max-width: 100%;
+  white-space: normal;
+  text-align: center;
 }
 
 .library-pick {

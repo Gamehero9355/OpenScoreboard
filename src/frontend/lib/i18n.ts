@@ -641,8 +641,9 @@ const en = {
   'setup.custom.sequenceSwitchHint':
     'Two groups share a field, so their games normally play block by block: all of Group 1, then all of Group 2. Switch on to set the order of every group game yourself.',
   'setup.custom.sequenceTitle': 'Order of the group games',
+  'setup.custom.sequenceDrag': 'Drag game {n} to its place',
   'setup.custom.sequenceHint':
-    'Top to bottom is the order the fields work through. ↑ and ↓ move a game across group borders too. Switch the sequence off to add, edit or generate games.',
+    'Top to bottom is the order the fields work through. Hold the ⠿ handle to drag a game to its place — across group borders too. ↑ and ↓ still work. Switch the sequence off to add, edit or generate games.',
   'setup.custom.sequenceEmpty': 'No group games yet. Switch the sequence off to add them.',
   'setup.custom.roundsEmpty': 'No rounds yet. Add one below — its games can name group places or earlier winners.',
   'setup.custom.roundName': 'Round name',
@@ -759,9 +760,14 @@ const en = {
   'teams.err.nameLong': 'Team name must be 60 characters or fewer.',
   'teams.err.clubLong': 'The optional club must be 60 characters or fewer.',
   'teams.err.differentPlayers': 'Player 1 and player 2 must be different people.',
+  'teams.err.logoLong': 'The logo file name must be 120 characters or fewer.',
+  'teams.exportAll': 'Export all teams',
+  'teams.exportHint':
+    'Downloads every team, with its crest file name. Copy the crest files from the logos folder too, then import this file on the new device.',
+  'teams.exported': 'Exported {n} teams.',
   'teams.err.playerNamesLong': 'Player names must be 60 characters or fewer.',
   'teams.err.duplicateName':
-    '"{name}" appears on {count} lines. The library keeps one entry per team name.',
+    '"{name}" appears on {count} lines under {age}. The library keeps one entry per team name in each age group.',
   'teams.lineSummary': 'Line {line}: {message}',
   'teams.lineSummaryMore': 'Line {line}: {message} (+{n} more)',
   'teams.err.name': 'Enter a team name.',
@@ -789,9 +795,9 @@ const en = {
   'teams.logoNone': 'none',
   'teams.logoDefault': 'Default',
   'teams.checkDetails': 'Check the team details.',
-  'teams.bulkLabel': 'One 2er team per line: team name, club, player 1, player 2, age group',
+  'teams.bulkLabel': 'One 2er team per line: team name, club, player 1, player 2, age group, logo file name',
   'teams.bulkHint':
-    'Club, players and age group are optional. Without an age group every line is filed under {age}. A header row is ignored, and a squad called “U13” is still a squad.',
+    'Club, players, age group and logo file name are optional. Without an age group every line is filed under {age}. A header row is ignored, and a squad called “U13” is still a squad.',
   'teams.bulkReadyOne': '1 team ready',
   'teams.bulkReadyMany': '{n} teams ready',
   'teams.bulkToFix': '{n} to fix',
@@ -1120,8 +1126,6 @@ const en = {
   'results.against': 'Against',
   'results.diff': 'Diff',
   'results.pts': 'Pts',
-  'standings.noGroups':
-    '{name} has no groups, so it has no standings. A knockout is ranked by the bracket instead.',
   'results.champion': 'Champion',
   'results.noMatches': 'No matches have been played yet.',
   'results.leader': 'leads the final table',
@@ -1198,6 +1202,9 @@ const en = {
   'settings.publicSyncStatusPanel': 'Synchronization status',
   'settings.publicSyncEnabled': 'Publish public tournament data',
   'settings.publicSyncEnabledHint': 'Off by default. Local scoring, displays and the Host interface are unaffected either way.',
+  'settings.publicSyncLanguage': 'Website language',
+  'settings.publicSyncLanguageHall': 'Like the hall',
+  'settings.publicSyncLanguageHint': 'The language of the public website. The hall keeps its own language.',
   'settings.publicSyncEndpoint': 'Cloudflare Worker URL',
   'settings.publicSyncEndpointHint': 'The full HTTPS ingestion address, ending in /api/ingest.',
   'settings.publicSyncTournament': 'Tournament ID',
@@ -1613,6 +1620,7 @@ const en = {
   'disp.noMatch': 'no match',
   'disp.noScore': 'no score recorded',
   'disp.waiting': 'Waiting for the next match',
+  'disp.nextGames': 'Next games',
   'disp.allFields': 'All fields',
   'disp.enterFullscreen': 'Enter fullscreen',
   'disp.exitFullscreen': 'Exit fullscreen',
@@ -2337,8 +2345,9 @@ const de: Record<MessageKey, string> = {
   'setup.custom.sequenceSwitchHint':
     'Zwei Gruppen teilen sich ein Spielfeld und spielen sonst Block für Block: erst alle Spiele von Gruppe 1, dann alle von Gruppe 2. Einschalten, um die Reihenfolge aller Gruppenspiele selbst festzulegen.',
   'setup.custom.sequenceTitle': 'Reihenfolge der Gruppenspiele',
+  'setup.custom.sequenceDrag': 'Spiel {n} an seine Stelle ziehen',
   'setup.custom.sequenceHint':
-    'Von oben nach unten arbeiten die Felder die Spiele ab. ↑ und ↓ verschieben ein Spiel auch über Gruppengrenzen. Ausschalten, um Spiele anzulegen, zu ändern oder zu erzeugen.',
+    'Von oben nach unten arbeiten die Felder die Spiele ab. Den ⠿-Griff gedrückt halten, um ein Spiel an seine Stelle zu ziehen — auch über Gruppengrenzen. ↑ und ↓ gehen weiterhin. Ausschalten, um Spiele anzulegen, zu ändern oder zu erzeugen.',
   'setup.custom.sequenceEmpty': 'Noch keine Gruppenspiele. Schalter ausschalten, um welche anzulegen.',
   'setup.custom.roundsEmpty': 'Noch keine Runden. Unten eine anlegen — ihre Spiele können Gruppenplätze oder frühere Sieger nennen.',
   'setup.custom.roundName': 'Rundenname',
@@ -2458,9 +2467,14 @@ const de: Record<MessageKey, string> = {
   'teams.err.clubLong': 'Der freiwillige Verein darf höchstens 60 Zeichen lang sein.',
   'teams.err.differentPlayers':
     'Spieler 1 und Spieler 2 müssen verschiedene Personen sein.',
+  'teams.err.logoLong': 'Der Logo-Dateiname darf höchstens 120 Zeichen lang sein.',
+  'teams.exportAll': 'Alle Mannschaften exportieren',
+  'teams.exportHint':
+    'Lädt alle Mannschaften mit ihren Logo-Dateinamen herunter. Die Logo-Dateien aus dem Logo-Ordner mitkopieren und diese Datei auf dem neuen Gerät importieren.',
+  'teams.exported': '{n} Mannschaften exportiert.',
   'teams.err.playerNamesLong': 'Spielernamen dürfen höchstens 60 Zeichen lang sein.',
   'teams.err.duplicateName':
-    '„{name}“ kommt in {count} Zeilen vor. Die Bibliothek hält einen Eintrag pro Mannschaftsname.',
+    '„{name}“ kommt in {count} Zeilen unter {age} vor. Die Bibliothek hält einen Eintrag pro Mannschaftsname je Altersgruppe.',
   'teams.lineSummary': 'Zeile {line}: {message}',
   'teams.lineSummaryMore': 'Zeile {line}: {message} (+{n} weitere)',
   'teams.err.name': 'Bitte einen Mannschaftsnamen eingeben.',
@@ -2490,9 +2504,9 @@ const de: Record<MessageKey, string> = {
   'teams.logoDefault': 'Standard',
   'teams.checkDetails': 'Bitte die Mannschaftsdaten prüfen.',
   'teams.bulkLabel':
-    'Ein 2er-Team pro Zeile: Mannschaft, Verein, Spieler 1, Spieler 2, Altersklasse',
+    'Ein 2er-Team pro Zeile: Mannschaft, Verein, Spieler 1, Spieler 2, Altersklasse, Logo-Dateiname',
   'teams.bulkHint':
-    'Verein, Spieler und Altersklasse sind freiwillig. Ohne Altersklasse wird jede Zeile unter {age} abgelegt. Eine Kopfzeile wird ignoriert, und eine Mannschaft namens „U13“ bleibt eine Mannschaft.',
+    'Verein, Spieler, Altersklasse und Logo-Dateiname sind freiwillig. Ohne Altersklasse wird jede Zeile unter {age} abgelegt. Eine Kopfzeile wird ignoriert, und eine Mannschaft namens „U13“ bleibt eine Mannschaft.',
   'teams.bulkReadyOne': '1 Mannschaft bereit',
   'teams.bulkReadyMany': '{n} Mannschaften bereit',
   'teams.bulkToFix': '{n} zu korrigieren',
@@ -2823,8 +2837,6 @@ const de: Record<MessageKey, string> = {
   'results.against': 'Gegner',
   'results.diff': 'Diff',
   'results.pts': 'Pkt.',
-  'standings.noGroups':
-    '{name} hat keine Gruppen und damit keine Tabelle. Ein K.-o.-Turnier wird über den Turnierbaum gewertet.',
   'results.champion': 'Sieger',
   'results.noMatches': 'Es wurde noch kein Match gespielt.',
   'results.leader': 'führt die Abschlusstabelle an',
@@ -2901,6 +2913,9 @@ const de: Record<MessageKey, string> = {
   'settings.publicSyncStatusPanel': 'Synchronisierungsstatus',
   'settings.publicSyncEnabled': 'Öffentliche Turnierdaten veröffentlichen',
   'settings.publicSyncEnabledHint': 'Standardmäßig aus. Lokale Punktevergabe, Anzeigen und Host-Oberfläche bleiben davon unberührt.',
+  'settings.publicSyncLanguage': 'Sprache der Website',
+  'settings.publicSyncLanguageHall': 'Wie die Halle',
+  'settings.publicSyncLanguageHint': 'Die Sprache der öffentlichen Website. Die Halle behält ihre eigene Sprache.',
   'settings.publicSyncEndpoint': 'Cloudflare-Worker-URL',
   'settings.publicSyncEndpointHint': 'Die vollständige HTTPS-Adresse, die auf /api/ingest endet.',
   'settings.publicSyncTournament': 'Turnier-ID',
@@ -3319,6 +3334,7 @@ const de: Record<MessageKey, string> = {
   'disp.noMatch': 'kein Match',
   'disp.noScore': 'kein Ergebnis erfasst',
   'disp.waiting': 'Warte auf das nächste Match',
+  'disp.nextGames': 'Nächste Spiele',
   'disp.allFields': 'Alle Plätze',
   'disp.enterFullscreen': 'Vollbild starten',
   'disp.exitFullscreen': 'Vollbild beenden',

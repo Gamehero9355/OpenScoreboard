@@ -148,7 +148,7 @@ export function SettingsPage() {
         {tab === 'transfer' ? <TransferTab /> : null}
         {tab === 'shortcuts' ? <ShortcutsTab /> : null}
         {tab === 'developer' ? <DeveloperTab /> : null}
-        {tab === 'publicSync' ? <PublicSyncTab /> : null}
+        {tab === 'publicSync' ? <PublicSyncTab settings={settings} patch={patch} /> : null}
       </div>
     </div>
   );
@@ -1740,8 +1740,15 @@ function readPublicSyncStatus(body: Record<string, JsonValue>): PublicSyncStatus
  * to the other install secrets — it is never echoed back, logged or placed in
  * tournament state. Polling shows the mirror's status, never the local one.
  */
-function PublicSyncTab() {
+function PublicSyncTab({
+  settings,
+  patch,
+}: {
+  settings: Settings;
+  patch: (changes: { [key: string]: JsonValue }, message?: string) => Promise<boolean>;
+}) {
   const { t } = useI18n();
+  const publicLanguage = settings.publicLanguage ?? 'hall';
   const [status, setStatus] = useState<PublicSyncStatus | null>(null);
   const [enabled, setEnabled] = useState(false);
   const [endpoint, setEndpoint] = useState('');
@@ -1830,6 +1837,20 @@ function PublicSyncTab() {
               }}
             />
           </div>
+          <div className="field-row">
+            <span className="label">{t('settings.publicSyncLanguage')}</span>
+            <Segmented
+              ariaLabel={t('settings.publicSyncLanguage')}
+              value={publicLanguage}
+              onChange={(value) => void patch({ publicLanguage: value === 'hall' ? null : value })}
+              options={[
+                { value: 'hall', label: t('settings.publicSyncLanguageHall') },
+                { value: 'en', label: 'English' },
+                { value: 'de', label: 'Deutsch' },
+              ]}
+            />
+          </div>
+          <p className="hint">{t('settings.publicSyncLanguageHint')}</p>
           <TextField
             label={t('settings.publicSyncEndpoint')}
             hint={t('settings.publicSyncEndpointHint')}

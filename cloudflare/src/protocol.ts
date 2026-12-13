@@ -73,6 +73,8 @@ export interface PublicParticipant {
   team: string | null;
   seed: number | null;
   logo: string | null;
+  /** The field the player was registered on; it decides which queue his games wait in. */
+  fieldId: string | null;
 }
 
 export interface PublicTimer {
@@ -256,7 +258,22 @@ export interface EventEnvelope {
   changes: PublicChanges;
 }
 
-export type IngestEnvelope = SnapshotEnvelope | EventEnvelope;
+/**
+ * Several consecutive events in one POST. One HTTP request carries the whole
+ * queue backlog the local agent drained, instead of one request per change.
+ * Every event must belong to `syncId` and chain without a gap.
+ */
+export interface BatchEnvelope {
+  schema: 1;
+  kind: 'batch';
+  syncId: string;
+  events: EventEnvelope[];
+}
+
+export type IngestEnvelope = SnapshotEnvelope | EventEnvelope | BatchEnvelope;
+
+/** Hard cap on one batch body; the local agent stays well below it. */
+export const MAX_BATCH_EVENTS = 100;
 
 /* ------------------------------------------------------------------ */
 /* Validation primitives                                               */
@@ -383,13 +400,23 @@ function field(value: unknown, path: string): PublicField {
 }
 
 function participant(value: unknown, path: string): PublicParticipant {
-  const o = object(value, path, ['id', 'name', 'team', 'seed', 'logo']);
+  const o = object(value, path, ['id', 'name', 'team', 'seed', 'logo', 'fieldId']);
   return {
     id: id(o.id, `${path}.id`),
     name: string(o.name, `${path}.name`, 120),
     team: nullable(o.team, `${path}.team`, (v, p) => string(v, p, 120)),
     seed: nullable(o.seed, `${path}.seed`, (v, p) => integer(v, p, 0, 10_000)),
     logo: nullable(o.logo, `${path}.logo`, (v, p) => string(v, p, 200)),
+    // Older agents did not publish the home field. Accept their participants
+    // with none instead of rejecting the whole snapshot.
+    fieldId:
+      o.fieldId === undefined
+        ? null
+        : nullable(o.fieldId, `${path}.fieldId`, (v, p) => {
+            const f = string(v, p, 2);
+            if (!/^[1-8]$/.test(f)) fail(p, 'field id must be 1..8');
+            return f;
+          }),
   };
 }
 
@@ -719,7 +746,22 @@ function envelopeId(value: unknown, path: string): string {
 export function parseIngestEnvelope(value: unknown): IngestEnvelope {
   if (!isObject(value)) fail('$', 'must be an object');
   const schema = integer(value.schema, '$.schema', 1, 1);
-  const kind = enumeration(value.kind, '$.kind', ['snapshot', 'event'] as const);
+  const kind = enumeration(value.kind, '$.kind', ['snapshot', 'event', 'batch'] as const);
+  const batchSyncId = kind === 'batch' ? syncId(value.syncId, '$.syncId') : null;
+
+  if (kind === 'batch') {
+    const o = object(value, '$', ['schema', 'kind', 'syncId', 'events']);
+    const events = array(o.events, '$.events', eventEnvelope, MAX_BATCH_EVENTS);
+    if (events.length === 0) fail('$.events', 'at least one event is required');
+    for (const [index, event] of events.entries()) {
+      if (event.syncId !== batchSyncId) fail(`$.events[${index}].syncId`, 'event syncId must match the batch syncId');
+      const previous = events[index - 1];
+      if (previous && event.seq !== previous.seq + 1) fail(`$.events[${index}].seq`, 'batch events must be consecutive');
+      if (event.prevSeq !== event.seq - 1) fail(`$.events[${index}].prevSeq`, 'prevSeq must chain to the previous sequence');
+    }
+    return { schema: schema as 1, kind: 'batch', syncId: batchSyncId as string, events };
+  }
+
   const common = {
     schema: schema as 1,
     kind,
@@ -740,6 +782,25 @@ export function parseIngestEnvelope(value: unknown): IngestEnvelope {
     kind: 'event',
     prevSeq: integer(o.prevSeq, '$.prevSeq', 0, Number.MAX_SAFE_INTEGER),
     changes: changes(o.changes, '$.changes'),
+  };
+}
+
+function eventEnvelope(value: unknown, path: string): EventEnvelope {
+  if (!isObject(value)) fail(path, 'must be an object');
+  const o = object(value, path, [
+    'schema', 'kind', 'syncId', 'seq', 'eventId', 'createdAt', 'prevSeq', 'changes',
+  ]);
+  if (integer(o.schema, `${path}.schema`, 1, 1) !== 1) fail(`${path}.schema`, 'must be 1');
+  if (o.kind !== 'event') fail(`${path}.kind`, 'must be "event"');
+  return {
+    schema: 1,
+    kind: 'event',
+    syncId: syncId(o.syncId, `${path}.syncId`),
+    seq: integer(o.seq, `${path}.seq`, 1, Number.MAX_SAFE_INTEGER),
+    eventId: envelopeId(o.eventId, `${path}.eventId`),
+    prevSeq: integer(o.prevSeq, `${path}.prevSeq`, 0, Number.MAX_SAFE_INTEGER),
+    createdAt: offset(o.createdAt, `${path}.createdAt`),
+    changes: changes(o.changes, `${path}.changes`),
   };
 }
 

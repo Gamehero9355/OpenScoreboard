@@ -10,6 +10,7 @@ import {
   DEFAULT_AGE_GROUP,
   ageGroupCounts,
   ageGroupLabel,
+  libraryCsv,
   libraryTeamIssues,
   libraryTeams,
   parseLibraryTeams,
@@ -89,11 +90,11 @@ function validateDraft(draft: TeamDraft): Partial<Record<keyof TeamDraft, string
 }
 
 const CSV_TEMPLATE = [
-  'team,club,player 1,player 2,age group',
-  'RV Gärtringen I,RV Gärtringen,Max Mustermann,Alexander Muster,U15',
-  'RV Süd I,RV Süd,Jonas Becker,Finn Wagner,U15',
+  'team,club,player 1,player 2,age group,logo',
+  'RV Gärtringen I,RV Gärtringen,Max Mustermann,Alexander Muster,U15,rv-gaertringen.png',
+  'RV Süd I,RV Süd,Jonas Becker,Finn Wagner,U15,rv-sued.png',
   // The players are optional; a row can file a squad before its duo is known.
-  'RV Berg I,RV Berg,,,U13',
+  'RV Berg I,RV Berg,,,U13,',
 ].join('\n');
 
 export function TeamsPage() {
@@ -241,6 +242,7 @@ export function TeamsPage() {
         club: team.club,
         players: team.players,
         ageCategory: team.ageCategory,
+        logo: team.logo,
       })),
     });
 
@@ -280,6 +282,19 @@ export function TeamsPage() {
 
   const downloadTemplate = () => {
     downloadBlob(CSV_TEMPLATE, 'team-library-template.csv', 'text/csv;charset=utf-8');
+  };
+
+  /**
+   * The whole library as one CSV file, crest file names included.
+   *
+   * The names travel in the file; the crest files themselves live in the
+   * host's logos folder and have to be copied to the new device by hand.
+   * Without them every squad still imports, and shows the default crest
+   * until the files arrive.
+   */
+  const exportAll = () => {
+    downloadBlob(libraryCsv(allTeams), 'team-library.csv', 'text/csv;charset=utf-8');
+    live.pushToast('success', t('teams.exported', { n: allTeams.length }));
   };
 
   if (!snapshot.state) return <p className="empty">{t('conn.connecting')}…</p>;
@@ -351,6 +366,10 @@ export function TeamsPage() {
               <Button size="sm" tone="ghost" onClick={downloadTemplate}>
                 <IconDownload size={14} />
                 {t('team.csvTemplate')}
+              </Button>
+              <Button size="sm" tone="ghost" disabled={allTeams.length === 0} onClick={exportAll}>
+                <IconDownload size={14} />
+                {t('teams.exportAll')}
               </Button>
               <Button size="sm" tone="primary" onClick={() => navigate('/setup')}>
                 {t('nav.setup')}
@@ -516,6 +535,7 @@ export function TeamsPage() {
               <p className="hint" id="bulk-format">
                 {t('teams.bulkHint', { age: defaultAge })}
               </p>
+              <p className="hint">{t('teams.exportHint')}</p>
               <div className="between wrap g3" id="bulk-actions">
                 <span className="setup-roster-summary" aria-live="polite">
                   <strong className="tnum">{parsedBulk.length}</strong>{' '}

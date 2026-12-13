@@ -196,7 +196,7 @@ function participantFromPublic(value: PublicParticipant): Participant {
     seed: value.seed,
     checkedIn: true,
     createdAt: 0,
-    fieldId: null,
+    fieldId: isFieldId(value.fieldId) ? value.fieldId : null,
     players: null,
   };
 }
@@ -386,6 +386,36 @@ export function matchesOnField(matches: Record<string, Match>, fieldId: FieldId 
   if (!fieldId) return [];
 
   return Object.values(matches).filter((match) => match.fieldId === fieldId);
+}
+
+/**
+ * One group's schedule: its own fixtures, plus whatever is sitting on its
+ * field.
+ *
+ * Filtering by field alone is not enough. A fixture that is still waiting in
+ * the queue has no field yet -- only the game in play or already played keeps
+ * one -- so a field filter reduced the schedule to the single game on the field
+ * and hid every game still to come. The group's own games carry their
+ * `groupId` from the first whistle, so the queue is included by identity.
+ */
+export function groupSchedule(state: TournamentState, groupId: string, fieldId: FieldId | null): Match[] {
+  const order = state.matchOrder.length > 0 ? state.matchOrder : Object.keys(state.matches);
+  const out: Match[] = [];
+
+  for (const id of order) {
+    const match = state.matches[id];
+
+    if (!match) continue;
+
+    const own =
+      match.custom?.groupId === groupId || match.radball?.groupId === groupId;
+
+    const onGroupField = fieldId !== null && match.fieldId === fieldId;
+
+    if (own || onGroupField) out.push(match);
+  }
+
+  return out;
 }
 
 /** Hydrate a public snapshot into the state shape existing components expect. */

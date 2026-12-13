@@ -59,11 +59,11 @@ function normaliseName(value: string): string {
 
 /**
  * Reject anything that would make the library ambiguous to fill in: a blank
- * squad, a doubled player, an unknown age group, or a name already on file.
- * The player pair itself is optional -- a squad can be filed before its duo is
- * known -- but two given names have to be two people.
- * Names are unique across the whole library rather than per age group, so
- * moving a squad between groups can never collide with itself.
+ * squad, a doubled player, an unknown age group, or a name already on file in
+ * the same age group. The player pair itself is optional -- a squad can be
+ * filed before its duo is known -- but two given names have to be two people.
+ * Names are unique inside one age group only, so a club can file "RV Nord I"
+ * in U11 and again in U13; the tournament is what keeps them apart.
  */
 function assertUsable(input: LibraryTeamInput, library: TeamLibrary, ignoreId?: string): void {
   const name = normaliseName(input.name);
@@ -93,11 +93,17 @@ function assertUsable(input: LibraryTeamInput, library: TeamLibrary, ignoreId?: 
   }
 
   const clash = Object.values(library.teams).find(
-    (entry) => entry.id !== ignoreId && entry.name.toLowerCase() === name.toLowerCase(),
+    (entry) =>
+      entry.id !== ignoreId &&
+      entry.ageCategory === input.ageCategory &&
+      entry.name.toLowerCase() === name.toLowerCase(),
   );
 
   if (clash) {
-    throw new EngineError('CONFLICT', `The team library already holds "${clash.name}".`);
+    throw new EngineError(
+      'CONFLICT',
+      `The team library already holds "${clash.name}" in ${clash.ageCategory}.`,
+    );
   }
 }
 
@@ -352,15 +358,16 @@ export function sanitiseTeamLibrary(input: JsonValue | TeamLibrary | undefined):
     };
   }
 
-  // The first name to claim a spelling keeps it, so a duplicated row cannot
-  // leave the host with two identical squads in one library.
+  // The first name to claim a spelling in an age group keeps it, so a
+  // duplicated row cannot leave the host with two identical squads in one
+  // group -- while the same name in another group is a different squad.
   const claimed = new Set<string>();
 
   for (const id of Object.keys(teams)) {
     const team = teams[id];
 
     if (!team) continue;
-    const key = team.name.toLowerCase();
+    const key = `${team.name.toLowerCase()}|${team.ageCategory}`;
 
     if (claimed.has(key)) {
       delete teams[id];

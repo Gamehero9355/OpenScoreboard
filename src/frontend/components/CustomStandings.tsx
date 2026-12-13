@@ -16,14 +16,7 @@ import { Empty, Panel } from './primitives';
 import { CrestWithName } from './TeamCrest';
 import { StandingsTable } from './RadballStandings';
 
-export function CustomStandings({
-  state,
-  showPlaces = true,
-}: {
-  state: TournamentState;
-  /** Results asks for the group tables only; the Standings page also wants final places. */
-  showPlaces?: boolean;
-}) {
+export function CustomStandings({ state }: { state: TournamentState }) {
   const { t } = useI18n();
   const custom = state.custom;
   const openTies = pendingCustomTies(state);
@@ -58,29 +51,43 @@ export function CustomStandings({
           </Panel>
         );
       })}
-      {showPlaces ? (
-        <Panel title={t('custom.finalPlaces')} flush>
-          {custom.places.length === 0 ? (
-            <Empty>{t('custom.notDecided')}</Empty>
-          ) : (
-            <div className="stack g1">
-              {custom.places.map((entry) => (
-                <div key={entry.place} className="row g3 between">
-                  <span className="row g2">
-                    <span className="badge tnum">{ordinal(entry.place)}</span>
-                    {entry.teamId ? (
-                      <CrestWithName logo={logoOf(state, entry.teamId)} name={nameOf(state, entry.teamId)} size="sm" />
-                    ) : (
-                      <span className="faint">{t('radball10.tbd')}</span>
-                    )}
-                  </span>
-                  {entry.source ? <span className="tiny faint">{entry.source}</span> : null}
-                </div>
-              ))}
-            </div>
-          )}
-        </Panel>
-      ) : null}
+      <CustomFinalPlaces state={state} />
     </>
+  );
+}
+
+/**
+ * The final places alone, so Results can show them without the group tables:
+ * with one group the tables are the generic participant statistics, but the
+ * places the placement games decided belong on Results either way.
+ */
+export function CustomFinalPlaces({ state }: { state: TournamentState }) {
+  const { t } = useI18n();
+  const custom = state.custom;
+
+  if (!custom || custom.groupOrder.length === 0) return null;
+
+  return (
+    <Panel title={t('custom.finalPlaces')} flush>
+      {custom.places.length === 0 ? (
+        <Empty>{t('custom.notDecided')}</Empty>
+      ) : (
+        <div className="stack g1">
+          {custom.places.map((entry) => (
+            <div key={entry.place} className="row g3 between">
+              <span className="row g2">
+                <span className="badge tnum">{ordinal(entry.place)}</span>
+                {entry.teamId ? (
+                  <CrestWithName logo={logoOf(state, entry.teamId)} name={nameOf(state, entry.teamId)} size="sm" />
+                ) : (
+                  <span className="faint">{t('radball10.tbd')}</span>
+                )}
+              </span>
+              {entry.source ? <span className="tiny faint">{entry.source}</span> : null}
+            </div>
+          ))}
+        </div>
+      )}
+    </Panel>
   );
 }

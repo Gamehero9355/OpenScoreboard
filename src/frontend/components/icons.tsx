@@ -122,21 +122,6 @@ export const IconTrophy = (p: IconProps) => (
   </svg>
 );
 
-/**
- * A league table read as bars on an axis: the leader's is longest and sits on
- * top. Distinct from `IconList` (the dashboard's queue) and `IconTrophy`
- * (competition and results) because a standings table is a ranking, not a list
- * of fixtures and not a prize.
- */
-export const IconStandings = (p: IconProps) => (
-  <svg {...base(p)}>
-    <path d="M4 4v16" />
-    <path d="M8 7h12" />
-    <path d="M8 12h8" />
-    <path d="M8 17h5" />
-  </svg>
-);
-
 export const IconUsers = (p: IconProps) => (
   <svg {...base(p)}>
     <path d="M16 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2" />

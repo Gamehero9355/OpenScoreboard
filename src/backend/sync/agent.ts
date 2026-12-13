@@ -14,7 +14,7 @@
 import type { TournamentStore } from '../store/store';
 import type { PublicSyncConfig } from './config';
 import { buildPublicSnapshot, projectDelta } from '../../shared/publicSync';
-import type { PublicEnvelope } from '../../shared/publicSync';
+import type { PublicEnvelope, BatchEnvelope, EventEnvelope } from '../../shared/publicSync';
 import type { OutboxItem, PublicOutbox } from './outbox';
 
 interface IngestAck {
@@ -23,6 +23,7 @@ interface IngestAck {
   code?: string;
   needsSnapshot?: boolean;
   currentSeq?: number;
+  count?: number;
 }
 
 export interface PublicSyncAgentStatus {
@@ -44,6 +45,8 @@ export interface PublicSyncAgentOptions {
   log?: (message: string) => void;
   retryBaseMs?: number;
   retryMaxMs?: number;
+  /** How long a burst of changes waits for more of them before the POST. */
+  coalesceMs?: number;
 }
 
 export class PublicSyncAgent {
@@ -54,6 +57,7 @@ export class PublicSyncAgent {
   private readonly log: (message: string) => void;
   private readonly retryBaseMs: number;
   private readonly retryMaxMs: number;
+  private readonly coalesceMs: number;
   private unsubscribe: (() => void) | null = null;
   private timer: NodeJS.Timeout | null = null;
   private flushing = false;
@@ -69,6 +73,7 @@ export class PublicSyncAgent {
     this.log = options.log ?? (() => undefined);
     this.retryBaseMs = options.retryBaseMs ?? options.config.retryBaseMs;
     this.retryMaxMs = options.retryMaxMs ?? options.config.retryMaxMs;
+    this.coalesceMs = options.coalesceMs ?? COALESCE_MS;
   }
 
   /** Subscribe to mutations and queue an initial full snapshot. */
@@ -98,7 +103,10 @@ export class PublicSyncAgent {
 
         if (!changes) return;
         this.outbox.enqueue({ kind: 'event', changes }, this.config.tournamentId, Date.now());
-        this.scheduleFlush(0);
+        // A goal often comes with a clock start, a timeout and a card within a
+        // second. Waiting one short beat lets the whole burst leave in a single
+        // POST, and costs the spectator far less than one round trip.
+        this.scheduleFlush(this.coalesceMs);
       } catch {
         // A queue failure must never surface as a failed tournament command.
         this.log('public sync: could not queue a public event');
@@ -164,9 +172,68 @@ export class PublicSyncAgent {
 
     try {
       for (;;) {
-        const item = this.outbox.nextPending(Date.now());
+        const now = Date.now();
+        const item = this.outbox.nextPending(now);
 
         if (!item) break;
+
+        // A run of consecutive queued events leaves in one POST. A snapshot
+        // or a sequence break ends the batch, so ordering stays strict.
+        if (item.envelope.kind === 'event') {
+          const batchItems = [item];
+          const events: EventEnvelope[] = [item.envelope];
+          let expected = item.seq + 1;
+
+          for (const candidate of this.outbox.peekPending(now, MAX_BATCH)) {
+            if (candidate.seq <= item.seq) continue;
+
+            if (candidate.seq !== expected) break;
+
+            if (candidate.envelope.kind !== 'event') break;
+
+            if (candidate.envelope.prevSeq !== candidate.seq - 1) break;
+            batchItems.push(candidate);
+            events.push(candidate.envelope);
+            expected += 1;
+          }
+
+          const batch: BatchEnvelope = {
+            schema: 1,
+            kind: 'batch',
+            syncId: this.config.tournamentId,
+            events,
+          };
+
+          const result = await this.sendBatch(batch);
+
+          if (this.disposed) break;
+
+          if (!result.ok) {
+            if (result.recover) {
+              if (result.currentSeq !== undefined) this.outbox.alignSequence(result.currentSeq);
+              this.enqueueSnapshot();
+            }
+
+            this.lastError = result.error ?? 'Delivery failed; the events stay queued.';
+            const attempts = item.attempts + 1;
+            const delay = Math.min(this.retryMaxMs, this.retryBaseMs * 2 ** Math.min(attempts - 1, 20));
+            this.outbox.markFailed(item.seq, attempts, Date.now() + delay);
+            this.scheduleFlush(delay);
+            break;
+          }
+
+          // The Worker answered ok for the whole batch (applied or already
+          // known), so every queued row in it is safe to clear.
+          for (const entry of batchItems) {
+            this.outbox.markAcked(entry.seq);
+          }
+
+          confirmed += batchItems.length;
+          this.lastSuccessAt = Date.now();
+          this.lastError = null;
+          continue;
+        }
+
         const result = await this.send(item.envelope);
 
         if (this.disposed) break;
@@ -224,11 +291,22 @@ export class PublicSyncAgent {
     this.timer.unref?.();
   }
 
+  private async sendBatch(batch: BatchEnvelope): Promise<{
+    ok: boolean;
+    recover?: boolean;
+    currentSeq?: number;
+    error?: string;
+    count?: number;
+  }> {
+    return this.send(batch);
+  }
+
   private async send(envelope: PublicEnvelope): Promise<{
     ok: boolean;
     recover?: boolean;
     currentSeq?: number;
     error?: string;
+    count?: number;
   }> {
     try {
       const response = await this.fetchImpl(this.config.endpoint, {
@@ -259,7 +337,7 @@ export class PublicSyncAgent {
 
       // A duplicate acknowledgement means Cloudflare already has this event
       // durably; it is safe to clear the local row.
-      if (response.ok && ack.ok === true) return { ok: true };
+      if (response.ok && ack.ok === true) return { ok: true, count: ack.count };
 
       const recover = ack.needsSnapshot === true || RECOVERY_CODES.has(ack.code ?? '');
       this.log(
@@ -284,6 +362,11 @@ export class PublicSyncAgent {
     }
   }
 }
+
+const MAX_BATCH = 100;
+
+/** Long enough to catch a burst of taps, short enough to feel live. */
+const COALESCE_MS = 250;
 
 const RECOVERY_CODES = new Set([
   'GAP',
