@@ -13,7 +13,7 @@ import {
   customOvertimeSeconds,
   isCustomPlacementGame,
 } from '../../shared/customTies';
-import { fieldDisplayName, fieldIds, isRealMatch, nameOf, waitingReason } from '../../shared/matchUtils';
+import { fieldDisplayName, fieldIds, isRealMatch, nameOf, stateForMatch, waitingReason } from '../../shared/matchUtils';
 import { live } from '../lib/live';
 import { useLive, useNow } from '../lib/hooks';
 import { asTranslate, useI18n } from '../lib/useI18n';
@@ -39,9 +39,12 @@ export function EndMatchDialog({
   /** Open straight into one of the two decisions from the field-card buttons. */
   initialPanel?: EndMatchPanel;
 }) {
-  const { state } = useLive();
+  const snapshot = useLive();
   const { t } = useI18n();
   const now = useNow(1000);
+  // The match may belong to a parked run on another field. Names, fields and
+  // settings then live in that run, not in the live state.
+  const state = snapshot.state ? stateForMatch(snapshot.state, match) : null;
   const [busy, setBusy] = useState(false);
   // A tied placement game offers both decisions as optional steps, not as a
   // forced sequence. These panels only open when the host asks for one.

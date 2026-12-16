@@ -147,6 +147,19 @@ export function HostPage() {
   // groups, its rounds and its own final places.
   const fieldView = stateForField(state, activeField);
 
+  // All games on the open field tab are over. Offer the same "Complete
+  // tournament" button the Tournament tab shows, right here on the desk.
+  const canComplete = Boolean(
+    fieldView.tournament &&
+      fieldView.tournament.status !== 'COMPLETED' &&
+      fieldView.matchOrder.length > 0 &&
+      fieldView.matchOrder.every((id) => {
+        const match = fieldView.matches[id];
+
+        return match?.state === 'FINISHED' || match?.state === 'CANCELLED';
+      }),
+  );
+
   const selectField = (fieldId: FieldId) => {
     setStoredTab(fieldId);
     // A field tab owns its control surface: dialogs scoped to another field
@@ -253,6 +266,21 @@ export function HostPage() {
 
       <CustomTieBanner />
       <CustomPlaceTieBanner />
+
+      {canComplete ? (
+        <p className="banner banner--info">
+          <span className="grow">{t('setup.completeHint')}</span>
+          <Button
+            size="sm"
+            tone="primary"
+            disabled={!isAdmin}
+            title={t('setup.completeHint')}
+            onClick={() => void live.commandLoud('tournament.complete', { fieldId: activeField }, 'error')}
+          >
+            {t('setup.completeAction')}
+          </Button>
+        </p>
+      ) : null}
 
       <div className="shell">
         <div className="shell__main">

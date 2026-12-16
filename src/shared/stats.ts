@@ -3,7 +3,7 @@
  * the tournament state so the same numbers appear in the UI, the CSV export and
  * the printable report.
  */
-import type { Match, Participant, TournamentState } from './types';
+import type { Match, Participant, StandingRow, StandingStatus, TournamentState } from './types';
 import { decidingMatch, isRealMatch } from './matchUtils';
 
 export interface ParticipantStats {
@@ -25,6 +25,31 @@ export interface ParticipantStats {
   place: number | null;
 }
 
+/** One saved row of a group table, with the team name resolved at capture time. */
+export interface GroupStatRow {
+  teamId: string;
+  name: string;
+  played: number;
+  won: number;
+  drawn: number;
+  lost: number;
+  goalsFor: number;
+  goalsAgainst: number;
+  goalDiff: number;
+  points: number;
+  rank: number;
+  status: StandingStatus;
+  note: string | null;
+}
+
+/** One saved group table (Radball or custom tournament). */
+export interface GroupStats {
+  groupId: string;
+  groupName: string;
+  phaseName: string | null;
+  rows: GroupStatRow[];
+}
+
 /** A finishing place captured with the results, so a Finished card can show it later. */
 export interface FinalPlace {
   place: number;
@@ -42,6 +67,8 @@ export interface TournamentResults {
   totalMatches: number;
   totalPoints: number;
   rows: ParticipantStats[];
+  /** Group tables as they stood when the snapshot was taken. Absent when the format has no groups. */
+  groups?: GroupStats[];
   /** The custom tournament's placement-game ranking. Absent for other formats. */
   finalPlaces?: FinalPlace[];
   generatedAt: number;
@@ -93,6 +120,59 @@ export function eliminatedRound(state: TournamentState, participantId: string): 
  * means that class of disagreement cannot come back.
  */
 export { decidingMatch };
+
+/** Copy one stored group table into the saveable shape, resolving team names once. */
+function collectGroupRows(state: TournamentState, rows: StandingRow[] | undefined): GroupStatRow[] {
+  return (rows ?? []).map((row) => ({
+    ...row,
+    name: state.participants[row.teamId]?.name ?? row.teamId,
+  }));
+}
+
+/**
+ * The group tables of the loaded tournament, in their published order.
+ *
+ * Radball and custom tournaments keep their ranked tables on the state
+ * (`radball.tables`, `custom.tables`), so the snapshot reads them straight from
+ * there instead of recomputing points from the fixtures.
+ */
+function collectGroupStats(state: TournamentState): GroupStats[] {
+  const out: GroupStats[] = [];
+  const radball = state.radball;
+
+  if (radball) {
+    for (const groupId of radball.groupOrder) {
+      const group = radball.groups[groupId];
+
+      if (!group) continue;
+      const rows = collectGroupRows(state, radball.tables[groupId]);
+
+      if (rows.length === 0) continue;
+      out.push({
+        groupId,
+        groupName: group.name,
+        phaseName: radball.phases[group.phaseId]?.name ?? null,
+        rows,
+      });
+    }
+  }
+
+  const custom = state.custom;
+
+  if (custom) {
+    for (const groupId of custom.groupOrder) {
+      const group = custom.groups[groupId];
+
+      if (!group) continue;
+      const rows = collectGroupRows(state, custom.tables[groupId]);
+
+      if (rows.length === 0) continue;
+      out.push({ groupId, groupName: group.name, phaseName: null, rows });
+    }
+  }
+
+  return out;
+}
 
 export function computeResults(state: TournamentState): TournamentResults {
   const rows = new Map<string, ParticipantStats>();
@@ -271,6 +351,10 @@ export function computeResults(state: TournamentState): TournamentResults {
   };
 
   if (finalPlaces) results.finalPlaces = finalPlaces;
+
+  const groups = collectGroupStats(state);
+
+  if (groups.length > 0) results.groups = groups;
 
   return results;
 }

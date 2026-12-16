@@ -30,7 +30,7 @@ import { asTranslate, useI18n } from '../lib/useI18n';
 import { competitionProgress, gamesForResults, isOnNow, roundNameLabel } from '../lib/radball';
 import { cx, formatClock, formatTime } from '../lib/util';
 import { Empty, MatchStateBadge, useMatchStateLabel } from './primitives';
-import { MatchClock, DigitalReadout, sidesOf } from './scoreboard';
+import { ClockPhaseLabel, MatchClock, DigitalReadout, sidesOf } from './scoreboard';
 import { TeamCrest, CrestWithName } from './TeamCrest';
 import { RadballStandings } from './RadballStandings';
 import { CustomStandings } from './CustomStandings';
@@ -651,6 +651,12 @@ function ResultsScreen({ state }: { state: TournamentState }) {
                 <span className="dsp-now__score tnum">
                   {match.scoreA} : {match.scoreB}
                 </span>
+                {match.state === 'FINISHED' ? null : (
+                  <span className="dsp-now__clock">
+                    <ClockPhaseLabel match={match} />
+                    <MatchClock match={match} className="dsp-now__time" />
+                  </span>
+                )}
                 <span className={cx('disp-state', `disp-state--${match.state}`)}>{stateLabel(match.state)}</span>
               </div>
             ))}
@@ -688,19 +694,37 @@ function ResultsScreen({ state }: { state: TournamentState }) {
                   <td className="dim nowrap">{roundNameLabel(match.roundName, say)}</td>
                   <td>
                     <span className="dsp-fixture">
-                      <TeamCrest logo={logoOf(state, match.participantAId)} size="sm" />
-                      <span className={cx(match.winnerId && match.winnerId === match.participantAId && 'dsp-fixture__winner')}>
-                        {nameOf(state, match.participantAId)}
+                      <span className="dsp-fixture__side">
+                        <TeamCrest logo={logoOf(state, match.participantAId)} size="sm" />
+                        <span className={cx(match.winnerId && match.winnerId === match.participantAId && 'dsp-fixture__winner')}>
+                          {nameOf(state, match.participantAId)}
+                        </span>
                       </span>
                       <span className="faint">vs</span>
-                      <span className={cx(match.winnerId && match.winnerId === match.participantBId && 'dsp-fixture__winner')}>
-                        {nameOf(state, match.participantBId)}
+                      <span className="dsp-fixture__side">
+                        <span className={cx(match.winnerId && match.winnerId === match.participantBId && 'dsp-fixture__winner')}>
+                          {nameOf(state, match.participantBId)}
+                        </span>
+                        <TeamCrest logo={logoOf(state, match.participantBId)} size="sm" />
                       </span>
-                      <TeamCrest logo={logoOf(state, match.participantBId)} size="sm" />
                     </span>
                   </td>
                   <td className="num tnum">
-                    {started ? `${match.scoreA} : ${match.scoreB}` : <MatchStateBadge state={match.state} />}
+                    {started ? (
+                      <span className="dsp-scorecell">
+                        <span>
+                          {match.scoreA} : {match.scoreB}
+                        </span>
+                        {isOnNow(state, match) && match.state !== 'FINISHED' ? (
+                          <span className="dsp-scorecell__clock">
+                            <ClockPhaseLabel match={match} />
+                            <MatchClock match={match} />
+                          </span>
+                        ) : null}
+                      </span>
+                    ) : (
+                      <MatchStateBadge state={match.state} />
+                    )}
                   </td>
                   <td className="dim nowrap">
                     {match.fieldId

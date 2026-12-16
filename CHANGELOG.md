@@ -14,6 +14,24 @@ claimed to do, not as a list of regressions that were shipped and later patched.
 
 ### Fixed
 
+- **The public page fits a phone screen.** On a narrow screen the four field tabs sit in
+  two rows of two, so the Final places tab is no longer clipped at the edge. The Final
+  places rows wrap instead of being cut off at the panel edge, and the Schedule table
+  becomes one card per game — number, round and score on top, both teams below, the field
+  underneath — so no column is pushed off to the right. The *Right now* box also stacks:
+  the two team names take the top line, and the field, score, clock and state sit below
+  instead of overlapping the names.
+
+- **Game scores on the Results page have their own column and line up.** The scores used to sit
+  inside the game cell with no heading, so each score floated wherever the team names ended and
+  the rows looked ragged. They now have a right-aligned *Score* column, so every result stacks in
+  one line, with the half-time score and any badges beside it.
+
+- **The end-match dialog finds the real team names on a background tournament.** When a field
+  ran its own tournament and the host opened *Verlängerung* from that field, the dialog read the
+  team names from the other, focused tournament and showed *TBD vs TBD* for both sides. It now
+  reads the state of the field that holds the match, so the real team names show again.
+
 - **A field page keeps the mirror's `?syncId=` when you reload it.** The field links dropped the
   query, so switching to a field and pressing reload sent the page back to the default mirror
   (`hall-1`) and showed "No public data for tournament \"hall-1\" yet". Field chips, the brand
@@ -42,12 +60,36 @@ claimed to do, not as a list of regressions that were shipped and later patched.
 
 ### Added
 
+- **The Home page shows a QR code for the public Cloudflare page.** When Public Sync is on and
+  has an endpoint and tournament ID, the host sidebar shows a QR code and a copyable link to
+  `https://<worker>/?syncId=<tournament>`. When Public Sync is off, a hint points to the setting.
+
 - **The single-field scores board names the half above the time.** It now shows a small
   "1st half" / "2nd half" label over the clock — "Break" at halftime and "Extra time" in
   overtime — the same words the combined field rows and the score sheets already used. The
   label is gone once the game is finished, when the winner line takes its place.
 
 ### Changed
+
+- **The public site switches fields with a slide and shows the live clock in the schedule.**
+  Clicking another field in the field menu slides the page content in from that side. The big
+  display block at the top of a field page is gone; instead the schedule shows the timer and the
+  half (1st half, 2nd half, half-time break, Verlängerung) beside the score of the game in play.
+
+- **Finished-tournament statistics now keep the group tables.** Completing an event used to save
+  only the overall participant rows. The archived statistics now include each Radball or custom
+  group table (group name, phase name, and every row with rank, games, wins, draws, losses, goals,
+  goal difference, points and status). The statistics dialog of a finished event shows them under
+  *Group statistics*.
+
+- **The host dashboard offers "Complete tournament" when all games are over.** The Tournament
+  tab had this button, but the desk did not. When every game on the open field tab is finished or
+  cancelled, a banner on the dashboard shows the same button and files the event on the Finished
+  shelf.
+
+- **The 4 Meterschießen button on the field card asks for confirmation.** It used to record the
+  shootout with one tap, so a stray click changed the match. Like the Verlängerung button, it now
+  opens a dialog that names both teams and the score, and only the confirm button records it.
 
 - **The public final-places rows have a little more room.** The place badge sits a few pixels
   further from its border, and the flush panel now insets the whole list, so the numbers no

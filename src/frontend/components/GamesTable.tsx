@@ -40,6 +40,7 @@ export function GamesTable({
             <th className="num">#</th>
             <th>{t('round.round')}</th>
             <th>{t('results.game')}</th>
+            <th className="num">{t('a11y.score')}</th>
             <th className="num">{t('results.time')}</th>
             {onEdit ? <th className="num">{t('action.edit')}</th> : null}
           </tr>
@@ -68,23 +69,23 @@ export function GamesTable({
                       <span className="rb-games__vs">vs</span>
                       {fixtureSide(state, match, match.participantBId)}
                     </span>
+                  </span>
+                </td>
+                <td className="num tnum rb-games__scorecell">
+                  {started ? (
                     <span className="rb-games__score">
-                      {started ? (
-                        <>
-                          {match.scoreA} : {match.scoreB}
-                          {halftime ? (
-                            <span className="rb-games__half" title={t('results.halftimeScore')}>
-                              {' '}
-                              ({halftime.a} : {halftime.b})
-                            </span>
-                          ) : null}
-                        </>
+                      {match.scoreA} : {match.scoreB}
+                      {halftime ? (
+                        <span className="rb-games__half" title={t('results.halftimeScore')}>
+                          {' '}
+                          ({halftime.a} : {halftime.b})
+                        </span>
                       ) : null}
                     </span>
-                    {match.state === 'FINISHED' ? null : <MatchStateBadge state={match.state} />}
-                    {match.radball?.kind === 'decision' ? <span className="rb-tag">{t('round.decision')}</span> : null}
-                    {match.radball?.shootout ? <span className="rb-tag rb-tag--shootout">{t('radball.shootout')}</span> : null}
-                  </span>
+                  ) : null}
+                  {match.state === 'FINISHED' ? null : <MatchStateBadge state={match.state} />}
+                  {match.radball?.kind === 'decision' ? <span className="rb-tag">{t('round.decision')}</span> : null}
+                  {match.radball?.shootout ? <span className="rb-tag rb-tag--shootout">{t('radball.shootout')}</span> : null}
                 </td>
                 <td className="num mono small faint nowrap">
                   {match.finishedAt ? formatTime(match.finishedAt, locale) : '—'}

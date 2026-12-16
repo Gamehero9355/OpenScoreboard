@@ -22,7 +22,7 @@ import { useNow } from '../lib/hooks';
 import { canPlayOvertime } from '../../shared/customTies';
 import { live } from '../lib/live';
 import { formatTime, keyOf } from '../lib/util';
-import { Badge, Button, CopyableUrl } from './primitives';
+import { Badge, Button, ConfirmDialog, CopyableUrl } from './primitives';
 import { QrCode } from './QrPanel';
 import { FieldTitleBar, ScoreBlock, sidesOf } from './scoreboard';
 import { IconLock, IconPause, IconPlay, IconQr, IconRedo, IconSwap, IconUndo } from './icons';
@@ -248,6 +248,10 @@ function LiveMatch({
   onUnassign,
 }: FieldCardProps & { match: Match }) {
   const [showHistory, setShowHistory] = useState(false);
+  // Recording a shootout changed the match record at once, so a stray tap on
+  // the field card was enough to set it. Ask first, like the Verlängerung.
+  const [shootoutConfirm, setShootoutConfirm] = useState(false);
+  const [shootoutBusy, setShootoutBusy] = useState(false);
   const now = useNow(1000);
   const { t } = useI18n();
   const increments = state.settings.scoringIncrements;
@@ -267,6 +271,15 @@ function LiveMatch({
 
   const score = (side: 'A' | 'B', delta: number) =>
     live.command('match.score', { matchId: match.id, side, delta, fieldId });
+
+  const recordShootout = async (): Promise<void> => {
+    setShootoutBusy(true);
+    const result = await live.command('match.recordShootout', { matchId: match.id, fieldId });
+    setShootoutBusy(false);
+    setShootoutConfirm(false);
+
+    if (!result.ok) live.pushToast('error', result.error ?? t('err.generic'));
+  };
 
   // Use the same swapped order the score block shows, but keep each entry's
   // canonical side for the command so a tap scores for the team named above it.
@@ -402,11 +415,7 @@ function LiveMatch({
         </Button>
         <Button
           disabled={finished || !playable}
-          onClick={() =>
-            void live.command('match.recordShootout', { matchId: match.id, fieldId }).then((result) => {
-              if (!result.ok) live.pushToast('error', result.error ?? t('err.generic'));
-            })
-          }
+          onClick={() => setShootoutConfirm(true)}
           title={t('custom.shootoutShort')}
         >
           {t('custom.shootoutShort')}
@@ -471,6 +480,25 @@ function LiveMatch({
           {showHistory ? t('fc.hideLog', { n: match.history.length }) : t('fc.showLog', { n: match.history.length })}
         </button>
       </div>
+
+      {shootoutConfirm ? (
+        <ConfirmDialog
+          title={t('custom.shootoutTitle')}
+          confirmLabel={t('custom.shootoutConfirmAction')}
+          busy={shootoutBusy}
+          onCancel={() => setShootoutConfirm(false)}
+          onConfirm={() => void recordShootout()}
+          body={
+            <div className="stack g2">
+              <p>
+                {nameOf(state, match.participantAId)} <span className="faint">vs</span>{' '}
+                {nameOf(state, match.participantBId)}
+              </p>
+              <p>{t('custom.shootoutConfirmBody', { a: match.scoreA, b: match.scoreB })}</p>
+            </div>
+          }
+        />
+      ) : null}
 
       {showHistory ? (
         <div className="compact-list" style={{ border: '1px solid var(--line)', borderRadius: 'var(--radius)' }}>

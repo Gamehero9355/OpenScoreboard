@@ -790,6 +790,30 @@ export function stateForField(state: TournamentState, fieldId: FieldId): Tournam
   };
 }
 
+/**
+ * A state-shaped view that holds this match and its teams.
+ *
+ * Usually that is the live state. A match on a field with its own parked run
+ * lives in that run instead, so the live state has neither the match nor its
+ * participants. Look the match up in the runs before giving up on the live
+ * state, or every name would fall back to TBD.
+ */
+export function stateForMatch(state: TournamentState, match: Match): TournamentState {
+  if (state.matches[match.id]) return state;
+
+  if (match.fieldId) {
+    const viaField = stateForField(state, match.fieldId);
+
+    if (viaField.matches[match.id]) return viaField;
+  }
+
+  for (const fieldId of Object.keys(state.fieldRuns ?? {})) {
+    if (state.fieldRuns?.[fieldId]?.matches[match.id]) return stateForField(state, fieldId);
+  }
+
+  return state;
+}
+
 /** The tournament played on a field, for the label beside the field number. */
 export function tournamentNameForField(state: TournamentState, fieldId: FieldId): string | null {
   const live = state.tournament;

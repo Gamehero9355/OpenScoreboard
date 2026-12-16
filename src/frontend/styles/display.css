@@ -1368,8 +1368,26 @@
 
 .dsp-fixture {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* Each team is one unit with its crest, so a narrow screen can wrap the two
+   sides onto separate lines without splitting a name from its crest. */
+.dsp-fixture__side {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.dsp-fixture__side > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .dsp-fixture__winner {
@@ -1454,6 +1472,41 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* The live clock sits beside the score: phase above, time below. */
+.dsp-now__clock {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  flex: 0 0 auto;
+}
+
+.dsp-now__time .disp-clock__value,
+.dsp-now__time .tnum {
+  font-size: calc(clamp(1.1rem, 2.2vw, 2rem) * var(--dsp-font-scale));
+}
+
+.dsp-scorecell {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+.dsp-scorecell__clock {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 1px;
+  line-height: 1.1;
+  font-size: 0.8em;
+}
+
+.dsp-scorecell__clock .clock-phase {
+  font-size: 0.75em;
+  letter-spacing: 0.06em;
+}
+
 /* A live row stays findable when the wall is showing only the table (or the
    band has scrolled off): tint the full row, not a single edge. */
 .dsp-table--fixtures tr.dsp-row--live > td {
@@ -1462,15 +1515,105 @@
 }
 
 @media (max-width: 760px) {
-  /* A phone is not a projector: the headline sizes come down, and the running
-     order drops its field column rather than wrapping every row. */
+  /* A phone is not a projector: the headline sizes come down. The running
+     order becomes one card per game -- number, round and score on the top
+     line, the two teams below at full width, the field under them -- so
+     every column stays on screen without a sideward scroll. */
   .dsp__headline {
     font-size: calc(clamp(2.4rem, 18vw, 5rem) * var(--dsp-font-scale));
   }
 
-  .dsp-table--fixtures th:last-child,
-  .dsp-table--fixtures td:last-child {
+  .dsp-table--fixtures {
+    display: block;
+  }
+
+  .dsp-table--fixtures thead {
     display: none;
+  }
+
+  .dsp-table--fixtures tbody {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+
+  .dsp-table--fixtures tr {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      'num round score'
+      'match match match'
+      'field field field';
+    align-items: center;
+    gap: var(--space-1) var(--space-3);
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--surface);
+  }
+
+  .dsp-table--fixtures td {
+    padding: 0;
+    border: 0;
+  }
+
+  .dsp-table--fixtures td:nth-child(1) {
+    grid-area: num;
+  }
+
+  .dsp-table--fixtures td:nth-child(2) {
+    grid-area: round;
+    white-space: normal;
+    overflow: visible;
+  }
+
+  .dsp-table--fixtures td:nth-child(3) {
+    grid-area: match;
+  }
+
+  .dsp-table--fixtures td:nth-child(4) {
+    grid-area: score;
+    text-align: right;
+  }
+
+  .dsp-table--fixtures td:nth-child(5) {
+    grid-area: field;
+    display: block;
+    white-space: normal;
+    overflow: visible;
+  }
+
+  .dsp-table--fixtures tr.dsp-row--live {
+    border-color: var(--live);
+    background: color-mix(in srgb, var(--live) 10%, var(--surface));
+  }
+
+  .dsp-table--fixtures tr.dsp-row--live > td {
+    background: transparent;
+  }
+
+  /* The "now" band stacks on a phone: both team names get the top line at
+     full width, and the field, score, clock and state share the line below.
+     The box grows taller instead of squeezing the names into the state pill. */
+  .dsp-now__game {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .dsp-now__teams {
+    order: -1;
+    flex: 1 1 100%;
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+    line-height: 1.2;
+  }
+
+  .dsp-now__game > .disp-state {
+    margin-left: auto;
+    gap: 5px;
+    padding: 2px 6px;
+    letter-spacing: 0.08em;
   }
 }
 

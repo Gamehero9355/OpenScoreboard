@@ -2332,7 +2332,14 @@ export const COMMANDS = {
   'tournament.complete': {
     permission: 'admin',
     fieldScoped: false,
-    validate: () => valid({}),
+    validate: (payload) => {
+      const raw = obj(payload).fieldId;
+      const fieldId = raw === undefined ? undefined : asFieldId(raw);
+
+      if (raw !== undefined && !fieldId) return invalid('fieldId must be a playing field ("1".."8")');
+
+      return valid({ fieldId });
+    },
   },
   'bracket.generate': {
     permission: 'admin',

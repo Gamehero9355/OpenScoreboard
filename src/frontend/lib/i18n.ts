@@ -124,6 +124,10 @@ const en = {
   'home.fieldCodeHintGuest': 'Ask the host for the control link of the field you are running.',
   'home.allAddresses': 'All addresses on this host',
   'home.lastUpdate': 'Last update from host {time}',
+  'home.publicPage': 'Public page (Cloudflare)',
+  'home.publicPageHint':
+    'Scan this code to open the public page on a phone. It shows the tournament to spectators outside the hall.',
+  'home.publicPageSetup': 'Turn on Public Sync in Settings to get a QR code for the Cloudflare page:',
 
   /* --- connection --- */
   'conn.connecting': 'Connecting',
@@ -706,6 +710,9 @@ const en = {
   'custom.shootoutShort': '4 Meterschießen',
   'custom.shootoutPickPrompt': 'Who won the 4-metre shootout? Pick the winner below.',
   'custom.shootoutBody': 'Still level after the Verlängerung. Choose the shootout winner to decide the place.',
+  'custom.shootoutConfirmBody':
+    'Record the 4-metre shootout now? The current score {a}:{b} is saved as the shootout result. The game stays open until you finish it.',
+  'custom.shootoutConfirmAction': 'Record 4-meter shootout',
   'host.customStructure': 'Groups & rounds',
   'setup.custom.err.groupCount': 'Add at least one group with two teams.',
   'setup.custom.err.groupName': 'Every group needs a name.',
@@ -1815,6 +1822,10 @@ const de: Record<MessageKey, string> = {
   'home.fieldCodeHintGuest': 'Die Turnierleitung nach dem Bedienlink des eigenen Platzes fragen.',
   'home.allAddresses': 'Alle Adressen dieses Hosts',
   'home.lastUpdate': 'Letzte Aktualisierung vom Host {time}',
+  'home.publicPage': 'Öffentliche Seite (Cloudflare)',
+  'home.publicPageHint':
+    'Diesen Code scannen, um die öffentliche Seite auf einem Telefon zu öffnen. Sie zeigt das Turnier für Zuschauer außerhalb der Halle.',
+  'home.publicPageSetup': 'Public Sync in den Einstellungen einschalten, um einen QR-Code für die Cloudflare-Seite zu erhalten:',
 
   /* --- connection --- */
   'conn.connecting': 'Verbinde',
@@ -2414,6 +2425,9 @@ const de: Record<MessageKey, string> = {
   'custom.shootoutShort': '4-Meter-Schießen',
   'custom.shootoutPickPrompt': 'Wer hat das 4-Meter-Schießen gewonnen? Wähle unten den Sieger.',
   'custom.shootoutBody': 'Nach der Verlängerung immer noch Gleichstand. Schießsieger wählen, um den Platz zu entscheiden.',
+  'custom.shootoutConfirmBody':
+    'Jetzt das 4-Meter-Schießen eintragen? Der aktuelle Stand {a}:{b} wird als Schießergebnis gespeichert. Das Spiel bleibt offen, bis du es beendest.',
+  'custom.shootoutConfirmAction': '4-Meter-Schießen eintragen',
   'host.customStructure': 'Gruppen & Runden',
   'setup.custom.err.groupCount': 'Mindestens eine Gruppe mit zwei Mannschaften anlegen.',
   'setup.custom.err.groupName': 'Jede Gruppe braucht einen Namen.',

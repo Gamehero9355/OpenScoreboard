@@ -6,8 +6,9 @@
  * copyable, and it has a QR code next to it so a phone can join in one scan
  * without anyone typing an IP address.
  */
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { JoinLink } from '../../shared/types';
+import { isRecord, isString } from '../../shared/types';
 import { fieldIds, fieldName, isRealMatch, nameOf } from '../../shared/matchUtils';
 import { computeResults } from '../../shared/stats';
 import { live } from '../lib/live';
@@ -15,9 +16,10 @@ import { useLive, useNow } from '../lib/hooks';
 import { useI18n } from '../lib/useI18n';
 import { Link, navigate } from '../lib/router';
 import { Badge, Button, CopyableUrl, Panel } from '../components/primitives';
-import { JoinCard, QrGallery } from '../components/QrPanel';
+import { JoinCard, QrCode, QrGallery } from '../components/QrPanel';
 import { IconBracket, IconQr, IconTrophy, IconUsers, IconWifi, IconWifiOff } from '../components/icons';
-import { relativeTime } from '../lib/util';
+import { relativeTime, tokenHeader } from '../lib/util';
+import { resolveAccess } from '../lib/token';
 
 export function HomePage() {
   const snapshot = useLive();
@@ -32,6 +34,60 @@ export function HomePage() {
   const address = network?.url ?? window.location.origin;
 
   const roleName = role === 'admin' ? t('role.admin') : role === 'operator' ? t('role.operator') : t('role.spectator');
+
+  const [publicPage, setPublicPage] = useState<string | null>(null);
+  const [publicChecked, setPublicChecked] = useState(false);
+
+  // The public page address lives in the Public Sync settings, which only the
+  // host can read. Poll it here so the QR code follows a settings change
+  // without a reload of the home screen.
+  useEffect(() => {
+    if (!isAdmin) return;
+
+    let cancelled = false;
+
+    const read = async (): Promise<void> => {
+      try {
+        const response = await fetch('/api/public-sync/status', {
+          headers: { ...tokenHeader(resolveAccess().token) },
+        });
+
+        if (!response.ok) {
+          if (!cancelled) setPublicChecked(true);
+
+          return;
+        }
+
+        const body: unknown = await response.json();
+
+        if (cancelled) return;
+
+        if (!isRecord(body)) {
+          setPublicChecked(true);
+
+          return;
+        }
+
+        const raw = isRecord(body.status) ? body.status : body;
+        const enabled = raw.enabled === true;
+        const endpoint = isString(raw.endpoint) ? raw.endpoint : '';
+        const tournamentId = isString(raw.tournamentId) ? raw.tournamentId : '';
+
+        setPublicPage(enabled ? publicPageUrl(endpoint, tournamentId) : null);
+        setPublicChecked(true);
+      } catch {
+        if (!cancelled) setPublicChecked(true);
+      }
+    };
+
+    void read();
+    const timer = window.setInterval(() => void read(), 10_000);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [isAdmin]);
 
   const startDemo = async () => {
     setBusy(true);
@@ -243,6 +299,28 @@ export function HomePage() {
               <p className="hint">{isAdmin ? t('home.fieldCodeHint') : t('home.fieldCodeHintGuest')}</p>
             </div>
 
+            {isAdmin ? (
+              <div className="stack g3">
+                <span className="tiny dim">{t('home.publicPage')}</span>
+                {publicPage ? (
+                  <>
+                    <QrCode
+                      text={publicPage}
+                      size={220}
+                      compact
+                      alt={t('qr.alt', { label: t('home.publicPage') })}
+                    />
+                    <CopyableUrl url={publicPage} label={t('action.copy')} />
+                    <p className="hint">{t('home.publicPageHint')}</p>
+                  </>
+                ) : publicChecked ? (
+                  <p className="hint">
+                    {t('home.publicPageSetup')} <Link to="/settings">{t('settings.publicSync')}</Link>.
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
+
             {links.length > 1 ? <QrGallery links={orderedSidebarLinks(links)} max={6} /> : null}
 
             {network?.allIps && network.allIps.length > 1 ? (
@@ -299,6 +377,23 @@ function orderedSidebarLinks(links: JoinLink[]): JoinLink[] {
   return [...links]
     .filter((link) => link.purpose !== 'general' && !link.purpose.startsWith('display-') && !link.purpose.startsWith('field-'))
     .sort((a, b) => rank(a.purpose) - rank(b.purpose));
+}
+
+/** Turn the ingest endpoint into the public page address for one channel. */
+function publicPageUrl(endpoint: string, tournamentId: string): string | null {
+  if (!endpoint || !tournamentId) return null;
+
+  try {
+    const base = new URL(endpoint);
+    base.pathname = '/';
+    base.hash = '';
+    base.search = '';
+    base.searchParams.set('syncId', tournamentId);
+
+    return base.toString();
+  } catch {
+    return null;
+  }
 }
 
 function formatUptime(seconds: number): string {

@@ -2576,17 +2576,11 @@
 }
 
 /* Results tab, games list.
-   The score lives inside the fixture cell rather than in a column of its own.
-   A results table stretched across a projector gives every pixel of slack to its
-   widest column, so a separate score column drifted half a screen away from the
-   two teams it belonged to and the row stopped reading as one line. Held
-   together in one cell it stays welded to its fixture at any width.
-
-   The fixture names get a minimum width so the scores still line up as a
-   column. Without it every score started wherever its own team names ended,
-   and a 4:4 two rows below a 1:0 read as belonging to a different match. A
-   minimum rather than a fixed width, so a long club name widens its own row
-   instead of being cut off mid-word. */
+   The score has its own column with a "Score" heading, right-aligned beside
+   the teams. Its width follows the widest score, so every result stacks in one
+   straight vertical line instead of floating in the leftover space after the
+   team names. The fixture names keep a minimum width so a long club name widens
+   its own row instead of being cut off mid-word. */
 .rb-games {
   min-width: 40rem;
 }
@@ -2632,32 +2626,23 @@
   flex: none;
   color: var(--text-faint);
 }
-.rb-games__score {
-  /* The score floats centred in the space between the fixture and the state
-     badge -- the middle of the row, not glued to the badge column on the
-     right. Same 24px height as the pill beside it, so the two still share one
-     centreline; rows without a score keep the same centred slot, so nothing
-     shifts between rows. */
-  flex: 1 1 auto;
-  min-width: 0;
-  min-height: 24px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+.rb-games__scorecell {
   white-space: nowrap;
+  text-align: right;
+  vertical-align: middle;
+}
+
+.rb-games__score {
   font-variant-numeric: tabular-nums;
   font-weight: 800;
 }
 
-/* The badge column: one width for every state, centred. The pill follows the
-   score slot, so equal badge widths are what make the pills' left edges -- and
-   with them the score beside them -- stack in one vertical line down the
-   table; "Halftime" is wider than "Ready" and would otherwise shove every
-   score sideways by its own difference. */
-.rb-games .badge {
-  flex: none;
-  min-width: 6.5rem;
-  justify-content: center;
+/* Badges in the score cell (state, decision, shootout) sit right after the
+   score on the same line, so the score itself never shifts between rows. */
+.rb-games__scorecell .badge,
+.rb-games__scorecell .rb-tag {
+  margin-left: var(--space-2);
+  vertical-align: middle;
 }
 
 /* The score the teams had when the half ended, beside the final one.
@@ -4794,6 +4779,46 @@ button.setup-shelf__name--link:hover {
   }
 }
 
+/* Switching fields on the public site slides the new field's content in from
+   the side it sits on in the menu. The wrapper carries the animation, and the
+   page remounts it per field so every switch replays the slide. */
+.public-field-slide {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  animation: public-field-slide-in 260ms var(--ease) both;
+}
+.public-field-slide--left {
+  animation-name: public-field-slide-in-left;
+}
+
+@keyframes public-field-slide-in {
+  from {
+    opacity: 0;
+    transform: translateX(28px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes public-field-slide-in-left {
+  from {
+    opacity: 0;
+    transform: translateX(-28px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .public-field-slide {
+    animation: none;
+  }
+}
+
 /* The place badge in the public final-places list. The ordinal sat tight
    against its oval border, so it gets a little more room above and below and
    a minimum width, which also keeps 1st, 2nd and 10th the same size. */
@@ -4803,8 +4828,44 @@ button.setup-shelf__name--link:hover {
   justify-content: center;
 }
 
+/* On a phone the four public field tabs sit in two rows of two: every label
+   stays whole and visible instead of the last one being clipped at the edge. */
+@media (max-width: 560px) {
+  .public-tabs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    overflow: visible;
+  }
+
+  .public-tabs button {
+    flex: none;
+    min-width: 0;
+    padding-inline: var(--space-2);
+    text-align: center;
+  }
+}
+
 /* The final-places panel is flush, so its rows needed their own inset: without
    it the place numbers touched the panel border. */
 .place-list {
   padding: var(--space-3);
+}
+
+/* A place row wraps on a phone instead of running past the panel edge: the
+   team gives way and breaks long names, and the source note drops under it
+   when both no longer fit on one line. */
+.place-list__row {
+  flex-wrap: wrap;
+  row-gap: var(--space-1);
+  min-width: 0;
+}
+
+.place-list__team {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.place-list__source {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }

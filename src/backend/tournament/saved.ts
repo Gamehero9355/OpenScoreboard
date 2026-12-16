@@ -28,9 +28,17 @@ import {
   type SavedTournamentEntry,
   type SavedTournamentLibrary,
   type SavedTournamentSetup,
+  type StandingStatus,
   type TournamentState,
 } from '../../shared/types';
-import { computeResults, type FinalPlace, type ParticipantStats, type TournamentResults } from '../../shared/stats';
+import {
+  computeResults,
+  type FinalPlace,
+  type GroupStatRow,
+  type GroupStats,
+  type ParticipantStats,
+  type TournamentResults,
+} from '../../shared/stats';
 import { EngineError } from '../util/errors';
 import { isRecordKeySafe } from '../../shared/protocol';
 import { isBoolean, isFieldId, isNumber, isRecord, isString } from '../../shared/types';
@@ -805,6 +813,12 @@ export function importTournamentSetups(
  * that cannot be made sense of are dropped rather than refusing to start, so a
  * hand-edited file can never take the whole scoreboard down with it.
  */
+function parseStandingStatus(raw: JsonValue | undefined): StandingStatus {
+  if (raw === 'qualified' || raw === 'playoff' || raw === 'tied' || raw === 'eliminated') return raw;
+
+  return 'open';
+}
+
 /** Rebuild the statistics archived with a finished event from an untrusted file. */
 function sanitiseArchivedResults(value: JsonValue | undefined): TournamentResults | null {
   if (!isRecord(value) || !Array.isArray(value.rows)) return null;
@@ -853,6 +867,54 @@ function sanitiseArchivedResults(value: JsonValue | undefined): TournamentResult
       })
     : undefined;
 
+  // Group tables archived with the event. Older entries have none, and a
+  // hand-edited row that cannot be read is dropped instead of shown.
+  const groups: GroupStats[] | undefined = Array.isArray(value.groups)
+    ? value.groups.flatMap((raw) => {
+        if (!isRecord(raw) || !Array.isArray(raw.rows)) return [];
+        const groupId = isString(raw.groupId) ? raw.groupId : '';
+        const groupName = isString(raw.groupName) ? raw.groupName : '';
+
+        if (!groupId || !groupName) return [];
+        const rows: GroupStatRow[] = [];
+
+        for (const rawRow of raw.rows) {
+          if (!isRecord(rawRow)) continue;
+          const teamId = isString(rawRow.teamId) ? rawRow.teamId : '';
+          const name = isString(rawRow.name) ? rawRow.name : '';
+
+          if (!teamId || !name) continue;
+
+          rows.push({
+            teamId,
+            name,
+            played: num(rawRow.played),
+            won: num(rawRow.won),
+            drawn: num(rawRow.drawn),
+            lost: num(rawRow.lost),
+            goalsFor: num(rawRow.goalsFor),
+            goalsAgainst: num(rawRow.goalsAgainst),
+            goalDiff: num(rawRow.goalDiff),
+            points: num(rawRow.points),
+            rank: num(rawRow.rank),
+            status: parseStandingStatus(rawRow.status),
+            note: isString(rawRow.note) ? rawRow.note : null,
+          });
+        }
+
+        if (rows.length === 0) return [];
+
+        return [
+          {
+            groupId,
+            groupName,
+            phaseName: isString(raw.phaseName) ? raw.phaseName : null,
+            rows,
+          },
+        ];
+      })
+    : undefined;
+
   const results: TournamentResults = {
     tournamentName: isString(value.tournamentName) ? value.tournamentName : '',
     status: isString(value.status) ? value.status : 'COMPLETED',
@@ -867,6 +929,8 @@ function sanitiseArchivedResults(value: JsonValue | undefined): TournamentResult
   };
 
   if (finalPlaces) results.finalPlaces = finalPlaces;
+
+  if (groups && groups.length > 0) results.groups = groups;
 
   return results;
 }

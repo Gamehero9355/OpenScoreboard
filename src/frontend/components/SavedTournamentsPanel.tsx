@@ -21,6 +21,7 @@ import type { SavedTournamentCategory, SavedTournamentEntry, SavedTournamentLibr
 import type { TournamentResults } from '../../shared/stats';
 import { live } from '../lib/live';
 import { savedSetupFacts, savedSetupLabel, savedSetupSummary, savedSetups } from '../lib/saved';
+import { standingStatusLabel } from '../lib/radball';
 import { asTranslate, useI18n } from '../lib/useI18n';
 import { cx, downloadBlob, formatDateTime } from '../lib/util';
 import { SavedSetupTransfer } from './SavedSetupTransfer';
@@ -431,6 +432,77 @@ function FinishedStatsDialog({
               ))}
             </div>
           </Panel>
+        ) : null}
+        {results.groups?.length ? (
+          <div className="stack g2">
+            <h3 className="label">{t('results.groupStatistics')}</h3>
+            <div className="scroll" style={{ maxHeight: '40vh' }}>
+              <div className="stack g3">
+                {results.groups.map((group) => (
+                  <Panel
+                    key={group.groupId}
+                    title={group.phaseName ? `${group.phaseName} · ${group.groupName}` : group.groupName}
+                    flush
+                  >
+                    <table className="table">
+                      <thead>
+                        <tr>
+                          <th className="num">#</th>
+                          <th>{t('results.team')}</th>
+                          <th className="num" title={t('results.played')}>
+                            MP
+                          </th>
+                          <th className="num" title={t('results.won')}>
+                            W
+                          </th>
+                          <th className="num" title={t('results.drawn')}>
+                            D
+                          </th>
+                          <th className="num" title={t('results.lost')}>
+                            L
+                          </th>
+                          <th className="num" title={t('results.for')}>
+                            GF
+                          </th>
+                          <th className="num" title={t('results.against')}>
+                            GA
+                          </th>
+                          <th className="num" title={t('results.diff')}>
+                            GD
+                          </th>
+                          <th className="num" title={t('results.pts')}>
+                            PTS
+                          </th>
+                          <th>{t('radball.statusColumn')}</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {group.rows.map((row) => (
+                          <tr key={row.teamId}>
+                            <td className="num tnum">{row.rank}</td>
+                            <td>
+                              <strong>{row.name}</strong>
+                            </td>
+                            <td className="num tnum">{row.played}</td>
+                            <td className="num tnum">{row.won}</td>
+                            <td className="num tnum">{row.drawn}</td>
+                            <td className="num tnum">{row.lost}</td>
+                            <td className="num tnum">{row.goalsFor}</td>
+                            <td className="num tnum">{row.goalsAgainst}</td>
+                            <td className="num tnum">
+                              {row.goalDiff > 0 ? `+${row.goalDiff}` : row.goalDiff}
+                            </td>
+                            <td className="num tnum">{row.points}</td>
+                            <td className="rb-status">{row.note ?? standingStatusLabel(row, asTranslate(t))}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </Panel>
+                ))}
+              </div>
+            </div>
+          </div>
         ) : null}
         <div className="scroll" style={{ maxHeight: '50vh' }}>
           <table className="table">

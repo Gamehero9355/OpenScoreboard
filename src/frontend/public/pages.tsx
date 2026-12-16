@@ -6,9 +6,9 @@
  * state to the same presentational components the local spectator pages use.
  * No page renders a control, a form or a command.
  */
-import { useMemo, type JSX, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, type JSX, type ReactNode } from 'react';
 import type { FieldId, Match, TournamentState } from '../../shared/types';
-import { displayMessageFor, isOneOf, publicDisplayScreenOf } from '../../shared/types';
+import { isOneOf } from '../../shared/types';
 import { fieldDisplayName, logoOf, nameOf, ordinal } from '../../shared/matchUtils';
 import { gamesForResults } from '../lib/radball';
 import { useLocalStorage } from '../lib/hooks';
@@ -22,7 +22,6 @@ import { GamesTable } from '../components/GamesTable';
 import { usePublicClient, usePublicSnapshot } from './PublicTournamentProvider';
 import { publicFieldChoices, publicPlaceRows, stateFromPublic, withQuery, type PublicFieldChoice } from './model';
 import type { PublicPlace } from '../../shared/publicSync';
-import { PublicScoreboards } from './PublicScoreboards';
 
 function usePublicState(): TournamentState | null {
   const { publicState } = usePublicSnapshot();
@@ -182,6 +181,16 @@ export function PublicFieldPage({ fieldId }: { fieldId: FieldId | null }): JSX.E
     [state],
   );
 
+  // Switching fields slides the new field's content in from the side it sits
+  // on in the menu: later fields enter from the right, earlier ones from the left.
+  const fieldIndex = choices.findIndex((candidate) => candidate.fieldId === choice?.fieldId);
+  const previousIndex = useRef(fieldIndex);
+  const slideLeft = fieldIndex < previousIndex.current;
+
+  useEffect(() => {
+    previousIndex.current = fieldIndex;
+  }, [fieldIndex]);
+
   if (!publicState) return <Shell><PublicLoading /></Shell>;
 
   if (!state || !choice) {
@@ -192,49 +201,36 @@ export function PublicFieldPage({ fieldId }: { fieldId: FieldId | null }): JSX.E
     );
   }
 
-  const screen = publicDisplayScreenOf(state.settings);
-
   return (
     <Shell>
-      <PageHeader
-        title={fieldDisplayName(choice.fieldName, choice.fieldId, asTranslate(t))}
-        chips={
-          <>
-            <Badge tone="info">{choice.tournamentName}</Badge>
-            {choice.live ? <Badge tone="live">{t('conn.live')}</Badge> : null}
-          </>
-        }
-      />
+      <div
+        key={choice.fieldId}
+        className={cx('public-field-slide', slideLeft && 'public-field-slide--left')}
+      >
+        <PageHeader
+          title={fieldDisplayName(choice.fieldName, choice.fieldId, asTranslate(t))}
+          chips={
+            <>
+              <Badge tone="info">{choice.tournamentName}</Badge>
+              {choice.live ? <Badge tone="live">{t('conn.live')}</Badge> : null}
+            </>
+          }
+        />
 
-      {screen === 'scores' || screen === 'switch' ? (
-        <div className={cx('disp', 'disp--single')}>
-          <PublicScoreboards state={state} fieldIds={[choice.fieldId]} />
+        <div className="segmented public-tabs" role="group" aria-label={t('public.fields')}>
+          <button type="button" aria-pressed={tab === 'schedule'} onClick={() => setStored('schedule')}>
+            {t('display.screen.results')}
+          </button>
+          <button type="button" aria-pressed={tab === 'standings'} onClick={() => setStored('standings')}>
+            {t('nav.standings')}
+          </button>
+          <button type="button" aria-pressed={tab === 'results'} onClick={() => setStored('results')}>
+            {t('nav.results')}
+          </button>
+          <button type="button" aria-pressed={tab === 'places'} onClick={() => setStored('places')}>
+            {t('custom.finalPlaces')}
+          </button>
         </div>
-      ) : (
-        <div className={cx('disp', 'disp--single')}>
-          <DisplayScreenView
-            screen={screen}
-            state={state}
-            message={displayMessageFor(state.settings, choice.fieldId)}
-            fieldIds={[choice.fieldId]}
-          />
-        </div>
-      )}
-
-      <div className="segmented" role="group" aria-label={t('public.fields')}>
-        <button type="button" aria-pressed={tab === 'schedule'} onClick={() => setStored('schedule')}>
-          {t('display.screen.results')}
-        </button>
-        <button type="button" aria-pressed={tab === 'results'} onClick={() => setStored('results')}>
-          {t('nav.results')}
-        </button>
-        <button type="button" aria-pressed={tab === 'places'} onClick={() => setStored('places')}>
-          {t('custom.finalPlaces')}
-        </button>
-        <button type="button" aria-pressed={tab === 'standings'} onClick={() => setStored('standings')}>
-          {t('nav.standings')}
-        </button>
-      </div>
 
       {tab === 'schedule' ? (
         <div className="dsp dsp--switch">
@@ -250,11 +246,12 @@ export function PublicFieldPage({ fieldId }: { fieldId: FieldId | null }): JSX.E
 
       {tab === 'places' ? <PublicFinalPlaces state={state} places={choice.places} /> : null}
 
-      {tab === 'standings' ? (
-        <div className="dsp dsp--switch">
-          <DisplayScreenView screen="standings" state={state} />
-        </div>
-      ) : null}
+        {tab === 'standings' ? (
+          <div className="dsp dsp--switch">
+            <DisplayScreenView screen="standings" state={state} />
+          </div>
+        ) : null}
+      </div>
     </Shell>
   );
 }
@@ -271,8 +268,8 @@ function PublicFinalPlaces({ state, places }: { state: TournamentState; places: 
       ) : (
         <div className="stack g1 place-list">
           {rows.map((row) => (
-            <div key={row.place} className="row g3 between">
-              <span className="row g2">
+            <div key={row.place} className="row g3 between place-list__row">
+              <span className="row g2 place-list__team">
                 <span className="badge badge--place tnum">{ordinal(row.place)}</span>
                 {row.teamId ? (
                   <CrestWithName logo={logoOf(state, row.teamId)} name={nameOf(state, row.teamId)} size="sm" />
@@ -280,7 +277,7 @@ function PublicFinalPlaces({ state, places }: { state: TournamentState; places: 
                   <span className="faint">{t('radball10.tbd')}</span>
                 )}
               </span>
-              {row.source ? <span className="tiny faint">{row.source}</span> : null}
+              {row.source ? <span className="tiny faint place-list__source">{row.source}</span> : null}
             </div>
           ))}
         </div>
