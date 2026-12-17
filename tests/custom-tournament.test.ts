@@ -22,7 +22,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { TournamentState } from '../src/shared/types';
 import { computeResults } from '../src/shared/stats';
 import { adminCtx, createTestStore, playMatch, run, type TestStore } from './helpers';
-import { createTournament, resetTournament, type CreateTournamentInput } from '../src/backend/tournament/engine';
+import { createTournament, resetTournament, setGroupOrder, type CreateTournamentInput } from '../src/backend/tournament/engine';
 import {
   assignMatchToField,
   endHalf,
@@ -549,16 +549,110 @@ describe('custom tournament', () => {
       [a2, a3],
     ]);
 
+    const tiedIds = (): string[] =>
+      (test.store.state.custom?.tables[groupA] ?? [])
+        .filter((row) => row.status === 'tied')
+        .map((row) => row.teamId)
+        .sort();
+
+    expect(tiedIds()).toEqual([a1, a2, a3].sort());
+
     run(test.store, ctx, (s, c, mut) => {
       resolveCustomTieBreak(s, { groupId: groupA, winnerId: a2 ?? '', loserId: a1 ?? '' }, c, mut);
     });
     expect(pendingCustomTies(test.store.state).map((tie) => [tie.aId, tie.bId])).toEqual([[a2, a3]]);
+    // Only the two teams of the open pair stay flagged; the outer pair needs no game.
+    expect(tiedIds()).toEqual([a2, a3].sort());
 
     run(test.store, ctx, (s, c, mut) => {
       resolveCustomTieBreak(s, { groupId: groupA, winnerId: a3 ?? '', loserId: a2 ?? '' }, c, mut);
     });
     expect(pendingCustomTies(test.store.state)).toEqual([]);
+    expect(tiedIds()).toEqual([]);
     expect(test.store.state.custom?.rankings[groupA]).toEqual([a3, a2, a1]);
+  });
+
+  it('clears the tied flags when the two shootouts leave the same row order', async () => {
+    const test = await makeStore();
+    createCustom(test.store, customInput(['A1', 'A2', 'A3', 'B1', 'B2', 'B3']));
+
+    // A level round robin: all three teams on 2 points with the same goals.
+    for (const [a, b] of [
+      ['A1', 'A2'],
+      ['A1', 'A3'],
+      ['A2', 'A3'],
+    ] as const) {
+      playMatch(test.store, gameBySides(test.store.state, a, b), '1', 1, 1);
+    }
+
+    playGroupB(test.store);
+
+    const groupA = test.store.state.custom?.groupOrder[0] ?? '';
+    const [a1, a2, a3] = ['A1', 'A2', 'A3'].map((name) => nameToId(test.store.state, name));
+    const ctx = adminCtx(test.store);
+
+    run(test.store, ctx, (s, c, mut) => {
+      resolveCustomTieBreak(s, { groupId: groupA, winnerId: a1 ?? '', loserId: a2 ?? '' }, c, mut);
+    });
+    expect(test.store.state.custom?.tables[groupA]?.map((row) => row.teamId)).toEqual([a1, a3, a2]);
+
+    // A3 beats A2: the order stays A1, A3, A2, and both shootouts are answered.
+    run(test.store, ctx, (s, c, mut) => {
+      resolveCustomTieBreak(s, { groupId: groupA, winnerId: a3 ?? '', loserId: a2 ?? '' }, c, mut);
+    });
+
+    const rows = test.store.state.custom?.tables[groupA] ?? [];
+
+    expect(rows.map((row) => row.teamId)).toEqual([a1, a3, a2]);
+    expect(rows.some((row) => row.status === 'tied')).toBe(false);
+    expect(pendingCustomTies(test.store.state)).toEqual([]);
+    expect(test.store.state.custom?.rankings[groupA]).toEqual([a1, a3, a2]);
+  });
+
+  it('lets the admin set a group order by hand and return to automatic', async () => {
+    const test = await makeStore();
+    createCustom(test.store, customInput(['A1', 'A2', 'A3', 'B1', 'B2', 'B3']));
+    playTiedGroupA(test.store);
+    playGroupB(test.store);
+
+    const state = test.store.state;
+    const groupA = state.custom?.groupOrder[0] ?? '';
+    const [a1, a2, a3] = ['A1', 'A2', 'A3'].map((name) => nameToId(state, name));
+    const ctx = adminCtx(test.store);
+
+    // The level group is still waiting for its shootout and has no ranking.
+    expect(pendingCustomTies(state).map((tie) => tie.groupId)).toEqual([groupA]);
+    expect(state.custom?.rankings[groupA]).toBeUndefined();
+
+    run(test.store, ctx, (s, c, mut) => {
+      setGroupOrder(s, { groupId: groupA, teamIds: [a3 ?? '', a2 ?? '', a1 ?? ''] }, c, mut);
+    });
+
+    const after = test.store.state;
+
+    expect(after.custom?.tables[groupA]?.map((row) => row.teamId)).toEqual([a3, a2, a1]);
+    expect(after.custom?.tables[groupA]?.map((row) => row.rank)).toEqual([1, 2, 3]);
+    expect(after.custom?.tables[groupA]?.every((row) => row.status !== 'tied')).toBe(true);
+    expect(pendingCustomTies(after)).toEqual([]);
+    expect(after.custom?.rankings[groupA]).toEqual([a3, a2, a1]);
+    // The semifinal that reads first place now names the team the admin put first.
+    expect(after.matches[findRoundGame(after, 'Semifinals', 0)]?.participantAId).toBe(a3);
+
+    // An incomplete order is refused before it can hide a team.
+    run(test.store, ctx, (s, c, mut) => {
+      expect(() => setGroupOrder(s, { groupId: groupA, teamIds: [a1 ?? ''] }, c, mut)).toThrow(/every team/);
+    });
+
+    // Clearing the override returns the table and the ranking to the engine.
+    run(test.store, ctx, (s, c, mut) => {
+      setGroupOrder(s, { groupId: groupA, teamIds: null }, c, mut);
+    });
+
+    const restored = test.store.state;
+
+    expect(restored.custom?.rankings[groupA]).toBeUndefined();
+    expect(pendingCustomTies(restored).map((tie) => tie.groupId)).toEqual([groupA]);
+    expect(restored.custom?.tables[groupA]?.some((row) => row.status === 'tied')).toBe(true);
   });
 
   it('keeps a shootout answer across a store close and re-open', async () => {
@@ -596,6 +690,47 @@ describe('custom tournament', () => {
 
     expect(reopened.state.custom?.tieBreaks).toEqual(before?.tieBreaks);
     expect(pendingCustomTies(reopened.state)).toEqual([]);
+  });
+
+  it('clears a stale tied flag when a saved table is loaded again', async () => {
+    const test = await makeStore();
+    createCustom(test.store, customInput(['A1', 'A2', 'A3', 'B1', 'B2', 'B3']));
+    playTiedGroupA(test.store);
+    playGroupB(test.store);
+
+    const groupA = test.store.state.custom?.groupOrder[0] ?? '';
+    const [a1, a2, a3] = ['A1', 'A2', 'A3'].map((name) => nameToId(test.store.state, name));
+    const ctx = adminCtx(test.store);
+
+    run(test.store, ctx, (s, c, mut) => {
+      resolveCustomTieBreak(s, { groupId: groupA, winnerId: a1 ?? '', loserId: a2 ?? '' }, c, mut);
+    });
+
+    // Simulate a snapshot saved by the old build, which kept the tied flags.
+    for (const row of test.store.state.custom?.tables[groupA] ?? []) row.status = 'tied';
+
+    const dir = test.dir;
+
+    await test.store.flush();
+    await test.store.adapter.close();
+    stores.length = 0;
+
+    const reopened = await TournamentStore.open(dir);
+
+    stores.push({
+      store: reopened,
+      dir,
+      dispose: async () => {
+        await reopened.flush();
+        await reopened.adapter.close();
+      },
+    });
+
+    const rows = reopened.state.custom?.tables[groupA] ?? [];
+
+    expect(rows.map((row) => row.teamId)).toEqual([a1, a2, a3]);
+    expect(rows.some((row) => row.status === 'tied')).toBe(false);
+    expect(reopened.state.custom?.rankings[groupA]).toEqual([a1, a2, a3]);
   });
 
   it('removes a waiting game and cleans the feeder wiring, but not a finished one', async () => {

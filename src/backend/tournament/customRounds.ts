@@ -30,6 +30,7 @@ import { isNumber, isRecord, isString, type JsonValue } from '../../shared/types
 import type { CustomCreateInput, CustomSlotInput } from '../../shared/commands';
 import {
   canRecordOvertime,
+  compareCustomFallback,
   compareCustomRows,
   customGroupComplete,
   customOvertimeSeconds,
@@ -38,6 +39,7 @@ import {
   pendingCustomTies,
 } from '../../shared/customTies';
 import { EngineError } from '../util/errors';
+import { applyGroupOrder, isValidGroupOrder } from '../../shared/standingOrder';
 import { updateScore } from './scoring';
 import { resolveBracket } from './resolve';
 import {
@@ -320,6 +322,7 @@ export function createCustomTournament(
     places: [],
     issues: [],
     tieBreaks: [],
+    manualOrders: {},
   };
   mut.custom = true;
 
@@ -448,23 +451,43 @@ export function computeCustomGroupTable(state: TournamentState, groupId: string)
 
   for (const row of rows.values()) row.goalDiff = row.goalsFor - row.goalsAgainst;
 
-  // A level pair the host has not settled with a shootout yet is flagged in
-  // the table, so the standings say "tied" instead of quietly showing a roster-
-  // ordered placement that is about to change.
   const all = [...rows.values()];
+  const manual = custom.manualOrders?.[groupId];
+
+  // A host-set order is the ranking. It also settles any tie the admin chose
+  // to order by hand, so no row is marked as waiting for a shootout.
+  if (isValidGroupOrder(group.teamIds, manual)) {
+    const sorted = applyGroupOrder(all, manual);
+
+    sorted.forEach((row, index) => {
+      row.rank = index + 1;
+    });
+
+    return sorted;
+  }
+
+  // Only the pairs the host still has to settle are flagged in the table, and
+  // those are the adjacent level pairs in fallback order (the same list
+  // `pendingCustomTies` asks for). In a three-way tie the two adjacent
+  // shootouts settle the order by net wins; the outer pair has no game of its
+  // own, so a missing direct answer must not keep its rows marked as tied.
+  const played = all.filter((row) => row.played > 0).sort((a, b) => compareCustomFallback(state, a, b));
+  const pending = new Set<string>();
+
+  for (let index = 0; index + 1 < played.length; index += 1) {
+    const a = played[index];
+    const b = played[index + 1];
+
+    if (!a || !b || !needsCustomShootout(a, b)) continue;
+
+    if (hasCustomTieBreak(state, groupId, a.teamId, b.teamId)) continue;
+
+    pending.add(a.teamId);
+    pending.add(b.teamId);
+  }
 
   for (const row of all) {
-    if (!row.played) continue;
-
-    const level = all.some(
-      (other) =>
-        other !== row &&
-        other.played > 0 &&
-        needsCustomShootout(row, other) &&
-        !hasCustomTieBreak(state, groupId, row.teamId, other.teamId),
-    );
-
-    if (level) row.status = 'tied';
+    if (pending.has(row.teamId)) row.status = 'tied';
   }
 
   const sorted = all.sort((a, b) => compareCustomRows(state, a, b));
@@ -478,6 +501,36 @@ export function computeCustomGroupTable(state: TournamentState, groupId: string)
 /* ------------------------------------------------------------------ */
 /* Recalculation                                                       */
 /* ------------------------------------------------------------------ */
+
+/**
+ * Re-derive the stored tables and published rankings of a custom tournament
+ * from the matches, without events or notifications. Runs when a saved
+ * snapshot is loaded (and after a backup restore): the numbers and the tied
+ * flags are derived state, so a snapshot written by an older version must not
+ * keep a settled tie marked as *Decision match required* forever.
+ */
+export function refreshCustomStandings(state: TournamentState): void {
+  const tournament = state.tournament;
+  const custom = state.custom;
+
+  if (!tournament || tournament.format !== 'custom-tournament' || !custom) return;
+
+  for (const groupId of custom.groupOrder) {
+    custom.tables[groupId] = computeCustomGroupTable(state, groupId);
+  }
+
+  const openTies = pendingCustomTies(state);
+
+  for (const groupId of custom.groupOrder) {
+    const order = (custom.tables[groupId] ?? []).map((row) => row.teamId);
+
+    if (customGroupComplete(state, groupId) && !openTies.some((tie) => tie.groupId === groupId) && order.length > 0) {
+      custom.rankings[groupId] = order;
+    } else {
+      delete custom.rankings[groupId];
+    }
+  }
+}
 
 /**
  * The one recalculation pass, run after every result, correction, removal and
@@ -571,7 +624,13 @@ function tablesEqual(a: StandingRow[], b: StandingRow[]): boolean {
       row.lost === other.lost &&
       row.goalsFor === other.goalsFor &&
       row.goalsAgainst === other.goalsAgainst &&
-      row.points === other.points
+      row.points === other.points &&
+      // The tied flag can clear while the order and numbers stay the same, so
+      // it has to be compared too or the stored table keeps asking for a
+      // shootout that was already played.
+      row.rank === other.rank &&
+      row.status === other.status &&
+      (row.note ?? '') === (other.note ?? '')
     );
   });
 }
@@ -963,6 +1022,19 @@ export function sanitiseCustomTournament(
       })
     : [];
 
+  const manualOrders: Record<string, string[]> = {};
+
+  if (isRecord(input.manualOrders)) {
+    for (const [groupId, raw] of Object.entries(input.manualOrders)) {
+      const group = groups[groupId];
+
+      if (!group || !Array.isArray(raw)) continue;
+      const order = raw.filter(isString);
+
+      if (isValidGroupOrder(group.teamIds, order)) manualOrders[groupId] = order;
+    }
+  }
+
   return {
     groups,
     groupOrder: Array.isArray(input.groupOrder) ? input.groupOrder.filter(isString) : [],
@@ -971,6 +1043,7 @@ export function sanitiseCustomTournament(
     places,
     issues: Array.isArray(input.issues) ? input.issues.filter(isString) : [],
     tieBreaks,
+    manualOrders,
   };
 }
 

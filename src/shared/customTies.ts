@@ -9,6 +9,7 @@
  */
 import type { Match, StandingRow, TournamentState } from './types';
 import { periodLeftSec } from './matchUtils';
+import { isValidGroupOrder } from './standingOrder';
 
 export interface CustomTie {
   groupId: string;
@@ -102,6 +103,9 @@ export function pendingCustomTies(state: TournamentState): CustomTie[] {
     const rows = custom.tables[groupId];
 
     if (!group || !rows || !customGroupComplete(state, groupId)) continue;
+
+    // A group whose order the admin set by hand has no open shootout pair.
+    if (isValidGroupOrder(group.teamIds, custom.manualOrders?.[groupId])) continue;
 
     const played = rows.filter((row) => row.played > 0).sort((a, b) => compareCustomFallback(state, a, b));
 

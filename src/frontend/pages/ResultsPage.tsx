@@ -207,7 +207,7 @@ export function ResultsPage() {
           <GamesTable state={state} games={games} />
         </Panel>
 
-        {showGroups ? <RadballStandings state={state} /> : null}
+        {showGroups ? <RadballStandings state={state} allowOrderEdit /> : null}
       </div>
     );
   }
@@ -265,8 +265,8 @@ export function ResultsPage() {
       <AbsentTeamsPanel state={state} />
 
       <div className="stack g4">
-        {state.custom && state.custom.groupOrder.length > 1 ? (
-          <CustomStandings state={state} />
+        {state.custom && state.custom.groupOrder.length > 0 ? (
+          <CustomStandings state={state} allowOrderEdit />
         ) : state.custom ? (
           <CustomFinalPlaces state={state} />
         ) : null}

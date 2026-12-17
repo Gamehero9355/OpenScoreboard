@@ -1424,6 +1424,39 @@ export const COMMANDS = {
     },
   },
   /**
+   * Change the team order of one group table from the Results tab. `teamIds`
+   * must name every team of the group once; null returns to the automatic
+   * order computed from the results.
+   */
+  'standings.order': {
+    permission: 'admin',
+    fieldScoped: false,
+    validate: (payload) => {
+      const p = obj(payload);
+      const groupId = reqId(p, 'groupId');
+
+      if (!groupId) return invalid('A group is required');
+
+      if (p.teamIds === null) return valid({ groupId, teamIds: null });
+
+      if (!Array.isArray(p.teamIds)) return invalid('teamIds must be an array or null');
+
+      if (p.teamIds.length > 512) return invalid('Too many teams');
+      const teamIds: string[] = [];
+
+      for (const raw of p.teamIds) {
+        const id = asString(raw, 64);
+
+        if (!id) return invalid('Every team id must be a non-empty string');
+        teamIds.push(id);
+      }
+
+      if (new Set(teamIds).size !== teamIds.length) return invalid('Duplicate team ids');
+
+      return valid({ groupId, teamIds });
+    },
+  },
+  /**
    * Record a Verlängerung on a level match. Available on every game, not just
    * custom placement games; the engine checks the level score and single use.
    */

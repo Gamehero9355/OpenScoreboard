@@ -12,7 +12,33 @@ claimed to do, not as a list of regressions that were shipped and later patched.
 
 ## [Unreleased]
 
+### Added
+
+- **The admin can change the team order of a group table on the Results tab.** Each group
+  table has up and down buttons on every row, and a group with a host-set order shows an
+  *Automatic order* button to return to the order computed from the results. The new order is
+  saved with the tournament, sets the table order and the published ranking, and feeds every
+  later round that reads a group place. It also settles the group's ties, so the rows no longer
+  ask for a decision match. The buttons only show for the admin on the Results tab; display
+  boards and spectator screens stay read-only.
+
 ### Fixed
+
+- **A saved group table is rebuilt when the tournament loads.** The stored tables and published
+  rankings of a custom tournament are derived data, so the server now recomputes them from the
+  matches at load and after a backup restore. A snapshot saved with a stale *Decision match
+  required* label clears as soon as the app starts, without waiting for the next result.
+
+- **A settled tie in a custom group always clears its *Decision match required* label.** When
+  both shootouts of a three-way tie were answered and the row order did not change, the stored
+  table was not refreshed because only its tied flag had changed. The table comparison now also
+  checks the rank, the status and the note, so the label clears as soon as the tie is settled.
+
+- **A three-way tie in a custom group clears after its two shootouts.** The group table
+  marked a team as *Decision match required* whenever it was level with any other team and had
+  no direct shootout against that team. In a three-way tie the host only plays the two adjacent
+  pairs, so the outer pair kept both of its rows marked after the ranking was already settled.
+  A row is now marked only while it belongs to a shootout pair that is still open.
 
 - **The public page fits a phone screen.** On a narrow screen the four field tabs sit in
   two rows of two, so the Final places tab is no longer clipped at the edge. The Final

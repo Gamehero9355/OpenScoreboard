@@ -31,6 +31,7 @@ import {
 import { EngineError } from '../util/errors';
 import { fieldIds, homeFieldOf, isLiveMatchState, tournamentFieldIds } from '../../shared/matchUtils';
 import { RADBALL_MIN_GROUP_SIZE } from '../../shared/radball10Structure';
+import { isValidGroupOrder } from '../../shared/standingOrder';
 import { mulberry32, shuffle } from '../util/ids';
 import type { CustomCreateInput } from '../../shared/commands';
 import { createCustomTournament, recalculateCustomTournament } from './customRounds';
@@ -2001,6 +2002,11 @@ export function resetTournament(state: TournamentState, ctx: Ctx, mut: Mutation)
   // the phase un-confirmed, so the six matches fall back to "waiting" until both
   // groups are genuinely finished again -- which is what §2 means by releasing
   // the groups on an explicit reset.
+  if (state.radball) {
+    state.radball.manualOrders = {};
+    mut.radball = true;
+  }
+
   if (state.radball?.ten) {
     state.radball.ten.final.status = 'PENDING';
     state.radball.ten.final.confirmed = false;
@@ -2018,6 +2024,7 @@ export function resetTournament(state: TournamentState, ctx: Ctx, mut: Mutation)
     state.custom.places = [];
     state.custom.issues = [];
     state.custom.tieBreaks = [];
+    state.custom.manualOrders = {};
     mut.custom = true;
   }
 
@@ -2030,6 +2037,72 @@ export function resetTournament(state: TournamentState, ctx: Ctx, mut: Mutation)
   recalculateRadball(state, ctx, mut);
   recalculateCustomTournament(state, ctx, mut);
   mut.urgency = 'immediate';
+}
+
+export interface GroupOrderInput {
+  groupId: string;
+  /** Every team of the group once, or null to return to the automatic order. */
+  teamIds: string[] | null;
+}
+
+/**
+ * Change the team order of one group table from the Results tab. The admin's
+ * order becomes the table order and the published ranking, so everything that
+ * reads a group position (advancement, placement games) follows it. Passing
+ * null drops the override and restores the order computed from the results.
+ */
+export function setGroupOrder(state: TournamentState, input: GroupOrderInput, ctx: Ctx, mut: Mutation): void {
+  const tournament = state.tournament;
+
+  if (!tournament) throw new EngineError('NO_TOURNAMENT', 'No tournament is loaded.');
+
+  if (tournament.format === 'custom-tournament' && state.custom) {
+    const group = state.custom.groups[input.groupId];
+
+    if (!group) throw new EngineError('NOT_FOUND', 'That group does not exist.');
+
+    if (input.teamIds === null) {
+      delete state.custom.manualOrders[input.groupId];
+    } else {
+      if (!isValidGroupOrder(group.teamIds, input.teamIds)) {
+        throw new EngineError('BAD_REQUEST', 'The order must list every team of the group exactly once.');
+      }
+
+      state.custom.manualOrders = { ...state.custom.manualOrders, [input.groupId]: [...input.teamIds] };
+    }
+
+    mut.custom = true;
+    mut.urgency = 'immediate';
+    pushEvent(mut, 'STANDINGS_UPDATED', { key: 'event.standingsRecalculated' });
+    recalculateCustomTournament(state, ctx, mut);
+
+    return;
+  }
+
+  if (tournament.format === 'radball' && state.radball) {
+    const group = state.radball.groups[input.groupId];
+
+    if (!group) throw new EngineError('NOT_FOUND', 'That group does not exist.');
+
+    if (input.teamIds === null) {
+      delete state.radball.manualOrders[input.groupId];
+    } else {
+      if (!isValidGroupOrder(group.teamIds, input.teamIds)) {
+        throw new EngineError('BAD_REQUEST', 'The order must list every team of the group exactly once.');
+      }
+
+      state.radball.manualOrders = { ...state.radball.manualOrders, [input.groupId]: [...input.teamIds] };
+    }
+
+    mut.radball = true;
+    mut.urgency = 'immediate';
+    pushEvent(mut, 'STANDINGS_UPDATED', { key: 'event.standingsRecalculated' });
+    recalculateRadball(state, ctx, mut);
+
+    return;
+  }
+
+  throw new EngineError('BAD_REQUEST', 'This tournament has no group table to order.');
 }
 
 export function setMatchParticipants(

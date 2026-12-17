@@ -50,6 +50,7 @@ import {
   resetTournament,
   setBracketSlot,
   setFieldNames,
+  setGroupOrder,
   setManualMatchRoundName,
   setMatchParticipants,
   updateParticipant,
@@ -672,6 +673,21 @@ export async function dispatchCommand(
               groupId: str(payload, 'groupId'),
               winnerId: str(payload, 'winnerId'),
               loserId: str(payload, 'loserId'),
+            },
+            c,
+            m,
+          );
+        });
+        break;
+      }
+
+      case 'standings.order': {
+        execute((s, c, m) => {
+          setGroupOrder(
+            s,
+            {
+              groupId: str(payload, 'groupId'),
+              teamIds: Array.isArray(payload.teamIds) ? strArray(payload, 'teamIds') : null,
             },
             c,
             m,

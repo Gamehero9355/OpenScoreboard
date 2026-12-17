@@ -304,6 +304,7 @@ function competitionFromPublic(snapshot: PublicSnapshotState): PublicCompetition
         places: standings.places,
         issues: [],
         tieBreaks: [],
+        manualOrders: {},
       },
     };
   }
@@ -363,6 +364,7 @@ function competitionFromPublic(snapshot: PublicSnapshotState): PublicCompetition
       groups,
       groupOrder,
       tables: standings.tables,
+      manualOrders: {},
       championId: snapshot.tournament?.championId ?? null,
       pendingFinal: null,
       decisionSeq: 0,

@@ -253,6 +253,7 @@ export function createRadball10Competition(
     groups: {},
     groupOrder: [],
     tables: {},
+    manualOrders: {},
     championId: null,
     // The final phase is not a generic "final round" template: its shape is
     // declared in RADBALL10_FINAL_STRUCTURE and created only on confirmation.

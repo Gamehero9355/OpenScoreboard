@@ -10,7 +10,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { Match, TournamentState } from '../src/shared/types';
 import type { ParticipantInput, RadballCreateInput } from '../src/shared/commands';
 import { createQuickTournament, createTestStore, adminCtx, playMatch, run, idOf, nameOf, type TestStore } from './helpers';
-import { createTournament } from '../src/backend/tournament/engine';
+import { createTournament, setGroupOrder } from '../src/backend/tournament/engine';
 import {
   createDecisionMatch,
   recordShootoutAttempt,
@@ -1272,5 +1272,39 @@ describe('recalculateRadball transition events', () => {
     });
     const advancedAfterSecond = store.store.state.events.filter((e) => e.type === 'TEAM_ADVANCED');
     expect(advancedAfterSecond).toHaveLength(advancedAfterFirst.length);
+  });
+
+  it('lets the admin set a group order by hand and return to automatic', async () => {
+    const store = await makeStore('rb-manual-order');
+    await createRadball(store, { teams: 3 });
+
+    const state = store.store.state;
+    const group = groupA(state);
+    const [t1, t2, t3] = ['Team 1', 'Team 2', 'Team 3'].map((name) => idOf(store.store, name));
+
+    if (!t1 || !t2 || !t3) throw new Error('three teams expected');
+
+    playRadball(store, findPair(store.store.state, t1, t2).id, 5, 1);
+    playRadball(store, findPair(store.store.state, t1, t3).id, 4, 2);
+    playRadball(store, findPair(store.store.state, t2, t3).id, 3, 2);
+
+    expect(tableOf(store.store.state, group).map((row) => row.teamId)).toEqual([t1, t2, t3]);
+
+    const ctx = adminCtx(store.store);
+
+    run(store.store, ctx, (s, c, mut) => {
+      setGroupOrder(s, { groupId: group, teamIds: [t3, t2, t1] }, c, mut);
+    });
+
+    const manual = tableOf(store.store.state, group);
+
+    expect(manual.map((row) => row.teamId)).toEqual([t3, t2, t1]);
+    expect(manual.map((row) => row.rank)).toEqual([1, 2, 3]);
+
+    run(store.store, ctx, (s, c, mut) => {
+      setGroupOrder(s, { groupId: group, teamIds: null }, c, mut);
+    });
+
+    expect(tableOf(store.store.state, group).map((row) => row.teamId)).toEqual([t1, t2, t3]);
   });
 });

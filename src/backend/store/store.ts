@@ -50,7 +50,7 @@ import {
 } from '../database';
 import { reconcileSetupFiles } from './setupFiles';
 import { MAX_EVENTS, createEmptyState } from '../tournament/defaults';
-import { sanitiseCustomTournament } from '../tournament/customRounds';
+import { refreshCustomStandings, sanitiseCustomTournament } from '../tournament/customRounds';
 import { sanitiseSavedTournamentLibrary, sanitiseSavedTournamentSetup } from '../tournament/saved';
 import { loadRun, parkLiveEverywhere } from '../tournament/fieldRuns';
 import { sanitiseTeamLibrary } from '../tournament/teams';
@@ -126,6 +126,10 @@ export class TournamentStore {
     const { adapter, note } = await openStorage(dataDir, options);
     const snapshot = await adapter.loadSnapshot();
     const state = snapshot?.state ? sanitiseState(snapshot.state) : createEmptyState();
+
+    // Derived standings are rebuilt on load: an older snapshot may carry a
+    // table with stale tied flags or ranks that the matches no longer support.
+    refreshCustomStandings(state);
     const store = new TournamentStore(dataDir, state);
     store.adapter = adapter;
     store.adapterNote = note;
@@ -677,6 +681,7 @@ export class TournamentStore {
     const previous = this.state;
     const previousCounter = this.counter;
     this.state = sanitiseState(state);
+    refreshCustomStandings(this.state);
     // The audit log is keyed by `seq`, so the counter must never travel
     // backwards: restoring a typical older backup would otherwise re-use
     // sequence numbers and silently overwrite the newer rows already on disk.
@@ -1204,6 +1209,11 @@ function sanitiseState(input: Partial<TournamentState>): TournamentState {
 
   if (state.radball && !isNumber(state.radball.decisionSeq)) {
     state.radball.decisionSeq = 0;
+  }
+
+  // Snapshots written before the Results-tab order override carry no map.
+  if (state.radball && !isRecord(state.radball.manualOrders)) {
+    state.radball.manualOrders = {};
   }
 
   // Snapshots written before the language setting existed carry no value; an

@@ -658,6 +658,8 @@ export interface RadballCompetition {
   groupOrder: string[];
   /** groupId -> ranked table rows. Recomputed server-side after every result. */
   tables: Record<string, StandingRow[]>;
+  /** groupId -> host-set team order from the Results tab. Absent means automatic. */
+  manualOrders: Record<string, string[]>;
   championId: string | null;
   /** Final-round template waiting for qualification. Null when none planned. */
   pendingFinal: { mode: 'round-robin' | 'ranking-matches' } | null;
@@ -762,6 +764,8 @@ export interface CustomTournamentState {
   issues: string[];
   /** 4-metre shootout answers for level groups, one per settled pair. */
   tieBreaks: CustomTieBreak[];
+  /** groupId -> host-set team order from the Results tab. Absent means automatic. */
+  manualOrders: Record<string, string[]>;
 }
 
 /* ------------------------------------------------------------------ */

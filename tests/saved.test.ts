@@ -471,6 +471,7 @@ describe('filing a finished tournament', () => {
       ],
       issues: [],
       tieBreaks: [],
+      manualOrders: {},
     };
 
     const entry = fileFinishedTournament(s, ctx(), createMutation());

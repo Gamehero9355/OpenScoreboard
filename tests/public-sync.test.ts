@@ -303,6 +303,7 @@ describe('public projection allowlist', () => {
       places: [],
       issues: [],
       tieBreaks: [],
+      manualOrders: {},
     };
 
     const snapshot = buildPublicSnapshot(state, 1000);

@@ -7,11 +7,14 @@
  * ranks or qualification.
  */
 import type { StandingRow, TournamentState } from '../../shared/types';
+import { isValidGroupOrder } from '../../shared/standingOrder';
 import { fieldDisplayName, logoOf, nameOf } from '../../shared/matchUtils';
 import { groupNameLabel, phaseNameLabel, phaseViews, standingStatusLabel } from '../lib/radball';
+import { useLive } from '../lib/hooks';
+import { live } from '../lib/live';
 import { asTranslate, useI18n } from '../lib/useI18n';
 import { cx } from '../lib/util';
-import { Empty, Panel } from './primitives';
+import { Button, Empty, Panel } from './primitives';
 import { CrestWithName } from './TeamCrest';
 
 /**
@@ -25,11 +28,20 @@ import { CrestWithName } from './TeamCrest';
  * through the catalogue: the header line, the column headers and the status
  * column.
  */
-export function RadballStandings({ state }: { state: TournamentState }) {
+export function RadballStandings({
+  state,
+  allowOrderEdit = false,
+}: {
+  state: TournamentState;
+  /** Only the Results tab passes this; display boards stay read-only. */
+  allowOrderEdit?: boolean;
+}) {
   const { t } = useI18n();
+  const snapshot = useLive();
   const competition = state.radball;
 
   if (!competition) return null;
+  const canEdit = allowOrderEdit && snapshot.role === 'admin';
   const views = phaseViews(competition).filter((view) => view.groups.length > 0);
 
   if (views.length === 0) return <Empty>{t('radball.noGroups')}</Empty>;
@@ -43,33 +55,66 @@ export function RadballStandings({ state }: { state: TournamentState }) {
           flush
         >
           <div className="rb-phase">
-            {groups.map((group) => (
+            {groups.map((group) => {
+              const rows = competition.tables[group.id] ?? [];
+              const manual = isValidGroupOrder(group.teamIds, competition.manualOrders?.[group.id]);
+
+              const sendOrder = (teamIds: string[] | null) => {
+                void live.command('standings.order', { groupId: group.id, teamIds }).then((result) => {
+                  if (!result.ok) live.pushToast('error', result.error ?? t('err.generic'));
+                });
+              };
+
+              const move = (teamId: string, direction: -1 | 1) => {
+                const ids = rows.map((row) => row.teamId);
+                const from = ids.indexOf(teamId);
+                const to = from + direction;
+
+                if (from < 0 || to < 0 || to >= ids.length) return;
+                const neighbour = ids[to];
+
+                if (neighbour === undefined) return;
+                const next = ids.map((id) => (id === teamId ? neighbour : id === neighbour ? teamId : id));
+
+                sendOrder(next);
+              };
+
+              return (
               <section className="rb-group" key={group.id}>
                 <header className="between">
                   <h3 className="rb-group__title">{groupNameLabel(group.name, asTranslate(t))}</h3>
-                  <span className="tiny faint">
-                    {/* A pinned field is not decoration: in the 10-team format it
-                        is what lets the two groups run in parallel, so a reader
-                        checking the schedule can see it stated. */}
-                    {group.fieldId
-                      ? `${fieldDisplayName(state.fields[group.fieldId]?.name, group.fieldId, asTranslate(t))} · `
-                      : null}
-                    {group.qualifies > 0
-                      ? t('radball.topAdvance', { n: group.qualifies })
-                      : t('radball.finalTable')}{' '}
-                    ·{' '}
-                    {group.doubleRoundRobin
-                      ? t('tree.doubleRoundRobin')
-                      : t('tree.singleRoundRobin')}
+                  <span className="row g2">
+                    <span className="tiny faint">
+                      {/* A pinned field is not decoration: in the 10-team format it
+                          is what lets the two groups run in parallel, so a reader
+                          checking the schedule can see it stated. */}
+                      {group.fieldId
+                        ? `${fieldDisplayName(state.fields[group.fieldId]?.name, group.fieldId, asTranslate(t))} · `
+                        : null}
+                      {group.qualifies > 0
+                        ? t('radball.topAdvance', { n: group.qualifies })
+                        : t('radball.finalTable')}{' '}
+                      ·{' '}
+                      {group.doubleRoundRobin
+                        ? t('tree.doubleRoundRobin')
+                        : t('tree.singleRoundRobin')}
+                    </span>
+                    {canEdit && manual ? (
+                      <Button size="sm" tone="ghost" onClick={() => sendOrder(null)}>
+                        {t('results.autoOrder')}
+                      </Button>
+                    ) : null}
                   </span>
                 </header>
                 <StandingsTable
                   state={state}
-                  rows={competition.tables[group.id] ?? []}
+                  rows={rows}
                   cut={group.qualifies}
+                  onMove={canEdit ? move : undefined}
                 />
               </section>
-            ))}
+              );
+            })}
           </div>
         </Panel>
       ))}
@@ -87,6 +132,7 @@ export function StandingsTable({
   rows,
   cut,
   className,
+  onMove,
 }: {
   state: TournamentState;
   rows: StandingRow[];
@@ -96,6 +142,8 @@ export function StandingsTable({
    * at ten metres, and it needs the display's own sizing on top of this one.
    */
   className?: string;
+  /** Admin-only up/down controls. Absent on read-only screens. */
+  onMove?: (teamId: string, direction: -1 | 1) => void;
 }) {
   const { t } = useI18n();
 
@@ -133,10 +181,11 @@ export function StandingsTable({
               PTS
             </th>
             <th>{t('radball.statusColumn')}</th>
+            {onMove ? <th className="num">{t('results.order')}</th> : null}
           </tr>
         </thead>
         <tbody>
-          {rows.map((row) => {
+          {rows.map((row, index) => {
             const cls =
               row.status === 'tied'
                 ? 'rb-row rb-row--tied'
@@ -164,6 +213,32 @@ export function StandingsTable({
                 <td className="num tnum">{row.goalDiff > 0 ? `+${row.goalDiff}` : row.goalDiff}</td>
                 <td className="num tnum rb-pts">{row.points}</td>
                 <td className="rb-status">{row.note ?? standingStatusLabel(row, asTranslate(t))}</td>
+                {onMove ? (
+                  <td className="num">
+                    <span className="row g1">
+                      <Button
+                        size="sm"
+                        tone="ghost"
+                        disabled={index === 0}
+                        aria-label={t('results.moveUp')}
+                        title={t('results.moveUp')}
+                        onClick={() => onMove(row.teamId, -1)}
+                      >
+                        ↑
+                      </Button>
+                      <Button
+                        size="sm"
+                        tone="ghost"
+                        disabled={index === rows.length - 1}
+                        aria-label={t('results.moveDown')}
+                        title={t('results.moveDown')}
+                        onClick={() => onMove(row.teamId, 1)}
+                      >
+                        ↓
+                      </Button>
+                    </span>
+                  </td>
+                ) : null}
               </tr>
             );
           })}

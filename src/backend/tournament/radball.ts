@@ -36,6 +36,7 @@ import {
   radballMatchSec,
 } from '../../shared/types';
 import { EngineError } from '../util/errors';
+import { applyGroupOrder, isValidGroupOrder } from '../../shared/standingOrder';
 import { resolveBracket } from './resolve';
 import {
   groupSizeOf,
@@ -400,6 +401,7 @@ export function createRadballCompetition(
     groups: {},
     groupOrder: [],
     tables: {},
+    manualOrders: {},
     championId: null,
     pendingFinal: setup.finalRound ? { mode: setup.finalRound.mode } : null,
     decisionSeq: 0,
@@ -671,6 +673,10 @@ export function detectGroupTies(state: TournamentState, groupId: string): GroupT
   const group = competition?.groups[groupId];
 
   if (!group) return [];
+
+  // A group whose order the admin set by hand has no open tie.
+  if (isValidGroupOrder(group.teamIds, competition?.manualOrders?.[groupId])) return [];
+
   const rows = rankedGroupTable(state, groupId);
 
   if (rows.length < 2) return [];
@@ -946,6 +952,12 @@ export function rankedGroupTable(state: TournamentState, groupId: string): Stand
   const rows = computeGroupTable(state, groupId).map((row) => ({ ...row }));
 
   if (rows.length < 2) return rows;
+  const manual = state.radball?.manualOrders?.[groupId];
+
+  if (isValidGroupOrder(rows.map((row) => row.teamId), manual)) {
+    return applyGroupOrder(rows, manual);
+  }
+
   let changed = false;
   let index = 0;
 
