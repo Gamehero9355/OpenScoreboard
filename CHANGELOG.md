@@ -14,6 +14,13 @@ claimed to do, not as a list of regressions that were shipped and later patched.
 
 ### Added
 
+- **The host can change the font and letter spacing on the hall displays.** Settings →
+  Appearance has a new *Display font and spacing* panel with common PC fonts — System,
+  Arial, Calibri, Segoe UI, Verdana, Tahoma, Trebuchet MS, Times New Roman, Georgia,
+  Courier New and Consolas — and letter spacing choices Tight, Normal, Wide and Extra
+  wide. The choices travel with the settings, so every connected display repaints with
+  the next delta and keeps the same look after a reload.
+
 - **The admin can change the team order of a group table on the Results tab.** Each group
   table has up and down buttons on every row, and a group with a host-set order shows an
   *Automatic order* button to return to the order computed from the results. The new order is

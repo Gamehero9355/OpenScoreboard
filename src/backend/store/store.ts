@@ -20,9 +20,13 @@ import type {
 } from '../../shared/types';
 import {
   DEFAULT_BREAK_DURATION_SEC,
+  DEFAULT_DISPLAY_FONT,
   DEFAULT_DISPLAY_FONT_SCALE_PCT,
+  DEFAULT_DISPLAY_LETTER_SPACING,
   INFOS_TARGET,
   isClockStyle,
+  isDisplayFont,
+  isDisplayLetterSpacing,
   isDisplayScreen,
   isBoolean,
   isFieldId,
@@ -1249,6 +1253,18 @@ function sanitiseState(input: Partial<TournamentState>): TournamentState {
     fontScale > MAX_DISPLAY_FONT_SCALE_PCT
   ) {
     state.settings.displayFontScalePct = DEFAULT_DISPLAY_FONT_SCALE_PCT;
+  }
+
+  // An unknown or missing display typeface falls back to the system face
+  // rather than leaving a hand-edited snapshot with a font no browser knows.
+  if (!isDisplayFont(state.settings.displayFont)) {
+    state.settings.displayFont = DEFAULT_DISPLAY_FONT;
+  }
+
+  // Same for the letter spacing: a hand-edited or unknown value goes back to
+  // the designed spacing instead of stretching or crushing the display text.
+  if (!isDisplayLetterSpacing(state.settings.displayLetterSpacing)) {
+    state.settings.displayLetterSpacing = DEFAULT_DISPLAY_LETTER_SPACING;
   }
 
   // Likewise the break length: a snapshot written before the break had a clock

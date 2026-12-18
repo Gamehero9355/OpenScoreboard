@@ -13,6 +13,16 @@
   background-image: radial-gradient(1000px 420px at 50% -8%, color-mix(in srgb, var(--brand) 8%, transparent), transparent 70%);
   background-attachment: fixed;
   overflow: hidden;
+  font-family: var(--dsp-font-family, var(--font-ui));
+  letter-spacing: var(--dsp-letter-spacing, 0em);
+}
+
+/* The host's display typeface replaces the numeral stack too, so a serif or
+   monospace choice reaches the scores and the clock, not only the team names. */
+.disp .disp-row__points,
+.disp .disp-clock__value,
+.disp .bm__score {
+  font-family: var(--dsp-font-family, var(--font-num));
 }
 
 .disp--invert {
@@ -63,7 +73,7 @@
   font-size: calc(clamp(1rem, 2.2vw, 1.6rem) * var(--dsp-font-scale));
   font-weight: 800;
   text-transform: uppercase;
-  letter-spacing: 0.1em;
+  letter-spacing: calc(0.1em + var(--dsp-letter-spacing, 0em));
   display: flex;
   align-items: center;
   gap: var(--space-3);
@@ -82,7 +92,7 @@
   font-size: calc(clamp(0.75rem, 1.2vw, 1rem) * var(--dsp-font-scale));
   color: var(--text-faint);
   text-transform: uppercase;
-  letter-spacing: 0.08em;
+  letter-spacing: calc(0.08em + var(--dsp-letter-spacing, 0em));
   font-weight: 700;
 }
 
@@ -155,7 +165,7 @@
   font-size: calc(clamp(1.1rem, 2.6vw, 2.2rem) * var(--dsp-font-scale));
   font-weight: 800;
   text-transform: uppercase;
-  letter-spacing: 0.09em;
+  letter-spacing: calc(0.09em + var(--dsp-letter-spacing, 0em));
 }
 
 .disp-board__meta {
@@ -165,7 +175,7 @@
   min-width: 0;
   font-size: calc(clamp(0.7rem, 1.3vw, 1.1rem) * var(--dsp-font-scale));
   text-transform: uppercase;
-  letter-spacing: 0.08em;
+  letter-spacing: calc(0.08em + var(--dsp-letter-spacing, 0em));
   font-weight: 700;
   color: var(--text-dim);
 }
@@ -182,7 +192,7 @@
 .disp-queue__label {
   font-size: calc(clamp(0.7rem, 1.1vw, 1rem) * var(--dsp-font-scale));
   font-weight: 750;
-  letter-spacing: 0.1em;
+  letter-spacing: calc(0.1em + var(--dsp-letter-spacing, 0em));
   text-transform: uppercase;
   color: var(--text-faint);
 }
@@ -219,7 +229,7 @@
   flex: none;
   font-size: calc(clamp(0.65rem, 1vw, 0.9rem) * var(--dsp-font-scale));
   font-weight: 700;
-  letter-spacing: 0.08em;
+  letter-spacing: calc(0.08em + var(--dsp-letter-spacing, 0em));
   text-transform: uppercase;
   color: var(--text-faint);
   white-space: nowrap;
@@ -311,7 +321,7 @@
   font-size: calc(clamp(1.45rem, 3.1vw, 3.4rem) * var(--dsp-font-scale));
   font-weight: 800;
   line-height: 1.04;
-  letter-spacing: -0.025em;
+  letter-spacing: calc(-0.025em + var(--dsp-letter-spacing, 0em));
   overflow-wrap: anywhere;
   text-wrap: balance;
 }
@@ -322,7 +332,7 @@
   font-size: calc(clamp(0.8rem, 1.4vw, 1.3rem) * var(--dsp-font-scale));
   font-weight: 700;
   line-height: 1.2;
-  letter-spacing: 0.06em;
+  letter-spacing: calc(0.06em + var(--dsp-letter-spacing, 0em));
   text-transform: uppercase;
   overflow-wrap: anywhere;
 }
@@ -358,7 +368,7 @@
   color: var(--text-faint);
   font-size: calc(clamp(0.68rem, 1vw, 0.92rem) * var(--dsp-font-scale));
   font-weight: 800;
-  letter-spacing: 0.12em;
+  letter-spacing: calc(0.12em + var(--dsp-letter-spacing, 0em));
   line-height: 1.25;
   text-transform: uppercase;
   overflow-wrap: anywhere;
@@ -369,7 +379,7 @@
    the same display scale and the arena label's place in the centre column. */
 .arena__center .clock-phase {
   font-size: calc(clamp(0.85rem, 1.4vw, 1.15rem) * var(--dsp-font-scale));
-  letter-spacing: 0.12em;
+  letter-spacing: calc(0.12em + var(--dsp-letter-spacing, 0em));
 }
 
 /* A five-glyph readout is roughly 2.65em wide. The bay above is sized to hold it
@@ -704,7 +714,7 @@
   font-size: calc(clamp(1.4rem, 3.4vw, 4rem) * var(--dsp-font-scale));
   font-weight: 750;
   line-height: 1.05;
-  letter-spacing: -0.015em;
+  letter-spacing: calc(-0.015em + var(--dsp-letter-spacing, 0em));
 }
 
 .disp-row__crest {
@@ -730,7 +740,7 @@
   font-size: calc(min(clamp(3rem, 8vw, 9rem), 16vh) * var(--dsp-font-scale));
   font-weight: 800;
   line-height: 0.9;
-  letter-spacing: -0.04em;
+  letter-spacing: calc(-0.04em + var(--dsp-letter-spacing, 0em));
   color: var(--score-ink);
 }
 
@@ -755,7 +765,7 @@
 /* On a hall display the phase has to be read from across the room. */
 .disp-clock .clock-phase {
   font-size: calc(clamp(0.85rem, 1.4vw, 1.15rem) * var(--dsp-font-scale));
-  letter-spacing: 0.1em;
+  letter-spacing: calc(0.1em + var(--dsp-letter-spacing, 0em));
 }
 
 .disp-clock__value {
@@ -764,7 +774,7 @@
   font-size: calc(min(clamp(2.4rem, 6vw, 6rem), 11vh) * var(--dsp-font-scale));
   font-weight: 800;
   line-height: 1;
-  letter-spacing: -0.02em;
+  letter-spacing: calc(-0.02em + var(--dsp-letter-spacing, 0em));
   background: var(--bg-elevated);
   border: 1px solid var(--line-strong);
   border-radius: 12px;
@@ -782,7 +792,7 @@
 .disp-clock__label {
   font-size: calc(clamp(0.7rem, 1.2vw, 1rem) * var(--dsp-font-scale));
   text-transform: uppercase;
-  letter-spacing: 0.1em;
+  letter-spacing: calc(0.1em + var(--dsp-letter-spacing, 0em));
   font-weight: 750;
   color: var(--text-faint);
 }
@@ -796,7 +806,7 @@
   font-size: calc(clamp(0.75rem, 1.5vw, 1.15rem) * var(--dsp-font-scale));
   font-weight: 800;
   text-transform: uppercase;
-  letter-spacing: 0.12em;
+  letter-spacing: calc(0.12em + var(--dsp-letter-spacing, 0em));
   border: 1px solid var(--line-strong);
   border-radius: 999px;
   padding: 2px 12px;
@@ -889,7 +899,7 @@
   font-size: calc(clamp(3rem, 15vw, 12rem) * var(--dsp-font-scale));
   font-weight: 800;
   line-height: 0.95;
-  letter-spacing: -0.03em;
+  letter-spacing: calc(-0.03em + var(--dsp-letter-spacing, 0em));
   text-transform: uppercase;
   /* Clock amber: the same signal the paused match clocks use, so "paused" reads
      the same colour everywhere in the hall. Paired with the word itself, never
@@ -900,7 +910,7 @@
 .dsp__subject {
   font-size: calc(clamp(1rem, 2.2vw, 2rem) * var(--dsp-font-scale));
   font-weight: 750;
-  letter-spacing: 0.14em;
+  letter-spacing: calc(0.14em + var(--dsp-letter-spacing, 0em));
   text-transform: uppercase;
   color: var(--text-dim);
 }
@@ -913,7 +923,7 @@
   font-size: calc(clamp(2.4rem, 8vw, 7rem) * var(--dsp-font-scale));
   font-weight: 800;
   line-height: 1;
-  letter-spacing: -0.02em;
+  letter-spacing: calc(-0.02em + var(--dsp-letter-spacing, 0em));
   color: var(--warn);
 }
 
@@ -1014,7 +1024,7 @@
   font-size: calc(clamp(3.5rem, min(11vw, 24vh), 13rem) * var(--dsp-font-scale));
   font-weight: 800;
   line-height: 1;
-  letter-spacing: -0.03em;
+  letter-spacing: calc(-0.03em + var(--dsp-letter-spacing, 0em));
   white-space: nowrap;
 }
 /* The crest follows the names it belongs to: on a short projector wall the
@@ -1037,7 +1047,7 @@
 .dsp__next-label {
   font-size: calc(clamp(0.8rem, 1.6vw, 1.6rem) * var(--dsp-font-scale));
   font-weight: 750;
-  letter-spacing: 0.1em;
+  letter-spacing: calc(0.1em + var(--dsp-letter-spacing, 0em));
   text-transform: uppercase;
   color: var(--text-faint);
 }
@@ -1081,7 +1091,7 @@
 .dsp__logo-name {
   font-size: calc(clamp(1.3rem, 3.2vw, 2.8rem) * var(--dsp-font-scale));
   font-weight: 800;
-  letter-spacing: 0.1em;
+  letter-spacing: calc(0.1em + var(--dsp-letter-spacing, 0em));
   text-transform: uppercase;
 }
 
@@ -1091,13 +1101,13 @@
   font-size: calc(clamp(3.5rem, 17vw, 15rem) * var(--dsp-font-scale));
   font-weight: 800;
   line-height: 0.95;
-  letter-spacing: -0.04em;
+  letter-spacing: calc(-0.04em + var(--dsp-letter-spacing, 0em));
 }
 
 .dsp__clock-date {
   font-size: calc(clamp(1rem, 2.2vw, 2rem) * var(--dsp-font-scale));
   font-weight: 750;
-  letter-spacing: 0.12em;
+  letter-spacing: calc(0.12em + var(--dsp-letter-spacing, 0em));
   text-transform: uppercase;
   color: var(--text-dim);
 }
@@ -1219,7 +1229,7 @@
 .dsp__analog-side-field {
   font-size: calc(clamp(1rem, 1.8vw, 1.5rem) * var(--dsp-font-scale));
   font-weight: 700;
-  letter-spacing: 0.08em;
+  letter-spacing: calc(0.08em + var(--dsp-letter-spacing, 0em));
   text-transform: uppercase;
   color: var(--text-dim);
 }
@@ -1282,7 +1292,7 @@
 .dsp__clocks-field {
   font-size: calc(clamp(0.95rem, 1.5vw, 1.25rem) * var(--dsp-font-scale));
   font-weight: 750;
-  letter-spacing: 0.08em;
+  letter-spacing: calc(0.08em + var(--dsp-letter-spacing, 0em));
   text-transform: uppercase;
   color: var(--text-faint);
 }
@@ -1329,7 +1339,7 @@
   margin: 0;
   font-size: calc(clamp(1.05rem, 2.2vw, 2rem) * var(--dsp-font-scale));
   font-weight: 800;
-  letter-spacing: 0.1em;
+  letter-spacing: calc(0.1em + var(--dsp-letter-spacing, 0em));
   text-transform: uppercase;
 }
 
@@ -1416,7 +1426,7 @@
   margin: 0;
   font-size: calc(clamp(0.8rem, 1.4vw, 1.1rem) * var(--dsp-font-scale));
   font-weight: 750;
-  letter-spacing: 0.1em;
+  letter-spacing: calc(0.1em + var(--dsp-letter-spacing, 0em));
   text-transform: uppercase;
   color: var(--live);
 }
@@ -1450,7 +1460,7 @@
   flex: 0 0 auto;
   font-size: calc(clamp(0.7rem, 1.1vw, 0.9rem) * var(--dsp-font-scale));
   font-weight: 750;
-  letter-spacing: 0.08em;
+  letter-spacing: calc(0.08em + var(--dsp-letter-spacing, 0em));
   text-transform: uppercase;
   color: var(--text-faint);
 }
@@ -1504,7 +1514,7 @@
 
 .dsp-scorecell__clock .clock-phase {
   font-size: 0.75em;
-  letter-spacing: 0.06em;
+  letter-spacing: calc(0.06em + var(--dsp-letter-spacing, 0em));
 }
 
 /* A live row stays findable when the wall is showing only the table (or the
@@ -1613,7 +1623,7 @@
     margin-left: auto;
     gap: 5px;
     padding: 2px 6px;
-    letter-spacing: 0.08em;
+    letter-spacing: calc(0.08em + var(--dsp-letter-spacing, 0em));
   }
 }
 
@@ -1625,7 +1635,7 @@
   font-size: calc(clamp(1.2rem, 3vw, 2.4rem) * var(--dsp-font-scale));
   color: var(--text-faint);
   text-transform: uppercase;
-  letter-spacing: 0.12em;
+  letter-spacing: calc(0.12em + var(--dsp-letter-spacing, 0em));
   font-weight: 700;
   border: 1px dashed var(--line-strong);
   border-radius: 14px;
@@ -1644,7 +1654,7 @@
   font-size: calc(clamp(0.7rem, 1.1vw, 1rem) * var(--dsp-font-scale));
   color: var(--text-faint);
   text-transform: uppercase;
-  letter-spacing: 0.08em;
+  letter-spacing: calc(0.08em + var(--dsp-letter-spacing, 0em));
   font-weight: 650;
 }
 
@@ -1811,7 +1821,7 @@
   border: 1px solid var(--line-strong);
   font-size: var(--step--1);
   text-transform: uppercase;
-  letter-spacing: 0.08em;
+  letter-spacing: calc(0.08em + var(--dsp-letter-spacing, 0em));
   font-weight: 800;
   color: var(--text);
 }
@@ -1832,7 +1842,7 @@
   flex: 0 0 auto;
   margin-left: auto;
   text-transform: none;
-  letter-spacing: 0;
+  letter-spacing: calc(0em + var(--dsp-letter-spacing, 0em));
   font-weight: 600;
   color: var(--text-faint);
   white-space: nowrap;
@@ -1912,7 +1922,7 @@
   background: var(--surface-2);
   font-size: var(--step--1);
   text-transform: uppercase;
-  letter-spacing: 0.07em;
+  letter-spacing: calc(0.07em + var(--dsp-letter-spacing, 0em));
   font-weight: 800;
   color: var(--text-dim);
 }
@@ -2074,7 +2084,7 @@
   margin: 0;
   font-size: var(--step-0);
   font-weight: 800;
-  letter-spacing: 0.02em;
+  letter-spacing: calc(0.02em + var(--dsp-letter-spacing, 0em));
   text-transform: uppercase;
   color: var(--text);
   white-space: nowrap;
@@ -2162,7 +2172,7 @@
   font-size: var(--step--1);
   font-weight: 800;
   text-transform: uppercase;
-  letter-spacing: 0.06em;
+  letter-spacing: calc(0.06em + var(--dsp-letter-spacing, 0em));
   color: var(--warn);
 }
 
@@ -2219,7 +2229,7 @@
   font-size: var(--step-0);
   font-weight: 800;
   text-transform: uppercase;
-  letter-spacing: 0.06em;
+  letter-spacing: calc(0.06em + var(--dsp-letter-spacing, 0em));
   color: var(--text-dim);
 }
 .ghost__sub {
@@ -2252,13 +2262,13 @@
   font-size: var(--step--1);
   font-weight: 800;
   text-transform: uppercase;
-  letter-spacing: 0.12em;
+  letter-spacing: calc(0.12em + var(--dsp-letter-spacing, 0em));
   color: var(--accent);
 }
 .crown__name {
   font-size: var(--step-2);
   font-weight: 800;
-  letter-spacing: -0.01em;
+  letter-spacing: calc(-0.01em + var(--dsp-letter-spacing, 0em));
   line-height: 1.15;
   color: var(--text);
   overflow-wrap: anywhere;

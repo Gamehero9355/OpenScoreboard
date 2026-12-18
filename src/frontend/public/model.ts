@@ -25,7 +25,9 @@ import type {
   RadballFinalKey,
 } from '../../shared/types';
 import {
+  DEFAULT_DISPLAY_FONT,
   DEFAULT_DISPLAY_FONT_SCALE_PCT,
+  DEFAULT_DISPLAY_LETTER_SPACING,
   defaultRadballConfig,
   isDisplayScreen,
   isFieldId,
@@ -61,6 +63,8 @@ const DEFAULT_SETTINGS: Settings = {
   displayMessage: null,
   clockStyle: 'classic',
   displayFontScalePct: DEFAULT_DISPLAY_FONT_SCALE_PCT,
+  displayFont: DEFAULT_DISPLAY_FONT,
+  displayLetterSpacing: DEFAULT_DISPLAY_LETTER_SPACING,
   defaultMatchDurationSec: 180,
   breakDurationSec: 120,
   scoringIncrements: [1, 2, 3],

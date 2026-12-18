@@ -1,6 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { FieldId, Role, Tournament } from '../shared/types';
-import { DEFAULT_DISPLAY_FONT_SCALE_PCT } from '../shared/types';
+import {
+  DEFAULT_DISPLAY_FONT,
+  DEFAULT_DISPLAY_FONT_SCALE_PCT,
+  DEFAULT_DISPLAY_LETTER_SPACING,
+  DISPLAY_FONT_STACKS,
+  DISPLAY_LETTER_SPACING_VALUES,
+} from '../shared/types';
 import { installConnectivityHandlers, live } from './lib/live';
 import { resolveAccess, rememberScope } from './lib/token';
 import { useLive, useDocumentTitle, useSelectionPill } from './lib/hooks';
@@ -133,9 +139,31 @@ export function App() {
     const scale = settings?.displayFontScalePct ?? DEFAULT_DISPLAY_FONT_SCALE_PCT;
 
     root.style.setProperty('--dsp-font-scale', String(scale / 100));
+    // The display typeface travels the same way: one variable on the root,
+    // read only by the display stylesheet. `system` removes it so the display
+    // keeps its own UI and numeral stacks.
+    const fontStack = DISPLAY_FONT_STACKS[settings?.displayFont ?? DEFAULT_DISPLAY_FONT];
+
+    if (fontStack) root.style.setProperty('--dsp-font-family', fontStack);
+    else root.style.removeProperty('--dsp-font-family');
+
+    // Letter spacing is an offset added to the display stylesheet's own values.
+    // Normal removes the variable so the designed spacing stays untouched.
+    const letterSpacing =
+      DISPLAY_LETTER_SPACING_VALUES[settings?.displayLetterSpacing ?? DEFAULT_DISPLAY_LETTER_SPACING];
+
+    if (letterSpacing && letterSpacing !== '0em') root.style.setProperty('--dsp-letter-spacing', letterSpacing);
+    else root.style.removeProperty('--dsp-letter-spacing');
     const meta = document.querySelector('meta[name="theme-color"]');
     meta?.setAttribute('content', theme === 'light' ? '#eef1f5' : '#0b0d10');
-  }, [settings?.theme, settings?.primaryColor, settings?.accentColor, settings?.displayFontScalePct]);
+  }, [
+    settings?.theme,
+    settings?.primaryColor,
+    settings?.accentColor,
+    settings?.displayFontScalePct,
+    settings?.displayFont,
+    settings?.displayLetterSpacing,
+  ]);
 
   /* --- service worker (production only, so dev reloads stay instant) ------- */
   useEffect(() => {

@@ -1655,6 +1655,34 @@
   min-width: 0;
   accent-color: var(--brand);
 }
+/* Preview of the chosen display typeface: the same pairing of a team name and
+   a score the hall screens show, so the host sees the face before the wall does. */
+.disp-font-preview {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--bg-elevated);
+  overflow: hidden;
+}
+.disp-font-preview__team {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--step-2);
+  font-weight: 800;
+  text-transform: uppercase;
+}
+.disp-font-preview__score {
+  flex: none;
+  font-size: var(--step-4);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums lining-nums;
+}
 .textarea {
   min-height: 120px;
   font-family: var(--font-mono);

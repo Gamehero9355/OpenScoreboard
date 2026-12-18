@@ -1,7 +1,9 @@
 import type { FieldState, Settings, TournamentState } from '../../shared/types';
 import {
   DEFAULT_BREAK_DURATION_SEC,
+  DEFAULT_DISPLAY_FONT,
   DEFAULT_DISPLAY_FONT_SCALE_PCT,
+  DEFAULT_DISPLAY_LETTER_SPACING,
   DEFAULT_FIELD_COUNT,
   defaultFieldNames,
   emptySavedTournamentLibrary,
@@ -34,6 +36,8 @@ export const DEFAULT_SETTINGS: Settings = {
   displayMessage: null,
   clockStyle: 'classic',
   displayFontScalePct: DEFAULT_DISPLAY_FONT_SCALE_PCT,
+  displayFont: DEFAULT_DISPLAY_FONT,
+  displayLetterSpacing: DEFAULT_DISPLAY_LETTER_SPACING,
   defaultMatchDurationSec: 180,
   breakDurationSec: DEFAULT_BREAK_DURATION_SEC,
   scoringIncrements: [1, 2, 3],

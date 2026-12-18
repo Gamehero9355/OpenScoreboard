@@ -6,6 +6,8 @@
 import type { ClientHelloMessage, ClientMessage, DisplayScreen, FieldId, JsonValue, Settings } from './types';
 import {
   CLOCK_STYLES,
+  DISPLAY_FONTS,
+  DISPLAY_LETTER_SPACINGS,
   DISPLAY_SCREENS,
   INFO_SCREENS,
   INFOS_TARGET,
@@ -19,6 +21,8 @@ import {
   PROTOCOL_VERSION,
   isBoolean,
   isClockStyle,
+  isDisplayFont,
+  isDisplayLetterSpacing,
   isDisplayScreen,
   isFieldId,
   isInfoScreen,
@@ -411,6 +415,21 @@ export function validateSettingsPatch(
         }
 
         out.displayFontScalePct = v;
+        break;
+      }
+
+      case 'displayFont': {
+        if (!isDisplayFont(raw)) return invalid(`displayFont must be one of ${DISPLAY_FONTS.join(', ')}`);
+        out.displayFont = raw;
+        break;
+      }
+
+      case 'displayLetterSpacing': {
+        if (!isDisplayLetterSpacing(raw)) {
+          return invalid(`displayLetterSpacing must be one of ${DISPLAY_LETTER_SPACINGS.join(', ')}`);
+        }
+
+        out.displayLetterSpacing = raw;
         break;
       }
 

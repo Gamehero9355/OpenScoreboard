@@ -1285,6 +1285,89 @@ export const MAX_DISPLAY_FONT_SCALE_PCT = 150;
 export const DEFAULT_DISPLAY_FONT_SCALE_PCT = 100;
 
 /**
+ * The typeface on the hall displays. Every option is a stack of fonts that
+ * ship with Windows, macOS, iOS and Android -- the app has no webfonts and
+ * runs offline, so a display can only use faces the device already has.
+ */
+export type DisplayFont =
+  | 'system'
+  | 'arial'
+  | 'calibri'
+  | 'segoe'
+  | 'verdana'
+  | 'tahoma'
+  | 'trebuchet'
+  | 'times'
+  | 'georgia'
+  | 'courier'
+  | 'consolas';
+
+/** The display fonts a switcher offers, in the order the settings page lists them. */
+export const DISPLAY_FONTS: DisplayFont[] = [
+  'system',
+  'arial',
+  'calibri',
+  'segoe',
+  'verdana',
+  'tahoma',
+  'trebuchet',
+  'times',
+  'georgia',
+  'courier',
+  'consolas',
+];
+
+export const DEFAULT_DISPLAY_FONT: DisplayFont = 'system';
+
+/** True for a well-formed display font. */
+export function isDisplayFont(value: unknown): value is DisplayFont {
+  return isString(value) && isOneOf(DISPLAY_FONTS, value);
+}
+
+/**
+ * The CSS font stack for each choice. `system` is null so the display keeps
+ * the design's own UI and numeral stacks; every other choice names a font
+ * installed on most Windows PCs, with a similar fallback for other devices.
+ */
+export const DISPLAY_FONT_STACKS: Record<DisplayFont, string | null> = {
+  system: null,
+  arial: "Arial, 'Helvetica Neue', Helvetica, sans-serif",
+  calibri: "Calibri, Candara, 'Segoe UI', Arial, sans-serif",
+  segoe: "'Segoe UI', system-ui, Arial, sans-serif",
+  verdana: "Verdana, Geneva, Tahoma, sans-serif",
+  tahoma: "Tahoma, Verdana, 'Segoe UI', sans-serif",
+  trebuchet: "'Trebuchet MS', 'Lucida Grande', Arial, sans-serif",
+  times: "'Times New Roman', Times, serif",
+  georgia: "Georgia, 'Times New Roman', Times, serif",
+  courier: "'Courier New', Courier, monospace",
+  consolas: "Consolas, 'Courier New', ui-monospace, monospace",
+};
+
+/** How much extra space sits between letters on the hall displays. */
+export type DisplayLetterSpacing = 'tight' | 'normal' | 'wide' | 'extra-wide';
+
+/** The letter spacing choices a switcher offers, in display order. */
+export const DISPLAY_LETTER_SPACINGS: DisplayLetterSpacing[] = ['tight', 'normal', 'wide', 'extra-wide'];
+
+export const DEFAULT_DISPLAY_LETTER_SPACING: DisplayLetterSpacing = 'normal';
+
+/** True for a well-formed display letter spacing. */
+export function isDisplayLetterSpacing(value: unknown): value is DisplayLetterSpacing {
+  return isString(value) && isOneOf(DISPLAY_LETTER_SPACINGS, value);
+}
+
+/**
+ * The amount added to every letter spacing in the display stylesheet, in em.
+ * Normal is zero so the design's own spacing is kept.
+ */
+export const DISPLAY_LETTER_SPACING_VALUES: Record<DisplayLetterSpacing, string> = {
+  tight: '-0.015em',
+  normal: '0em',
+  wide: '0.04em',
+  'extra-wide': '0.08em',
+};
+
+/**
  * Which screen a display shows: its own per-field value when set, otherwise
  * the hall-wide fallback. `target` is a field id ('1', '2', ...) or 'both' for
  * the combined display. Unknown targets read as the fallback, so an older
@@ -1423,6 +1506,16 @@ export interface Settings {
    * the next game. 100 keeps the sizes the layout was designed for.
    */
   displayFontScalePct: number;
+  /**
+   * The typeface on the hall displays. One value drives every display screen,
+   * like the text size above. `system` keeps the design's own faces.
+   */
+  displayFont: DisplayFont;
+  /**
+   * Extra space between letters on the hall displays. Like the typeface, one
+   * value drives every display screen and `normal` keeps the designed spacing.
+   */
+  displayLetterSpacing: DisplayLetterSpacing;
   /* Scoring */
   defaultMatchDurationSec: number;
   /**

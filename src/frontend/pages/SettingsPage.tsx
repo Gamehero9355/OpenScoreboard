@@ -8,8 +8,19 @@
  * without a terminal.
  */
 import { useEffect, useId, useState } from 'react';
-import type { JsonValue, PublicSyncStatus, Settings, SystemStatus } from '../../shared/types';
+import type {
+  DisplayFont,
+  DisplayLetterSpacing,
+  JsonValue,
+  PublicSyncStatus,
+  Settings,
+  SystemStatus,
+} from '../../shared/types';
 import {
+  DISPLAY_FONTS,
+  DISPLAY_FONT_STACKS,
+  DISPLAY_LETTER_SPACINGS,
+  DISPLAY_LETTER_SPACING_VALUES,
   isBoolean,
   isNumber,
   isRecord,
@@ -328,6 +339,29 @@ const COLOR_PRESETS: ColorPreset[] = [
   { label: 'settings.presetMono', primary: '#8a93a3', accent: '#e9edf3' },
 ];
 
+/** Labels for the display font choices, as catalogue keys. */
+const FONT_LABEL_KEYS: Record<DisplayFont, MessageKey> = {
+  system: 'settings.fontSystem',
+  arial: 'settings.fontArial',
+  calibri: 'settings.fontCalibri',
+  segoe: 'settings.fontSegoe',
+  verdana: 'settings.fontVerdana',
+  tahoma: 'settings.fontTahoma',
+  trebuchet: 'settings.fontTrebuchet',
+  times: 'settings.fontTimes',
+  georgia: 'settings.fontGeorgia',
+  courier: 'settings.fontCourier',
+  consolas: 'settings.fontConsolas',
+};
+
+/** Labels for the display letter spacing choices, as catalogue keys. */
+const LETTER_SPACING_LABEL_KEYS: Record<DisplayLetterSpacing, MessageKey> = {
+  tight: 'settings.spacingTight',
+  normal: 'settings.spacingNormal',
+  wide: 'settings.spacingWide',
+  'extra-wide': 'settings.spacingExtraWide',
+};
+
 function GeneralTab({ settings, patch }: { settings: Settings; patch: Patch }) {
   const snapshot = useLive();
   const { t } = useI18n();
@@ -595,6 +629,47 @@ function AppearanceTab({ settings, patch }: { settings: Settings; patch: Patch }
             </div>
           </div>
           <p className="hint">{t('settings.displayFontHint')}</p>
+        </div>
+      </Panel>
+
+      <Panel title={t('settings.displayTypefacePanel')}>
+        <div className="stack g4">
+          <div className="field-row">
+            <span className="label">{t('settings.displayTypeface')}</span>
+            <Segmented
+              ariaLabel={t('settings.displayTypefacePanel')}
+              className="segmented--wrap"
+              value={settings.displayFont}
+              onChange={(value) => void patch({ displayFont: value })}
+              options={DISPLAY_FONTS.map((font) => ({ value: font, label: t(FONT_LABEL_KEYS[font]) }))}
+            />
+          </div>
+          <div className="field-row">
+            <span className="label">{t('settings.displayLetterSpacing')}</span>
+            <Segmented
+              ariaLabel={t('settings.displayLetterSpacing')}
+              className="segmented--wrap"
+              value={settings.displayLetterSpacing}
+              onChange={(value) => void patch({ displayLetterSpacing: value })}
+              options={DISPLAY_LETTER_SPACINGS.map((spacing) => ({
+                value: spacing,
+                label: t(LETTER_SPACING_LABEL_KEYS[spacing]),
+              }))}
+            />
+          </div>
+          <div
+            className="disp-font-preview"
+            style={{
+              fontFamily: DISPLAY_FONT_STACKS[settings.displayFont] ?? undefined,
+              letterSpacing: DISPLAY_LETTER_SPACING_VALUES[settings.displayLetterSpacing],
+            }}
+            aria-hidden="true"
+          >
+            <span className="disp-font-preview__team">RV Musterstadt</span>
+            <span className="disp-font-preview__score tnum">12 : 08</span>
+          </div>
+          <p className="hint">{t('settings.displayTypefaceHint')}</p>
+          <p className="hint">{t('settings.displayLetterSpacingHint')}</p>
         </div>
       </Panel>
 
