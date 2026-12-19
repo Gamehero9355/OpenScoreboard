@@ -264,15 +264,12 @@
 
 .arena {
   display: grid;
-  /* The centre column has to hold a five-glyph clock at its own display size.
-     It used to cap at 340px, which forced the clock below its intended scale on
-     a wide projector -- the second most important number on the board was the
-     one squeezed into a column sized for a label. The cap moved to 480px when
-     the readout's inter-digit gap grew (see `.digital__glyphs`): the clock is
-     450px wide at 1920x1080, so 460px left it 5px off the column rules. Only
-     viewports wider than ~1714px reach the cap; below that 28vw still decides.
-     The hall's text-size setting scales the column with the readout it holds. */
-  grid-template-columns: minmax(0, 1fr) calc(clamp(280px, 28vw, 480px) * var(--dsp-font-scale)) minmax(0, 1fr);
+  /* The centre column holds the clock only, so it stays as narrow as the
+     readout allows and gives the width to the two team sides. The clock below
+     is sized to fit a five-glyph readout (~2.65em) inside this column with its
+     padding. The hall's text-size setting scales the column with the readout
+     it holds. */
+  grid-template-columns: minmax(0, 1fr) calc(clamp(234px, 21.5vw, 364px) * var(--dsp-font-scale)) minmax(0, 1fr);
   min-width: 0;
   min-height: 0;
   overflow: hidden;
@@ -309,8 +306,8 @@
    the scores display the logo stands alone, a little larger than before. */
 .arena__identity .crest {
   margin-bottom: clamp(var(--space-2), 0.8vw, var(--space-4));
-  width: clamp(64px, 9vw, 132px);
-  height: clamp(64px, 9vw, 132px);
+  width: clamp(64px, 10vw, 148px);
+  height: clamp(64px, 10vw, 148px);
   padding: 0;
   border-radius: 0;
   background: transparent;
@@ -318,7 +315,7 @@
 
 .arena__name {
   max-width: 100%;
-  font-size: calc(clamp(1.45rem, 3.1vw, 3.4rem) * var(--dsp-font-scale));
+  font-size: calc(clamp(1.55rem, 3.5vw, 3.9rem) * var(--dsp-font-scale));
   font-weight: 800;
   line-height: 1.04;
   letter-spacing: calc(-0.025em + var(--dsp-letter-spacing, 0em));
@@ -346,7 +343,7 @@
   display: inline-flex;
   margin-block: clamp(var(--space-4), 2vw, var(--space-6));
   color: var(--score-ink);
-  font-size: calc(min(clamp(5.5rem, 15vw, 15rem), 22vh) * var(--dsp-font-scale));
+  font-size: calc(min(clamp(5.5rem, 17vw, 18rem), 25vh) * var(--dsp-font-scale));
 }
 
 .arena__center {
@@ -356,7 +353,7 @@
   align-items: center;
   justify-content: center;
   gap: clamp(var(--space-2), 0.8vw, var(--space-4));
-  padding: clamp(var(--space-3), 1.2vw, var(--space-5));
+  padding: clamp(var(--space-3), 1.2vw, var(--space-5)) clamp(var(--space-3), 1.2vw, var(--space-5));
   border-inline: 1px solid var(--line-strong);
   background: var(--surface-2);
   text-align: center;
@@ -384,11 +381,12 @@
 
 /* A five-glyph readout is roughly 2.65em wide. The bay above is sized to hold it
    at the sizes below plus its own padding, so the clock is never clipped by the
-   column it sits in -- at 1280x720 a wider clock ran straight into both edges. */
+   column it sits in. Kept smaller than the scores: the timer is the middle
+   column, the two team sides are what the hall reads from farthest away. */
 .arena__clock {
   display: inline-flex;
   color: var(--warn);
-  font-size: calc(min(clamp(3rem, 8vw, 9rem), 18vh) * var(--dsp-font-scale));
+  font-size: calc(min(clamp(2.6rem, 6vw, 7rem), 14vh) * var(--dsp-font-scale));
 }
 
 .digital {
@@ -1016,9 +1014,11 @@
   text-align: center;
 }
 .dsp__game-name {
+  max-width: 100%;
   font-size: calc(clamp(1.8rem, min(5vw, 11vh), 5rem) * var(--dsp-font-scale));
   font-weight: 800;
   line-height: 1.1;
+  overflow-wrap: anywhere;
 }
 .dsp__game-score {
   font-size: calc(clamp(3.5rem, min(11vw, 24vh), 13rem) * var(--dsp-font-scale));
@@ -1052,7 +1052,8 @@
   color: var(--text-faint);
 }
 /* The separator owns its own middle column, so "vs" / "gegen" stays centred
-   between the two names however uneven their lengths are. */
+   between the two names however uneven their lengths are. Centre alignment
+   keeps the separator in the middle of the row when a name wraps. */
 .dsp__next-teams {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);

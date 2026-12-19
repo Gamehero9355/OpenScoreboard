@@ -871,6 +871,13 @@ describe('the wizard', () => {
     ]);
   });
 
+  it('enables draws for a new manual schedule', () => {
+    const effective = buildEffectiveSetup(draft());
+
+    if ('error' in effective) throw new Error(effective.error);
+    expect(effective.settings.allowDraws).toBe(true);
+  });
+
   it('puts the change-of-ends choice on the wire and the validator keeps it', () => {
     const effective = buildEffectiveSetup(draft({ sideChange: true }));
 

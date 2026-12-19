@@ -1257,8 +1257,9 @@ const en = {
   'settings.themeLight': 'Light',
   'settings.displayFontPanel': 'Display text size',
   'settings.displayFontScale': 'Text size on displays',
+  'settings.displayFontScaleFor': 'Text size for {field}',
   'settings.displayFontHint':
-    'Scales the text on every hall display — score boards, pause, clock, standings and schedule. 100% is the original size.',
+    'Scales the text on the hall displays — score boards, pause, clock, standings and schedule. Each field has its own size, and 100% is the original size.',
   'settings.displayTypefacePanel': 'Display font and spacing',
   'settings.displayTypeface': 'Font on displays',
   'settings.displayTypefaceHint':
@@ -1699,7 +1700,7 @@ const en = {
   'display.infos': 'Infos',
   'display.infosWall': 'Infos wall:',
   'display.infosHint':
-    'The wall can show any screen a field can show, except the score board and the pause notice. Standings & Schedule is the default, and it takes turns through all four.',
+    'The wall can show the scores of all fields, the logo, the clock, the tables and the running order. Standings & Schedule is the default, and it takes turns through all four info screens.',
   'display.openInfos': 'Open Infos wall',
   'display.viewLabel': 'Choose a view',
   'display.clockStyleLabel': 'Clock style',
@@ -3005,8 +3006,9 @@ const de: Record<MessageKey, string> = {
   'settings.themeLight': 'Hell',
   'settings.displayFontPanel': 'Schriftgröße auf den Anzeigen',
   'settings.displayFontScale': 'Schriftgröße auf Anzeigen',
+  'settings.displayFontScaleFor': 'Schriftgröße für {field}',
   'settings.displayFontHint':
-    'Skaliert den Text auf allen Hallenanzeigen — Anzeigetafeln, Pause, Uhr, Tabellen und Spielplan. 100 % entspricht der ursprünglichen Größe.',
+    'Skaliert den Text auf den Hallenanzeigen — Anzeigetafeln, Pause, Uhr, Tabellen und Spielplan. Jedes Feld hat seine eigene Größe; 100 % entspricht der ursprünglichen Größe.',
   'settings.displayTypefacePanel': 'Schriftart und Buchstabenabstand',
   'settings.displayTypeface': 'Schriftart auf Anzeigen',
   'settings.displayTypefaceHint':
@@ -3446,7 +3448,7 @@ const de: Record<MessageKey, string> = {
   'display.infos': 'Infos',
   'display.infosWall': 'Info-Wand:',
   'display.infosHint':
-    'Die Wand kann jedes Bild eines Feldes zeigen, außer Spielstand und Pause. Standard ist „Tabellen & Spielplan“, das alle vier abwechselnd zeigt.',
+    'Die Wand kann die Spielstände aller Felder, das Logo, die Uhr, die Tabellen und den Spielplan zeigen. Standard ist „Tabellen & Spielplan“, das alle vier Info-Bildschirme abwechselnd zeigt.',
   'display.openInfos': 'Info-Wand öffnen',
   'display.viewLabel': 'Ansicht wählen',
   'display.clockStyleLabel': 'Uhrenstil',

@@ -20,12 +20,14 @@ import {
   CLOCK_STYLES,
   DISPLAY_SCREENS,
   INFO_SCREENS,
+  displayFontScaleFor,
   displayMessageFor,
   displayScreenFor,
   infosScreenFor,
   publicDisplayScreenOf,
   isDisplayScreen,
   screenAtBreak,
+  type JsonValue,
   type MatchState,
   type Settings,
 } from '../src/shared/types';
@@ -67,14 +69,15 @@ describe('the Infos wall', () => {
     expect(infosScreenFor({ displayScreens: {} })).toBe('rotation');
     expect(infosScreenFor({ displayScreens: { infos: 'standings' } })).toBe('standings');
     expect(infosScreenFor({ displayScreens: { infos: 'clock' } })).toBe('clock');
-    // The wall carries no score and takes no break: a board or a pause notice
-    // written by a hand-edited file or an older build falls back to the turn.
-    expect(infosScreenFor({ displayScreens: { infos: 'scores' } })).toBe('rotation');
+    // The wall can show the combined score board of all fields, but takes no
+    // break: a pause notice written by a hand-edited file or an older build
+    // falls back to the turn.
+    expect(infosScreenFor({ displayScreens: { infos: 'scores' } })).toBe('scores');
     expect(infosScreenFor({ displayScreens: { infos: 'pause' } })).toBe('rotation');
     expect(infosScreenFor({ displayScreens: { infos: 'nope' } })).toBe('rotation');
   });
 
-  it('is switched by the ordinary screen command, without the board or the pause', () => {
+  it('is switched by the ordinary screen command, without the pause notice', () => {
     for (const screen of INFO_SCREENS) {
       const result = COMMANDS['display.setScreen'].validate({ screen, target: 'infos' });
       expect(result.ok, screen).toBe(true);
@@ -82,10 +85,10 @@ describe('the Infos wall', () => {
       if (result.ok) expect(result.value.target).toBe('infos');
     }
 
-    for (const refused of ['scores', 'pause']) {
-      const result = COMMANDS['display.setScreen'].validate({ screen: refused, target: 'infos' });
-      expect(result.ok, refused).toBe(false);
-    }
+    expect(INFO_SCREENS).toContain('scores');
+
+    const pause = COMMANDS['display.setScreen'].validate({ screen: 'pause', target: 'infos' });
+    expect(pause.ok).toBe(false);
   });
 });
 
@@ -284,26 +287,29 @@ describe('per-field resolution', () => {
   });
 });
 
-describe('the break on a field screen', () => {
-  it('puts the pause notice up while the match is at halftime', () => {
-    // The board is what a field's screen shows by default, and the break is
-    // the one moment the hall has to be told the game stopped.
+describe('the pause notice on a field screen', () => {
+  it('puts the pause notice up while the match is at halftime or paused', () => {
+    // The board is what a field's screen shows by default, and both the
+    // halftime break and a pause are moments the hall has to be told the game
+    // stopped.
     expect(screenAtBreak('scores', 'HALFTIME')).toBe('pause');
+    expect(screenAtBreak('scores', 'PAUSED')).toBe('pause');
   });
 
   it('leaves a screen the host chose on purpose alone', () => {
-    // The break does not take over the wall clock, the crest or the tables.
-    for (const screen of ['clock', 'logo', 'standings', 'results', 'pause'] as const) {
-      expect(screenAtBreak(screen, 'HALFTIME'), screen).toBe(screen);
+    // The pause does not take over the wall clock, the crest or the tables.
+    for (const matchState of ['HALFTIME', 'PAUSED'] as const) {
+      for (const screen of ['clock', 'logo', 'standings', 'results', 'pause'] as const) {
+        expect(screenAtBreak(screen, matchState), `${matchState} ${screen}`).toBe(screen);
+      }
     }
   });
 
-  it('shows the board whenever the match is not at the break', () => {
+  it('shows the board whenever the match is not paused', () => {
     const states: (MatchState | null | undefined)[] = [
       'READY',
       'ASSIGNED',
       'RUNNING',
-      'PAUSED',
       'FINISHED',
       'CANCELLED',
       null,
@@ -368,6 +374,34 @@ describe('the display text size', () => {
 
     for (const bad of [74, 151, 0, null, 'big', {}]) {
       expect(validateSettingsPatch({ displayFontScalePct: bad }, DEFAULT_SETTINGS).ok, JSON.stringify(bad)).toBe(false);
+    }
+  });
+
+  it('gives each field its own size and falls back to the hall-wide one', () => {
+    const settings = { displayFontScalePct: 120, displayFontScales: { '1': 140, '2': 90 } };
+
+    expect(displayFontScaleFor(settings, '1')).toBe(140);
+    expect(displayFontScaleFor(settings, '2')).toBe(90);
+    expect(displayFontScaleFor(settings, '3')).toBe(120);
+    expect(displayFontScaleFor({ displayFontScalePct: 120, displayFontScales: { '1': 'big' } }, '1')).toBe(120);
+    expect(displayFontScaleFor(null, '1')).toBe(100);
+    expect(DEFAULT_SETTINGS.displayFontScales).toEqual({});
+  });
+
+  it('accepts a per-field map of whole percentages and refuses unknown keys or values', () => {
+    const result = validateSettingsPatch({ displayFontScales: { '1': 90, '2': 130 } }, DEFAULT_SETTINGS);
+
+    expect(result.ok).toBe(true);
+
+    if (result.ok) expect(result.value.displayFontScales).toEqual({ '1': 90, '2': 130 });
+
+    const bads: JsonValue[] = [{ '9': 100 }, { infos: 100 }, { '1': 60 }, { '1': 151 }, { '1': 'big' }, [], 'wide'];
+
+    for (const bad of bads) {
+      expect(
+        validateSettingsPatch({ displayFontScales: bad }, DEFAULT_SETTINGS).ok,
+        JSON.stringify(bad),
+      ).toBe(false);
     }
   });
 });

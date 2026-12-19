@@ -133,9 +133,10 @@ export function App() {
     if (settings?.primaryColor) root.style.setProperty('--brand', settings.primaryColor);
 
     if (settings?.accentColor) root.style.setProperty('--accent', settings.accentColor);
-    // One number for every hall screen. The display stylesheet multiplies its
-    // font sizes by this, so changing it on the host repaints the projectors
-    // with the next settings delta -- no reload, no local setting per TV.
+    // The hall-wide fallback text size. The display stylesheet multiplies its
+    // font sizes by this; each field display overrides the variable on its own
+    // container with the field's size, so changing one field repaints only
+    // that field's projectors with the next settings delta.
     const scale = settings?.displayFontScalePct ?? DEFAULT_DISPLAY_FONT_SCALE_PCT;
 
     root.style.setProperty('--dsp-font-scale', String(scale / 100));

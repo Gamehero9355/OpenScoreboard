@@ -63,6 +63,7 @@ const DEFAULT_SETTINGS: Settings = {
   displayMessage: null,
   clockStyle: 'classic',
   displayFontScalePct: DEFAULT_DISPLAY_FONT_SCALE_PCT,
+  displayFontScales: {},
   displayFont: DEFAULT_DISPLAY_FONT,
   displayLetterSpacing: DEFAULT_DISPLAY_LETTER_SPACING,
   defaultMatchDurationSec: 180,

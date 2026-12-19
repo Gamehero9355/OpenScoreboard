@@ -13,6 +13,7 @@ import { describe, expect, it } from 'vitest';
 import type { Match, MatchState, ScoreAction, TimerState } from '../src/shared/types';
 import {
   canEditClock,
+  isRealMatch,
   isReopenedByCorrection,
   matchPhaseScores,
   periodElapsedSec,
@@ -261,6 +262,35 @@ describe('canEditClock', () => {
 
   it('treats a break without a clock as stopped', () => {
     expect(canEditClock(match('HALFTIME', timer()))).toBe(true);
+  });
+});
+
+describe('isRealMatch', () => {
+  function match(over: Partial<Match>): Match {
+    // SAFETY: only the fields isRealMatch reads are supplied; the rest of Match is irrelevant here.
+    return {
+      state: 'READY',
+      slotA: { kind: 'participant', participantId: 'a' },
+      slotB: { kind: 'participant', participantId: 'b' },
+      participantAId: 'a',
+      participantBId: 'b',
+      scoreA: 0,
+      scoreB: 0,
+      history: [],
+      ...over,
+    } as Match;
+  }
+
+  it('keeps a finished 0:0 game with no score actions', () => {
+    expect(isRealMatch(match({ state: 'FINISHED', winnerId: 'a', finishedAt: NOW }))).toBe(true);
+    expect(isRealMatch(match({ state: 'FINISHED', winnerId: null, finishedAt: NOW }))).toBe(true);
+  });
+
+  it('still skips unplayed fixtures, byes and walkovers', () => {
+    expect(isRealMatch(match({}))).toBe(false);
+    expect(isRealMatch(match({ state: 'FINISHED', slotB: { kind: 'bye' }, participantBId: null }))).toBe(false);
+    expect(isRealMatch(match({ state: 'FINISHED', participantBId: null, winnerId: 'a' }))).toBe(false);
+    expect(isRealMatch(match({ state: 'CANCELLED' }))).toBe(false);
   });
 });
 

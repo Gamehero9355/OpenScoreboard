@@ -85,6 +85,12 @@ export function isRealMatch(match: Match): boolean {
 
   if (match.slotA.kind === 'bye' || match.slotB.kind === 'bye') return false;
 
+  // Starting, playing the halves and finishing a match add no score actions.
+  // A finished 0:0 therefore has an empty history, but it is still a played
+  // game and must stay visible. A walkover has only one participant and is
+  // still skipped by the unplayed-fixture check below.
+  if (match.state === 'FINISHED' && match.participantAId !== null && match.participantBId !== null) return true;
+
   if (match.history.length === 0 && match.scoreA === 0 && match.scoreB === 0) return false;
 
   return true;

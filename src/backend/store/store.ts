@@ -26,6 +26,7 @@ import {
   INFOS_TARGET,
   isClockStyle,
   isDisplayFont,
+  isDisplayFontScalePct,
   isDisplayLetterSpacing,
   isDisplayScreen,
   isBoolean,
@@ -373,6 +374,7 @@ export class TournamentStore {
           pushEvent(mut, 'TIMER_UPDATED', { key: 'event.matchTimeUp', params: { round: match.roundName } }, {
             matchId: match.id,
             fieldId: match.fieldId,
+            data: { period: match.timer.period },
           });
 
         touchMatch(mut, match.id);
@@ -1349,8 +1351,8 @@ function sanitiseDisplaySettings(state: TournamentState): void {
   if (isRecord(settings.displayScreens)) {
     for (const [fieldId, screen] of Object.entries(settings.displayScreens)) {
       if (fieldId === INFOS_TARGET) {
-        // The information wall carries no score and no pause; anything else a
-        // hand-edited file holds there is dropped rather than drawn.
+        // The information wall has no pause notice; anything else is not a
+        // screen the wall can draw and is dropped rather than kept.
         if (isInfoScreen(screen)) cleanScreens[fieldId] = screen;
         continue;
       }
@@ -1386,4 +1388,20 @@ function sanitiseDisplaySettings(state: TournamentState): void {
   }
 
   settings.displayMessages = cleanMessages;
+
+  // Per-field text sizes: a hand-edited snapshot may hold unknown keys or a
+  // size outside the wire range. Drop both so every projector keeps a usable
+  // size; fields without a value fall back to the hall-wide setting.
+  const cleanScales: Record<string, number> = {};
+
+  if (isRecord(settings.displayFontScales)) {
+    for (const [fieldId, scale] of Object.entries(settings.displayFontScales)) {
+      if (!isFieldId(fieldId)) continue;
+
+      if (!isDisplayFontScalePct(scale)) continue;
+      cleanScales[fieldId] = scale;
+    }
+  }
+
+  settings.displayFontScales = cleanScales;
 }

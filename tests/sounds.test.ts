@@ -4,6 +4,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { readSound } from '../src/backend/net/sounds';
+import { createEmptyState } from '../src/backend/tournament/defaults';
+import { halfEndSoundKey } from '../src/frontend/lib/halfEndSound';
+import type { AppEvent, FieldId, Match, TournamentState } from '../src/shared/types';
 
 const dirs: string[] = [];
 
@@ -22,6 +25,93 @@ function folder(): string {
 
   return dir;
 }
+
+type HornEvent = Pick<AppEvent, 'type' | 'matchId' | 'text' | 'data'>;
+
+/** A live tournament on Field 1, or the same match parked on Field 2. */
+function hornState(period: number, parked: boolean) {
+  const state = createEmptyState();
+
+  // SAFETY: halfEndSoundKey only reads tournament.fieldIds and the field match map.
+  state.tournament = { id: 'live', name: 'Live', fieldIds: ['1'] } as TournamentState['tournament'];
+  // SAFETY: halfEndSoundKey only reads timer.period from the match.
+  const match = { id: 'm1', timer: { period } } as Match;
+  const fieldId: FieldId = parked ? '2' : '1';
+
+  if (parked) {
+    state.matches = {};
+    state.fields['2'] = { ...state.fields['2']!, matchId: 'm1' };
+
+    // SAFETY: stateForField only reads the run's tournament, matches and field pins.
+    const parkedTournament = { id: 'parked', name: 'Parked', fieldIds: ['2'] } as NonNullable<
+      TournamentState['tournament']
+    >;
+
+    state.fieldRuns = {
+      '2': {
+        runId: 'parked',
+        fieldId: '2',
+        name: 'Parked',
+        tournament: parkedTournament,
+        participants: {},
+        participantOrder: [],
+        matches: { m1: match },
+        matchOrder: ['m1'],
+        radball: null,
+        custom: null,
+        sourceSetup: null,
+        fieldMatchIds: { '2': 'm1' },
+        savedAt: 0,
+      },
+    };
+  } else {
+    state.matches = { m1: match };
+    state.fields['1'] = { ...state.fields['1']!, matchId: 'm1' };
+  }
+
+  return { state, fieldId };
+}
+
+function timeUp(data?: Record<string, number>): HornEvent {
+  const event: HornEvent = {
+    type: 'TIMER_UPDATED',
+    matchId: 'm1',
+    text: { key: 'event.matchTimeUp' },
+  };
+
+  if (data) event.data = data;
+
+  return event;
+}
+
+const halftime: HornEvent = {
+  type: 'MATCH_HALFTIME',
+  matchId: 'm1',
+  text: { key: 'event.matchHalftime' },
+};
+
+describe('half-end horn keys', () => {
+  it('uses one key for time-up and halftime on a live and a parked field', () => {
+    for (const parked of [false, true]) {
+      const { state, fieldId } = hornState(1, parked);
+
+      expect(halfEndSoundKey(timeUp(), state, fieldId)).toBe('m1:half1');
+      expect(halfEndSoundKey(halftime, state, fieldId)).toBe('m1:half1');
+    }
+  });
+
+  it('gives the second-half time-up its own key', () => {
+    const { state, fieldId } = hornState(2, true);
+
+    expect(halfEndSoundKey(timeUp(), state, fieldId)).toBe('m1:half2');
+  });
+
+  it('prefers the period stored on the event', () => {
+    const { state, fieldId } = hornState(2, false);
+
+    expect(halfEndSoundKey(timeUp({ period: 1 }), state, fieldId)).toBe('m1:half1');
+  });
+});
 
 describe('host sounds', () => {
   it('reads a named mp3 as audio bytes', async () => {

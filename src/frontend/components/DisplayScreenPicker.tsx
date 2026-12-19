@@ -40,7 +40,6 @@ import {
   displayMessageFor,
   displayScreenFor,
   infosScreenFor,
-  screenAtBreak,
 } from '../../shared/types';
 import { fieldDisplayName } from '../../shared/matchUtils';
 import { useLive } from '../lib/hooks';
@@ -54,6 +53,7 @@ import {
   displayFieldChoice,
   displayStatusFor,
   displayTargetFor,
+  screenOnWallFor,
   type DisplayEditTarget,
   type DisplayTarget,
 } from '../lib/displayConsole';
@@ -151,7 +151,7 @@ export function DisplayScreenPicker({
 
   /**
    * The screen a display is *set* to -- what the wall goes back to when the
-   * break ends. The Infos wall has no break of its own; its setting is exactly
+   * pause ends. The Infos wall has no pause of its own; its setting is exactly
    * the picture it shows.
    */
   const settingOf = (id: DisplayEditTarget): DisplayScreen =>
@@ -160,26 +160,25 @@ export function DisplayScreenPicker({
   /**
    * The screen a field's wall is *showing* right now.
    *
-   * The wall puts the pause notice up while its match is at the break, so the
-   * console has to say the same thing: the lit tile is the picture on the
-   * screen, not the setting behind it. Everywhere else the two are the same
-   * picture -- the break is the one moment they would differ, and it is
-   * exactly the moment the host needs to see it.
+   * The wall puts the pause notice up while its match is paused or at the
+   * break, so the console has to say the same thing: the lit tile is the
+   * picture on the screen, not the setting behind it. Everywhere else the two
+   * are the same picture -- the pause is the one moment they would differ, and
+   * it is exactly the moment the host needs to see it.
    */
   const wallScreenOf = (id: FieldId): DisplayScreen => {
-    const matchId = snapshot.state?.fields[id]?.matchId;
-    const match = matchId ? snapshot.state?.matches[matchId] : null;
+    const state = snapshot.state;
 
-    return screenAtBreak(settingOf(id), match?.state);
+    return state ? screenOnWallFor(state, id, settingOf(id)) : settingOf(id);
   };
 
   // What is on the wall right now, for the target that is open. The fields
   // disagreeing is the one case in which no screen is current -- and it has to
   // be said out loud rather than guessed from a tile that happens to be lit.
   //
-  // The rule reads the wall, not the setting, so a field that is at its break
-  // shows the pause notice here as well as on the projector: the host sees
-  // the switch the moment it happens.
+  // The rule reads the wall, not the setting, so a field that is paused or at
+  // its break shows the pause notice here as well as on the projector: the
+  // host sees the switch the moment it happens.
   const status = showInfos ? null : displayStatusFor(fieldTarget, scoped, wallScreenOf);
 
   // The wall's own setting is what is up there: it never takes a break, so the

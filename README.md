@@ -263,11 +263,12 @@ the server, so neither a spectator nor a stale host screen can hand out a place 
   clock of its own. The button only exists while the first half is under way — a match in one
   half has no break to go to, and the second half is the last period, so ending it is ending
   the match. It is on the host dashboard and on the operator's phone.
-* **A field's screen says PAUSE while its match is at the break.** When the first
-  half ends — by the clock running out or by *End 1st half* — the field's own
-  screen (`/display/1`) puts the pause notice up, so the hall knows the game has
-  stopped; the score board comes back by itself when the second half starts. The
-  break only takes over a screen that is showing the score board: a screen the
+* **A field's screen says PAUSE while its match is paused or at the break.**
+  When the first half ends — by the clock running out or by *End 1st half* — or
+  the operator pauses a running half, the field's own screen (`/display/1`) puts
+  the pause notice up, so the hall knows the game has stopped; the score board
+  comes back by itself when the match resumes or the second half starts. The
+  pause only takes over a screen that is showing the score board: a screen the
   host put on the wall clock, the club crest or the tables keeps that picture.
   The combined display (`/display`) shows every field at once and therefore
   never takes one field's break onto the whole wall — the other field may still
@@ -303,9 +304,9 @@ the server, so neither a spectator nor a stale host screen can hand out a place 
   stays silent. The wall and the host dashboard stay silent too; a missing file or a browser that
   blocks autoplay simply leaves the clock and the score as the cue.
 * **Any screen** can be a display: `/display` for both fields, `/display/1`, `/display/2`,
-  `/display/infos` for the information wall (any field screen except the score board and the
-  pause notice, chosen from the console's *Field* row; the default takes turns through the crest,
-  clock, tables and schedule), `/bracket`, `/results`. They are read-only and update themselves.
+  `/display/infos` for the information wall (the combined score board of all fields, or the crest,
+  clock, tables and schedule chosen from the console's *Field* row; the default takes turns
+  through the four info screens), `/bracket`, `/results`. They are read-only and update themselves.
 
 Keyboard shortcuts on the operator screen: `Space` start/pause, `1` / `2` score, `U` undo,
 `R` redo, `E` end match, `?` shortcut list, `Esc` close dialog.

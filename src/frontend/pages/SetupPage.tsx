@@ -1522,6 +1522,9 @@ seed: null,
         scoringIncrements: increments,
         autoLoadNext: draft.autoLoadNext,
         autoAssignNext: draft.autoAssignNext,
+        // Group games are allowed to draw; round and placement games still
+        // require an explicit winner in the engine.
+        allowDraws: true,
       },
       durationSec,
       breakSec,
@@ -1634,6 +1637,9 @@ seed: null,
         scoringIncrements: increments,
         autoLoadNext: draft.autoLoadNext,
         autoAssignNext: draft.autoAssignNext,
+        // A manual schedule is often a league or group list, where a level
+        // score is a normal draw. The host can still switch draws off.
+        allowDraws: true,
       },
       durationSec,
       breakSec,

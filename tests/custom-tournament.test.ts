@@ -44,6 +44,7 @@ import { EngineError } from '../src/backend/util/errors';
 import { TournamentStore } from '../src/backend/store/store';
 import { fieldQueue, groupLabelOfMatch, homeFieldOf } from '../src/shared/matchUtils';
 import { COMMANDS } from '../src/shared/commands';
+import { buildEffectiveSetup, createDraft } from '../src/frontend/pages/SetupPage';
 
 const stores: TestStore[] = [];
 
@@ -319,6 +320,22 @@ describe('custom tournament', () => {
       if (!match) throw new Error('missing semifinal');
       expect(() => correctScore(s, match, 0, 3, c, mut, null)).toThrow(EngineError);
     });
+  });
+
+  it('creates a custom tournament from the wizard with group draws enabled', () => {
+    const prepared = buildEffectiveSetup({
+      ...createDraft(),
+      name: 'Group Cup',
+      format: 'custom-tournament',
+      fieldNames: ['Field 1'],
+      fieldBulk: ['Team A\nTeam B'],
+      customGroups: [{ name: 'Group A', csv: 'Team A\nTeam B', fieldId: null }],
+      customGroupGames: [{ a: 'team a|', b: 'team b|' }],
+      customRounds: [],
+    });
+
+    if ('error' in prepared) throw new Error(prepared.error);
+    expect(prepared.settings.allowDraws).toBe(true);
   });
 
   it('lets group games draw but refuses a level round game', async () => {

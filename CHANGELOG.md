@@ -14,6 +14,18 @@ claimed to do, not as a list of regressions that were shipped and later patched.
 
 ### Added
 
+- **The Infos wall can show the live score board of every playing field.** The
+  Infos picker now offers *Scores* alongside the logo, clock, tables and schedule. That page
+  shows each field's game with its teams, score and running clock side by side, so both games
+  stay visible at the same time. It reads each field's own run, so parked tournaments keep
+  their scores.
+
+- **Each playing field has its own display text size.** Settings → Appearance →
+  *Display text size* now shows one 75–150% slider per field instead of one slider for the
+  whole hall. Field 1 can be larger than Field 2, the combined display scales each field's
+  board with that field's own size, and a field without a saved size follows the hall-wide
+  value so older snapshots keep their look.
+
 - **The host can change the font and letter spacing on the hall displays.** Settings →
   Appearance has a new *Display font and spacing* panel with common PC fonts — System,
   Arial, Calibri, Segoe UI, Verdana, Tahoma, Trebuchet MS, Times New Roman, Georgia,
@@ -30,6 +42,32 @@ claimed to do, not as a list of regressions that were shipped and later patched.
   boards and spectator screens stay read-only.
 
 ### Fixed
+
+- **The half-end horn sounds once at the end of each half.** On a field playing a
+  parked tournament run, the time-up event and the halftime event could get different
+  dedupe keys, so the horn played at 0:00 and again when the break started. The key now
+  uses the period stored on the event and the match in the field's own run.
+
+- **A finished 0:0 game stays in the results and match history.** Starting, playing and
+  finishing a goalless game adds no score action, so the real-match check treated it as an
+  unplayed fixture and hid it from the Results tab, Games → Played, statistics and exports.
+  A finished game with both teams now counts as played even with an empty score history.
+
+- **Custom tournaments and manual schedules now allow draws from the start.** The setup
+  wizard creates them with draws enabled, so a level group game or league fixture can be ended
+  as a draw instead of forcing a winner. Custom round and final-place games still require an
+  explicit winner and no longer show a draw button the server would refuse.
+
+- **The field display switches to the pause notice while a match is paused.**
+  Pausing a running half or reaching the break between the halves now puts the pause
+  screen up on the field's own display, and resuming or starting the second half brings
+  the score board back. The display screen picker on the host and operator pages follows
+  the same switch, including when the field plays a parked tournament run.
+
+- **The pause screen keeps long team names apart from the score.** A long name on
+  the pause display now wraps inside its own side of the duel instead of spilling into the
+  score. In the *Up next* row, *vs / gegen* stays centred between the two names, including
+  the middle of the row when a name wraps.
 
 - **A saved group table is rebuilt when the tournament loads.** The stored tables and published
   rankings of a custom tournament are derived data, so the server now recomputes them from the

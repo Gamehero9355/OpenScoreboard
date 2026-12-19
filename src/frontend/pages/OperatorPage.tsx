@@ -27,7 +27,7 @@ import { DisplayScreenPicker } from '../components/DisplayScreenPicker';
 import { FieldCard } from '../components/FieldCard';
 import { IconLock } from '../components/icons';
 import { QueuePanel } from './HostPage';
-import { playHalfEndSound, primeHalfEndSound } from '../lib/halfEndSound';
+import { halfEndSoundKey, playHalfEndSound, primeHalfEndSound } from '../lib/halfEndSound';
 
 type Overlay = { matchId: string; winner: 'A' | 'B' | null } | null;
 
@@ -96,7 +96,9 @@ export function OperatorPage({ fieldId }: { fieldId: FieldId }) {
     // The first snapshot is the baseline: halves that ended before this page
     // opened must stay quiet. A fresh tournament has no earlier half events, so
     // the first live whistle still has seq > baseline once the page is connected.
-    if (!snapshot.state) return;
+    const currentState = snapshot.state;
+
+    if (!currentState) return;
 
     if (!seenStateRef.current) {
       seenStateRef.current = true;
@@ -113,12 +115,9 @@ export function OperatorPage({ fieldId }: { fieldId: FieldId }) {
     if (latest <= previous) return;
 
     for (const event of halfEndEvents.filter((row) => row.seq > previous)) {
-      const id = event.matchId;
+      const key = halfEndSoundKey(event, currentState, fieldId);
 
-      if (!id) continue;
-      const matchAtEvent = snapshot.state?.matches[id];
-      const period = matchAtEvent?.timer.period ?? (event.type === 'MATCH_HALFTIME' ? 1 : 2);
-      const key = `${id}:half${period}`;
+      if (!key) continue;
 
       // The first half's clock can run out before the host calls halftime;
       // both events describe the same whistle, so sound it only once.
@@ -126,7 +125,7 @@ export function OperatorPage({ fieldId }: { fieldId: FieldId }) {
       playedHalvesRef.current.add(key);
       playHalfEndSound(key);
     }
-  }, [halfEndEvents, snapshot.state]);
+  }, [fieldId, halfEndEvents, snapshot.state]);
 
   useWakeLock(Boolean(match && match.state === 'RUNNING'));
 

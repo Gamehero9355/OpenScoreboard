@@ -16,6 +16,8 @@ import { useEffect, useMemo, useState } from 'react';
 import type { FieldId, Match, TournamentState } from '../../shared/types';
 import {
   fieldDisplayName,
+  fieldIds,
+  isRealMatch,
   logoOf,
   matchAtBreak,
   nameOf,
@@ -30,7 +32,7 @@ import { asTranslate, useI18n } from '../lib/useI18n';
 import { competitionProgress, gamesForResults, isOnNow, roundNameLabel } from '../lib/radball';
 import { cx, formatClock, formatTime } from '../lib/util';
 import { Empty, MatchStateBadge, useMatchStateLabel } from './primitives';
-import { ClockPhaseLabel, MatchClock, DigitalReadout, sidesOf } from './scoreboard';
+import { ClockPhaseLabel, DisplayRows, MatchClock, DigitalReadout, sidesOf } from './scoreboard';
 import { TeamCrest, CrestWithName } from './TeamCrest';
 import { RadballStandings } from './RadballStandings';
 import { CustomStandings } from './CustomStandings';
@@ -774,6 +776,73 @@ function RotationScreen({ state }: { state: TournamentState }) {
     <StandingsScreen state={state} />
   ) : (
     <ResultsScreen state={state} />
+  );
+}
+
+/**
+ * The Infos wall's live score board: one board per playing field, all at once.
+ *
+ * The wall is hall-wide, so it cannot show one field's own screen. This view
+ * takes the combined display's rows and clock for every field the tournament
+ * plays on, so both games -- teams, scores and running time -- stay visible at
+ * the same time. It reads each field's own state view, the same way the wall
+ * boards do, so parked tournaments keep their matches.
+ */
+export function InfosScoresScreen({ state }: { state: TournamentState }) {
+  const { t } = useI18n();
+  const ids = fieldIds(state);
+
+  return (
+    <div
+      className={cx(
+        'disp__grid',
+        ids.length <= 1 && 'disp__grid--two',
+        ids.length === 2 && 'disp__grid--split',
+        ids.length > 2 && 'disp__grid--many',
+      )}
+    >
+      {ids.map((fieldId) => {
+        const boardState = stateForField(state, fieldId);
+        const field = boardState.fields[fieldId];
+        const match = field?.matchId ? boardState.matches[field.matchId] ?? null : null;
+
+        return (
+          <section
+            className="disp-board"
+            key={fieldId}
+            aria-label={fieldDisplayName(field?.name, fieldId, asTranslate(t))}
+          >
+            <header className="disp-board__head">
+              <span className="disp-board__field">
+                {fieldDisplayName(field?.name, fieldId, asTranslate(t))}
+              </span>
+              <span className="disp-board__meta">
+                {match ? null : <span className="disp-state disp-state--WAITING">{t('disp.noMatch')}</span>}
+              </span>
+            </header>
+            {match ? (
+              <>
+                <DisplayRows state={boardState} match={match} />
+                <div className="disp-clock">
+                  <ClockPhaseLabel match={match} />
+                  <MatchClock match={match} className="disp-clock__value" />
+                  {match.state === 'FINISHED' ? (
+                    <span className="disp-clock__label">
+                      {t('score.winner')} {match.winnerId ? nameOf(boardState, match.winnerId) : t('score.draw')}
+                    </span>
+                  ) : null}
+                  {match.state === 'FINISHED' && !isRealMatch(match) ? (
+                    <span className="disp-clock__label">{t('disp.noScore')}</span>
+                  ) : null}
+                </div>
+              </>
+            ) : (
+              <div className="disp-idle">{t('disp.waiting')}</div>
+            )}
+          </section>
+        );
+      })}
+    </div>
   );
 }
 

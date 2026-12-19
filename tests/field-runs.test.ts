@@ -15,6 +15,7 @@ import {
   removeRunsNeedingFields,
 } from '../src/backend/tournament/fieldRuns';
 import { fieldQueue, homeFieldOf } from '../src/shared/matchUtils';
+import { screenOnWallFor } from '../src/frontend/lib/displayConsole';
 import type { Delta } from '../src/shared/types';
 import { adminCtx, createQuickTournament, createTestStore, run } from './helpers';
 
@@ -271,6 +272,72 @@ describe('per-field tournament runs', () => {
       activateFieldRun(s, '1', m, 5_000);
     });
     expect(env.store.state.tournament?.id).toBe(firstId);
+    await env.dispose();
+  });
+
+  it('reads the wall screen from the field run the field is playing', async () => {
+    const env = await createTestStore('field-runs-wall-screen');
+
+    // A first event plays on Field 1 and is parked there; a second event then
+    // takes only Field 2. Field 1's match now lives in its parked run, outside
+    // the live match slices, exactly like a field running in the background.
+    run(env.store, adminCtx(env.store), (s, c, m) => {
+      createTournament(
+        s,
+        {
+          name: 'Parked cup',
+          format: 'single-elimination',
+          participants: ['A', 'B', 'C', 'D'].map((name) => ({ name, team: null, seed: null, checkedIn: true })),
+          thirdPlaceMatch: false,
+          seeded: true,
+          seedValue: null,
+          settings: null,
+          generateBracketNow: true,
+          fieldsToPlay: ['1'],
+          fieldNames: ['Field 1', 'Field 2'],
+        },
+        c,
+        m,
+      );
+    });
+
+    const firstMatchId = env.store.state.fields['1']?.matchId ?? '';
+
+    expect(firstMatchId).not.toBe('');
+
+    run(env.store, adminCtx(env.store), (s, _c, m) => {
+      parkFieldRun(s, '1', m, 1_000);
+    });
+    run(env.store, adminCtx(env.store), (s, _c, m) => {
+      const match = s.fieldRuns?.['1']?.matches[firstMatchId];
+
+      if (match) match.state = 'HALFTIME';
+      m.fieldRuns = true;
+    });
+    run(env.store, adminCtx(env.store), (s, c, m) => {
+      createTournament(
+        s,
+        {
+          name: 'Live cup',
+          format: 'single-elimination',
+          participants: ['E', 'F'].map((name) => ({ name, team: null, seed: null, checkedIn: true })),
+          thirdPlaceMatch: false,
+          seeded: true,
+          seedValue: null,
+          settings: null,
+          generateBracketNow: true,
+          fieldsToPlay: ['2'],
+          fieldNames: ['Field 1', 'Field 2'],
+        },
+        c,
+        m,
+      );
+    });
+
+    expect(env.store.state.tournament?.name).toBe('Live cup');
+    expect(env.store.state.matches[firstMatchId]).toBeUndefined();
+    expect(screenOnWallFor(env.store.state, '1', 'scores')).toBe('pause');
+    expect(screenOnWallFor(env.store.state, '1', 'clock')).toBe('clock');
     await env.dispose();
   });
 

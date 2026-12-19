@@ -11,7 +11,6 @@ import {
   canPlayOvertime,
   customOvertimeLevel,
   customOvertimeSeconds,
-  isCustomPlacementGame,
 } from '../../shared/customTies';
 import { fieldDisplayName, fieldIds, isRealMatch, nameOf, stateForMatch, waitingReason } from '../../shared/matchUtils';
 import { live } from '../lib/live';
@@ -64,7 +63,10 @@ export function EndMatchDialog({
   const isRadballGroup = Boolean(radballMeta) && !isDecision;
   const shootout = radballMeta?.shootout ?? null;
   const shootoutDecided = Boolean(shootout?.decided && shootout?.winnerId);
-  const customPlacement = isCustomPlacementGame(match);
+  // Every custom game outside the group stage -- a round game or a
+  // final-place game -- must produce a winner. Only custom group games may
+  // draw, and only when the tournament allows draws.
+  const customMustDecide = Boolean(match.custom && !match.custom.groupId);
   const overtime = match.overtime;
   const overtimeAllowed = canPlayOvertime(match, now);
   const levelAfterOvertime = overtime !== null && customOvertimeLevel(match);
@@ -221,7 +223,7 @@ export function EndMatchDialog({
                 <Button tone="primary" onClick={() => confirm(null)} busy={busy}>
                   {t('score.recordDraw')}
                 </Button>
-              ) : allowDraws && !customPlacement ? (
+              ) : allowDraws && !customMustDecide ? (
                 <Button tone="danger" onClick={() => confirm(null)} busy={busy}>
                   {t('score.recordDraw')}
                 </Button>

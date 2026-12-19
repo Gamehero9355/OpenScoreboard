@@ -6,9 +6,41 @@
  * their own clip without touching the build. A missing file or a browser that
  * refuses autoplay is silent — the clock and the score are the primary signal.
  */
+import type { AppEvent, FieldId, TournamentState } from '../../shared/types';
+import { isNumber } from '../../shared/types';
+import { stateForField } from '../../shared/matchUtils';
+
 const HORN_URL = '/sounds/horn.mp3';
 
 const DEDUPE_MS = 2000;
+
+/**
+ * The dedupe key for one half-end event.
+ *
+ * `MATCH_HALFTIME` is always the end of the first half. A time-up event belongs
+ * to the period stored on the event, or -- for older events -- the period of
+ * the match in the field's own run. Looking in the field's run matters: a field
+ * can play a parked tournament whose matches are not in the live match map.
+ */
+export function halfEndSoundKey(
+  event: Pick<AppEvent, 'type' | 'matchId' | 'text' | 'data'>,
+  state: TournamentState,
+  fieldId: FieldId,
+): string | null {
+  const matchId = event.matchId;
+
+  if (!matchId) return null;
+
+  if (event.type === 'MATCH_HALFTIME') return `${matchId}:half1`;
+
+  if (event.type !== 'TIMER_UPDATED' || event.text?.key !== 'event.matchTimeUp') return null;
+
+  const recorded = event.data?.period;
+  const match = stateForField(state, fieldId).matches[matchId];
+  const period = isNumber(recorded) ? recorded : (match?.timer.period ?? 1);
+
+  return `${matchId}:half${period}`;
+}
 
 let lastKey = '';
 

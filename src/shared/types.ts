@@ -1187,9 +1187,9 @@ export type WinCondition = 'manual' | 'points' | 'timer' | 'either';
  * shows the clock, or either one the standings. The combined display
  * (`/display`) follows the hall-wide `displayScreen` value.
  *
- * The information wall (`/display/infos`) is deliberately not in this
- * catalogue: it is a display of its own, like a field page, and always runs the
- * informational views in turn, so it has no screen to be switched to.
+ * The information wall (`/display/infos`) is a display of its own, like a field
+ * page. It reads its own picture from `INFO_SCREENS`: the combined score board
+ * of every playing field, the informational views, or their rotation.
  */
 export type DisplayScreen = 'scores' | 'pause' | 'logo' | 'clock' | 'standings' | 'results' | 'rotation';
 
@@ -1226,12 +1226,12 @@ export function isPublicDisplayScreen(value: unknown): value is PublicDisplayScr
 }
 
 /**
- * The screens the Infos wall (`/display/infos`) may show: every picture a
- * playing field can be switched to, except the score board and the pause
- * notice. The wall is a display of its own, so it never carries a score and
- * never takes a field's break.
+ * The screens the Infos wall (`/display/infos`) may show: the combined score
+ * board of every field, plus the informational pictures. The pause notice is
+ * not offered: the wall has no match of its own and never takes a field's
+ * break.
  */
-export const INFO_SCREENS: DisplayScreen[] = ['logo', 'clock', 'standings', 'results', 'rotation'];
+export const INFO_SCREENS: DisplayScreen[] = ['scores', 'logo', 'clock', 'standings', 'results', 'rotation'];
 
 /** True for a screen the Infos wall may show. */
 export function isInfoScreen(value: unknown): value is DisplayScreen {
@@ -1283,6 +1283,16 @@ export const MIN_DISPLAY_FONT_SCALE_PCT = 75;
 export const MAX_DISPLAY_FONT_SCALE_PCT = 150;
 
 export const DEFAULT_DISPLAY_FONT_SCALE_PCT = 100;
+
+/** True for a whole display text size inside the 75..150% range. */
+export function isDisplayFontScalePct(value: unknown): value is number {
+  return (
+    isNumber(value) &&
+    Number.isInteger(value) &&
+    value >= MIN_DISPLAY_FONT_SCALE_PCT &&
+    value <= MAX_DISPLAY_FONT_SCALE_PCT
+  );
+}
 
 /**
  * The typeface on the hall displays. Every option is a stack of fonts that
@@ -1387,6 +1397,29 @@ export function displayScreenFor(
 }
 
 /**
+ * Text size on a display: its own per-field value when set, otherwise the
+ * hall-wide fallback. Mirrors `displayScreenFor`: `target` is a field id
+ * ('1', '2', ...) or 'both' for the combined display. An older snapshot with
+ * no per-field map reads the hall-wide value for every field.
+ */
+export function displayFontScaleFor(
+  settings: { displayFontScalePct?: unknown; displayFontScales?: JsonValue } | null | undefined,
+  target: string | null | undefined,
+): number {
+  const fallbackRaw = settings?.displayFontScalePct;
+
+  const fallback = isDisplayFontScalePct(fallbackRaw)
+    ? fallbackRaw
+    : DEFAULT_DISPLAY_FONT_SCALE_PCT;
+
+  if (!target || target === 'both' || target === 'all' || target === 'combined') return fallback;
+  const maps: Record<string, JsonValue> = isRecord(settings?.displayFontScales) ? settings.displayFontScales : {};
+  const own = maps[target];
+
+  return isDisplayFontScalePct(own) ? own : fallback;
+}
+
+/**
  * The screen the public spectator site shows. It has its own value so the host
  * can leave the hall's projectors on the clock while the website runs the
  * score board (or the other way round). An older snapshot without the field
@@ -1399,29 +1432,29 @@ export function publicDisplayScreenOf(
 }
 
 /**
- * The screen a field's own display shows while its match is at the break.
+ * The screen a field's own display shows while its match is paused.
  *
- * A match in two halves reaches its break by itself when the clock runs out,
- * or because the host called it. Either way the hall has to be told that the
- * game stopped, so the field's screen says PAUSE for the break -- but only
+ * The game stops either because the host called the break (halftime) or
+ * because the operator paused a running half. Either way the hall has to be
+ * told that the game stopped, so the field's screen says PAUSE -- but only
  * while it is showing the score board. A screen the host chose on purpose --
- * the wall clock, the club crest, the tables -- keeps that picture: the break
+ * the wall clock, the club crest, the tables -- keeps that picture: the pause
  * does not take over a screen the host picked.
  *
- * The board comes back by itself when the second half starts, because the
- * screen was never changed -- only what is drawn on it. That also means the
- * rule cannot leave a field stuck on the pause notice: a match that is
- * cancelled, finished or taken off the field is no longer at the break, and
- * the wall goes back to what it was showing.
+ * The board comes back by itself when the match resumes or the second half
+ * starts, because the screen was never changed -- only what is drawn on it.
+ * That also means the rule cannot leave a field stuck on the pause notice: a
+ * match that is cancelled, finished or taken off the field is no longer
+ * paused, and the wall goes back to what it was showing.
  *
  * The combined display (`/display`) shows every field at once, so it never
- * takes one field's break onto the whole wall: the caller does not ask.
+ * takes one field's pause onto the whole wall: the caller does not ask.
  */
 export function screenAtBreak(
   screen: DisplayScreen,
   matchState: MatchState | null | undefined,
 ): DisplayScreen {
-  if (matchState === 'HALFTIME' && screen === 'scores') return 'pause';
+  if ((matchState === 'PAUSED' || matchState === 'HALFTIME') && screen === 'scores') return 'pause';
 
   return screen;
 }
@@ -1500,12 +1533,17 @@ export interface Settings {
    */
   clockStyle?: ClockStyle;
   /**
-   * Text size on the hall displays, as a percentage. One value drives every
-   * display screen — boards, pause, clock, standings and schedule — so a hall
-   * that changes the size on one projector does not get a different look from
-   * the next game. 100 keeps the sizes the layout was designed for.
+   * Hall-wide fallback text size on the displays, as a percentage. Each field
+   * keeps its own size in `displayFontScales`; a field without one reads this
+   * value. 100 keeps the sizes the layout was designed for.
    */
   displayFontScalePct: number;
+  /**
+   * Per-field text sizes, keyed by field id ('1', '2', ...), as a percentage.
+   * A field display reads its own value; the combined display scales each
+   * field's board with that field's value.
+   */
+  displayFontScales?: Record<string, number>;
   /**
    * The typeface on the hall displays. One value drives every display screen,
    * like the text size above. `system` keeps the design's own faces.

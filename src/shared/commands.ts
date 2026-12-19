@@ -2574,8 +2574,8 @@ export const COMMANDS = {
       if (p.target === undefined || p.target === null || p.target === '' || p.target === 'both' || p.target === 'all' || p.target === 'combined') {
         // Global/combined: no target stored.
       } else if (p.target === INFOS_TARGET) {
-        // The information wall carries no score and no pause, so the board and
-        // the pause notice are refused here rather than quietly drawn on it.
+        // The information wall has no match of its own, so the pause notice is
+        // refused here rather than quietly drawn on it.
         if (!isInfoScreen(p.screen)) {
           return invalid(`the Infos wall can show ${INFO_SCREENS.join(', ')}`);
         }

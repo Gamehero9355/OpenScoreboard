@@ -6,9 +6,11 @@
  * ticks locally from the server's anchor so a hundred screens cost one message,
  * not a hundred.
  */
+import type { CSSProperties } from 'react';
 import { fieldDisplayName, fieldIds, isRealMatch, nameOf, stateForField } from '../../shared/matchUtils';
 import {
   INFOS_TARGET,
+  displayFontScaleFor,
   displayMessageFor,
   displayScreenFor,
   infosScreenFor,
@@ -18,7 +20,7 @@ import { useLive, useLocalStorage, useWakeLock } from '../lib/hooks';
 import { asTranslate, useI18n } from '../lib/useI18n';
 import { cx } from '../lib/util';
 import { ClockPhaseLabel, DisplayArena, DisplayRows, MatchClock } from '../components/scoreboard';
-import { DisplayScreenView, InfosScreen } from '../components/displayScreens';
+import { DisplayScreenView, InfosScreen, InfosScoresScreen } from '../components/displayScreens';
 
 export function DisplayPage({ view }: { view: string }) {
   const snapshot = useLive();
@@ -34,10 +36,10 @@ export function DisplayPage({ view }: { view: string }) {
    * The Infos wall (`/display/infos`).
    *
    * A display of its own, beside the field pages and the combined one, but tied
-   * to no playing field. Its picture is chosen in the console from the screens
-   * a field can show minus the board and the pause notice, and it keeps that
-   * choice in `displayScreens.infos`; with no choice it takes turns through all
-   * of them.
+   * to no playing field. Its picture is chosen in the console from the combined
+   * score board and the informational screens, and it keeps that choice in
+   * `displayScreens.infos`; with no choice it takes turns through the four info
+   * screens.
    */
   if (view === 'infos') {
     const screen = state ? infosScreenFor(state.settings) : 'rotation';
@@ -56,6 +58,8 @@ export function DisplayPage({ view }: { view: string }) {
           <div className="disp__stage">
             {screen === 'rotation' ? (
               <InfosScreen state={state} message={message} />
+            ) : screen === 'scores' ? (
+              <InfosScoresScreen state={state} />
             ) : (
               <DisplayScreenView screen={screen} state={state} message={message} fieldIds={[]} />
             )}
@@ -83,16 +87,16 @@ export function DisplayPage({ view }: { view: string }) {
   const screenMessage = state?.settings ? displayMessageFor(state.settings, target) : null;
 
   /**
-   * The break puts the pause notice on the field's own screen.
+   * A pause puts the pause notice on the field's own screen.
    *
-   * A match in two halves stops at its break -- by the clock running out, or
-   * by the host calling it -- and the hall has to be told that the game
-   * stopped, so the field's screen says PAUSE while the break lasts. Only
+   * The match stops at its break between the halves, or because the operator
+   * paused a running half. Either way the hall has to be told that the game
+   * stopped, so the field's screen says PAUSE while the match is paused. Only
    * while it is showing the score board, though: a screen the host put there
    * on purpose (the wall clock, the crest, the tables) keeps that picture.
    *
-   * The board comes back by itself when the second half starts, because the
-   * screen was never changed -- only what is drawn on it.
+   * The board comes back by itself when the match resumes or the second half
+   * starts, because the screen was never changed -- only what is drawn on it.
    *
    * The combined display shows every field at once and therefore never takes
    * one field's break onto the whole wall: the other field may still be
@@ -111,6 +115,13 @@ export function DisplayPage({ view }: { view: string }) {
   const shownScreen = view === 'both' ? screen : screenAtBreak(screen, fieldMatch?.state);
   const boardVisible = shownScreen === 'scores';
 
+  // Each field's display follows that field's own text size, with the
+  // hall-wide value as the fallback. On the combined display the variable is
+  // set per board instead, so Field 1 can be larger than Field 2 on one wall.
+  const fieldScaleStyle = (fieldId: string): CSSProperties & { '--dsp-font-scale': string } => ({
+    '--dsp-font-scale': String(displayFontScaleFor(state?.settings, fieldId) / 100),
+  });
+
   return (
     <div
       className={cx(
@@ -119,6 +130,7 @@ export function DisplayPage({ view }: { view: string }) {
         invert && 'disp--invert',
         !state?.tournament && 'disp--idle',
       )}
+      style={view === 'both' ? undefined : fieldScaleStyle(view)}
     >
       {!boardVisible ? (
         <div className="disp__stage">
@@ -153,7 +165,12 @@ export function DisplayPage({ view }: { view: string }) {
           const match = field?.matchId ? boardState?.matches[field.matchId] ?? null : null;
 
           return (
-            <section className="disp-board" key={fieldId} aria-label={fieldDisplayName(field?.name, fieldId, asTranslate(t))}>
+            <section
+              className="disp-board"
+              key={fieldId}
+              style={fieldScaleStyle(fieldId)}
+              aria-label={fieldDisplayName(field?.name, fieldId, asTranslate(t))}
+            >
               <header className="disp-board__head">
                 <span className="disp-board__field">{fieldDisplayName(field?.name, fieldId, asTranslate(t))}</span>
                 <span className="disp-board__meta">

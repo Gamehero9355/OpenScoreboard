@@ -21,6 +21,7 @@ import {
   DISPLAY_FONT_STACKS,
   DISPLAY_LETTER_SPACINGS,
   DISPLAY_LETTER_SPACING_VALUES,
+  displayFontScaleFor,
   isBoolean,
   isNumber,
   isRecord,
@@ -546,20 +547,52 @@ function NetworkTab({ settings, patch }: { settings: Settings; patch: Patch }) {
   );
 }
 
+function DisplayScaleSlider({
+  label,
+  value,
+  onCommit,
+}: {
+  label: string;
+  value: number;
+  onCommit: (next: number) => void;
+}) {
+  // The slider is local while it moves so dragging does not send a command per
+  // pixel; the ack on release is the one that changes the field.
+  const [scale, setScale] = useState(value);
+
+  useEffect(() => setScale(value), [value]);
+
+  const commit = () => {
+    if (scale !== value) onCommit(scale);
+  };
+
+  return (
+    <div className="field-row">
+      <span className="label">{label}</span>
+      <div className="row g2">
+        <input
+          className="settings-range"
+          type="range"
+          min={MIN_DISPLAY_FONT_SCALE_PCT}
+          max={MAX_DISPLAY_FONT_SCALE_PCT}
+          step={5}
+          value={scale}
+          aria-label={label}
+          onChange={(event) => setScale(Number(event.target.value))}
+          onPointerUp={commit}
+          onKeyUp={commit}
+        />
+        <span className="mono small">{scale}%</span>
+      </div>
+    </div>
+  );
+}
+
 function AppearanceTab({ settings, patch }: { settings: Settings; patch: Patch }) {
   const snapshot = useLive();
   const { t } = useI18n();
   const logos = useLogos();
   const [logoBusy, setLogoBusy] = useState(false);
-  // The slider is local while it moves so dragging does not send a command per
-  // pixel; the ack on release is the one that changes the hall.
-  const [fontScale, setFontScale] = useState(settings.displayFontScalePct);
-
-  useEffect(() => setFontScale(settings.displayFontScalePct), [settings.displayFontScalePct]);
-
-  const commitFontScale = () => {
-    if (fontScale !== settings.displayFontScalePct) void patch({ displayFontScalePct: fontScale });
-  };
 
   const readLogo = async (file: File) => {
     if (file.size > 300_000) {
@@ -610,24 +643,22 @@ function AppearanceTab({ settings, patch }: { settings: Settings; patch: Patch }
 
       <Panel title={t('settings.displayFontPanel')}>
         <div className="stack g4">
-          <div className="field-row">
-            <span className="label">{t('settings.displayFontScale')}</span>
-            <div className="row g2">
-              <input
-                className="settings-range"
-                type="range"
-                min={MIN_DISPLAY_FONT_SCALE_PCT}
-                max={MAX_DISPLAY_FONT_SCALE_PCT}
-                step={5}
-                value={fontScale}
-                aria-label={t('settings.displayFontScale')}
-                onChange={(event) => setFontScale(Number(event.target.value))}
-                onPointerUp={commitFontScale}
-                onKeyUp={commitFontScale}
+          {settings.fieldNames.map((fieldName, index) => {
+            const fieldId = String(index + 1);
+
+            return (
+              <DisplayScaleSlider
+                key={fieldId}
+                label={t('settings.displayFontScaleFor', { field: fieldName })}
+                value={displayFontScaleFor(settings, fieldId)}
+                onCommit={(next) =>
+                  void patch({
+                    displayFontScales: { ...(settings.displayFontScales ?? {}), [fieldId]: next },
+                  })
+                }
               />
-              <span className="mono small">{fontScale}%</span>
-            </div>
-          </div>
+            );
+          })}
           <p className="hint">{t('settings.displayFontHint')}</p>
         </div>
       </Panel>

@@ -12,7 +12,27 @@
  * hall-wide fallback) and knows nothing about which one the host is looking
  * at.
  */
-import type { DisplayScreen, FieldId } from '../../shared/types';
+import { screenAtBreak, type DisplayScreen, type FieldId, type TournamentState } from '../../shared/types';
+import { stateForField } from '../../shared/matchUtils';
+
+/**
+ * The picture a field's wall is showing right now.
+ *
+ * Read the match from the field's own state view, the same way the wall page
+ * does: a field can be playing a parked run whose match lives outside the
+ * live tournament slices. A field without a match falls back to its setting.
+ */
+export function screenOnWallFor(
+  state: TournamentState,
+  fieldId: FieldId,
+  setting: DisplayScreen,
+): DisplayScreen {
+  const view = stateForField(state, fieldId);
+  const matchId = view.fields[fieldId]?.matchId;
+  const match = matchId ? view.matches[matchId] : null;
+
+  return screenAtBreak(setting, match?.state);
+}
 
 /** What the picker is editing: one field's screen, or every field at once. */
 export type DisplayTarget = FieldId | 'all';

@@ -339,8 +339,8 @@ export function validateSettingsPatch(
 
           if (screen === null || screen === undefined) continue;
 
-          // The Infos wall carries no score and no pause, so it accepts only
-          // the informational screens.
+          // The Infos wall has no pause notice of its own, so it accepts the
+          // combined score board and the informational screens only.
           if (fieldId === INFOS_TARGET) {
             if (!isInfoScreen(screen)) {
               return invalid(`displayScreens.infos must be one of ${INFO_SCREENS.join(', ')}`);
@@ -415,6 +415,33 @@ export function validateSettingsPatch(
         }
 
         out.displayFontScalePct = v;
+        break;
+      }
+
+      case 'displayFontScales': {
+        if (raw === null || raw === undefined) break;
+
+        if (!isRecord(raw)) return invalid('displayFontScales must be an object');
+        const maps: Record<string, number> = {};
+
+        for (const [fieldId, scale] of Object.entries(raw)) {
+          if (!isFieldId(fieldId)) {
+            return invalid('displayFontScales keys must be playing fields ("1".."8")');
+          }
+
+          if (scale === null || scale === undefined) continue;
+          const v = asInt(scale, MIN_DISPLAY_FONT_SCALE_PCT, MAX_DISPLAY_FONT_SCALE_PCT);
+
+          if (v === null) {
+            return invalid(
+              `displayFontScales[${fieldId}] must be ${MIN_DISPLAY_FONT_SCALE_PCT}..${MAX_DISPLAY_FONT_SCALE_PCT}`,
+            );
+          }
+
+          maps[fieldId] = v;
+        }
+
+        out.displayFontScales = maps;
         break;
       }
 
