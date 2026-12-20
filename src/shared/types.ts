@@ -1432,29 +1432,31 @@ export function publicDisplayScreenOf(
 }
 
 /**
- * The screen a field's own display shows while its match is paused.
+ * The screen a field's own display shows while its match is at the break.
  *
- * The game stops either because the host called the break (halftime) or
- * because the operator paused a running half. Either way the hall has to be
- * told that the game stopped, so the field's screen says PAUSE -- but only
- * while it is showing the score board. A screen the host chose on purpose --
- * the wall clock, the club crest, the tables -- keeps that picture: the pause
- * does not take over a screen the host picked.
+ * At halftime the hall has to be told that the game stopped and teams change
+ * ends, so the field's screen says PAUSE -- but only while it is showing the
+ * score board. A screen the host chose on purpose -- the wall clock, the club
+ * crest, the tables -- keeps that picture: the break does not take over a
+ * screen the host picked.
  *
- * The board comes back by itself when the match resumes or the second half
- * starts, because the screen was never changed -- only what is drawn on it.
- * That also means the rule cannot leave a field stuck on the pause notice: a
- * match that is cancelled, finished or taken off the field is no longer
- * paused, and the wall goes back to what it was showing.
+ * A pause in a running half (the Zeitstopp / Timestopp button) does not switch
+ * the screen: the board stays up, the clock holds, and the label above the
+ * clock says that the time is stopped.
+ *
+ * The board comes back by itself when the second half starts, because the
+ * screen was never changed -- only what is drawn on it. A match that is
+ * cancelled, finished or taken off the field is no longer at the break, and
+ * the wall goes back to what it was showing.
  *
  * The combined display (`/display`) shows every field at once, so it never
- * takes one field's pause onto the whole wall: the caller does not ask.
+ * takes one field's break onto the whole wall: the caller does not ask.
  */
 export function screenAtBreak(
   screen: DisplayScreen,
   matchState: MatchState | null | undefined,
 ): DisplayScreen {
-  if ((matchState === 'PAUSED' || matchState === 'HALFTIME') && screen === 'scores') return 'pause';
+  if (matchState === 'HALFTIME' && screen === 'scores') return 'pause';
 
   return screen;
 }

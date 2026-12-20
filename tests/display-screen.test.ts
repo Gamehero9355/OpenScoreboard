@@ -288,16 +288,20 @@ describe('per-field resolution', () => {
 });
 
 describe('the pause notice on a field screen', () => {
-  it('puts the pause notice up while the match is at halftime or paused', () => {
-    // The board is what a field's screen shows by default, and both the
-    // halftime break and a pause are moments the hall has to be told the game
-    // stopped.
+  it('puts the pause notice up while the match is at halftime', () => {
+    // The board is what a field's screen shows by default, and the halftime
+    // break is the moment the hall has to be told the game stopped.
     expect(screenAtBreak('scores', 'HALFTIME')).toBe('pause');
-    expect(screenAtBreak('scores', 'PAUSED')).toBe('pause');
+  });
+
+  it('keeps the score board up while a running half is paused', () => {
+    // Zeitstopp / Timestopp holds the clock; the board stays up and the
+    // label above the clock says the time is stopped.
+    expect(screenAtBreak('scores', 'PAUSED')).toBe('scores');
   });
 
   it('leaves a screen the host chose on purpose alone', () => {
-    // The pause does not take over the wall clock, the crest or the tables.
+    // The break does not take over the wall clock, the crest or the tables.
     for (const matchState of ['HALFTIME', 'PAUSED'] as const) {
       for (const screen of ['clock', 'logo', 'standings', 'results', 'pause'] as const) {
         expect(screenAtBreak(screen, matchState), `${matchState} ${screen}`).toBe(screen);

@@ -1297,6 +1297,9 @@
 .clock-phase--extra {
   color: var(--info);
 }
+.clock-phase--paused {
+  color: var(--warn);
+}
 
 .score__mid {
   display: flex;

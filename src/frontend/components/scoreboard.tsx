@@ -110,7 +110,8 @@ export function MatchClock({
 /**
  * What the clock is currently measuring: first half, second half, the break,
  * or the Verlängerung. Shown above the time so a hall does not have to work it
- * out from the state badge or the remaining seconds.
+ * out from the state badge or the remaining seconds. A paused half says that
+ * the time is stopped (Timestopp / Zeitstopp) in the same amber as the clock.
  */
 export function ClockPhaseLabel({ match }: { match: Match }) {
   const { t } = useI18n();
@@ -118,6 +119,10 @@ export function ClockPhaseLabel({ match }: { match: Match }) {
   const extra = Boolean(match.overtime);
 
   if (match.state === 'FINISHED') return null;
+
+  if (match.state === 'PAUSED') {
+    return <span className="clock-phase clock-phase--paused">{t('action.resume')}</span>;
+  }
 
   const label = atBreak
     ? t('break.label')

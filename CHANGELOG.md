@@ -58,11 +58,12 @@ claimed to do, not as a list of regressions that were shipped and later patched.
   as a draw instead of forcing a winner. Custom round and final-place games still require an
   explicit winner and no longer show a draw button the server would refuse.
 
-- **The field display switches to the pause notice while a match is paused.**
-  Pausing a running half or reaching the break between the halves now puts the pause
-  screen up on the field's own display, and resuming or starting the second half brings
-  the score board back. The display screen picker on the host and operator pages follows
-  the same switch, including when the field plays a parked tournament run.
+- **Reaching halftime puts the pause notice up on the field display, and a pause keeps the score board.**
+  At the break between the halves the field's own display switches to the pause screen, and
+  starting the second half brings the score board back. Pausing a running half with
+  *Timestopp / Zeitstopp* leaves the board up, holds the clock and shows *Timestopp / Zeitstopp*
+  in amber above it. The display screen picker on the host and operator pages follows the same
+  switch, including when the field plays a parked tournament run.
 
 - **The pause screen keeps long team names apart from the score.** A long name on
   the pause display now wraps inside its own side of the duel instead of spilling into the
