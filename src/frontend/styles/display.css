@@ -1028,10 +1028,14 @@
   white-space: nowrap;
 }
 /* The crest follows the names it belongs to: on a short projector wall the
-   names are the thing that has to stay readable. */
+   names are the thing that has to stay readable. No pale frame behind it, the
+   same as on the score board: the logo stands alone on the wall. */
 .dsp__game .crest {
   width: clamp(56px, min(10vw, 20vh), 160px);
   height: clamp(56px, min(10vw, 20vh), 160px);
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
 }
 /* The next fixture on this field. Deliberately quieter than the duel: it is
    what the hall prepares for, not what the hall is watching. A full step of
