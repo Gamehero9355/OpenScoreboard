@@ -1407,9 +1407,26 @@
   gap: var(--space-3);
   align-items: stretch;
 }
+/* Big point keys on the host desk: the increment keys share the whole width
+   of their team's half, so a tap during a live match lands without aiming. Two,
+   three or four configured keys all spread out to fill the column; they only
+   wrap when the hall configures so many that 44px apiece would not fit. */
+.score__controls .btn-row {
+  /* The right-hand side is right-aligned by the grid rule above, which shrinks
+     its button row to content width. Stretch it so both teams get the same
+     full half. */
+  align-self: stretch;
+  gap: var(--space-2);
+}
 .score__controls .btn {
+  flex: 1 1 0;
   min-width: var(--touch);
-  min-height: var(--touch);
+  min-height: var(--touch-lg);
+  padding-inline: var(--space-1);
+  font-size: var(--step-1);
+  font-weight: 750;
+  font-variant-numeric: tabular-nums lining-nums;
+  font-feature-settings: 'tnum' 1, 'lnum' 1;
 }
 
 .score__controls > * {
@@ -1428,6 +1445,16 @@
 
 .score__controls > :last-child .btn-row {
   justify-content: flex-end;
+}
+
+/* The match controls (Timestopp, end half, start second half, undo/redo ...)
+   sit one step above the default keys so they are easy to hit at the desk, but
+   stay smaller than the big point keys above them. */
+.field__transport .btn {
+  min-height: 48px;
+  padding-inline: var(--space-5);
+  font-size: var(--step-1);
+  font-weight: 700;
 }
 
 /* --- tables: scorebook sheets ------------------------------------------------ */

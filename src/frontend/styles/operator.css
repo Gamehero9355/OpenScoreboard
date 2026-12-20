@@ -151,27 +151,6 @@
   gap: 0;
 }
 
-/* The operator scores with one hand on a phone: the increment keys share the
-   whole width of their team's half instead of hugging its left edge. Two, three
-   or four configured keys all spread out to nearly fill the column; they only
-   wrap when a hall configures so many that 44px apiece would not fit. */
-.op__main .score__controls .btn-row {
-  /* The shared field card right-aligns the last side, which shrinks its button
-     row to content width. Stretch it so both teams get the same full half. */
-  align-self: stretch;
-  gap: var(--space-2);
-}
-.op__main .score__controls .btn {
-  flex: 1 1 0;
-  min-width: var(--touch);
-  min-height: var(--touch-lg);
-  padding-inline: var(--space-1);
-  font-size: var(--step-1);
-  font-weight: 750;
-  font-variant-numeric: tabular-nums lining-nums;
-  font-feature-settings: 'tnum' 1, 'lnum' 1;
-}
-
 /* --- one player card ---------------------------------------------------- */
 
 .op-card {

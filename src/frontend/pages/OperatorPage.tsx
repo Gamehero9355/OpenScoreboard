@@ -357,6 +357,7 @@ export function OperatorPage({ fieldId }: { fieldId: FieldId }) {
           <FieldCard
             state={state}
             fieldId={fieldId}
+            showScoreButtons={false}
             controlLink={snapshot.links.find((link) => link.purpose === `field-${fieldId}`) ?? null}
             displayLink={snapshot.links.find((link) => link.purpose === `display-${fieldId}`) ?? null}
             onAssign={() => setDialog({ kind: 'assign' })}

@@ -41,6 +41,14 @@ claimed to do, not as a list of regressions that were shipped and later patched.
   ask for a decision match. The buttons only show for the admin on the Results tab; display
   boards and spectator screens stay read-only.
 
+### Changed
+
+- **The big point add and subtract buttons are on the host dashboard only.** They replace the
+  smaller point keys on the host dashboard's field card, sized so each team's keys fill their
+  half of the row. The field operator page no longer shows them; its keyboard shortcuts still
+  score. The match controls beside them (*Timestopp*, end half, start second half, undo/redo and
+  the rest) are a little larger than before, but smaller than the point keys.
+
 ### Fixed
 
 - **The half-end horn sounds once at the end of each half.** On a field playing a
