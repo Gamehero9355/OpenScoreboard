@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { COMMANDS } from '../src/shared/commands';
 import { asFieldId, validateSettingsPatch } from '../src/shared/protocol';
 import { fieldQueue, homeFieldOf, isOnField, nextMatchForField, sharedQueue } from '../src/shared/matchUtils';
-import { MAX_FIELDS, type Match, type TournamentState } from '../src/shared/types';
+import { MAX_FIELDS, type Delta, type Match, type TournamentState } from '../src/shared/types';
 import type { TournamentStore } from '../src/backend/store/store';
 import { EngineError } from '../src/backend/util/errors';
 import {
@@ -783,6 +783,9 @@ describe('variable playing fields', () => {
       (m) => m.state === 'READY' || m.state === 'ASSIGNED',
     );
 
+    const deltas: Delta[] = [];
+    const off = env.store.subscribe((delta) => deltas.push(delta));
+
     run(env.store, ctx, (state, c, mut) => {
       // Creating the event may already have put matches out; start from three
       // free fields so the middle one really is the only field being removed.
@@ -793,13 +796,69 @@ describe('variable playing fields', () => {
       expect(state.fields['2'].matchId).toBeNull();
       removeField(state, '2', mut);
     });
+    off();
 
+    // The delta has to drop the old last id: browsers would otherwise keep a
+    // stale Field 3 on screen that the server no longer has.
+    const delta = deltas.at(-1);
+
+    expect(delta?.removedFieldIds).toEqual(['3']);
+    expect(delta?.fields?.map((field) => field.id).sort()).toEqual(['1', '2']);
     expect(env.store.state.settings.fieldNames).toEqual(['Nord', 'Sued']);
     expect(Object.keys(env.store.state.fields)).toEqual(['1', '2']);
     expect(env.store.state.fields['2'].name).toBe('Sued');
     expect(env.store.state.fields['2'].matchId).toBe(open[0].id);
     expect(env.store.state.matches[open[0].id].fieldId).toBe('2');
     expect(env.store.state.fields['1'].matchId).toBeNull();
+  });
+
+  it('removes a cleared field that a finished match still names', () => {
+    // A finished match keeps the field it was played on so the result sheet can
+    // still say where. That historical pin must not block removing the field
+    // the host already cleared.
+    const ctx = adminCtx(env.store);
+    run(env.store, ctx, (state, c, mut) => {
+      createTournament(
+        state,
+        {
+          name: 'Finished pin',
+          format: 'single-elimination',
+          participants: participants(4),
+          thirdPlaceMatch: false,
+          seeded: true,
+          seedValue: null,
+          settings: null,
+          generateBracketNow: true,
+          fieldNames: ['A', 'B', 'C'],
+        },
+        c,
+        mut,
+      );
+    });
+
+    const open = Object.values(env.store.state.matches).filter(
+      (m) => m.state === 'READY' || m.state === 'ASSIGNED',
+    );
+
+    const playedId = open[0].id;
+    run(env.store, ctx, (state, c, mut) => {
+      for (const fieldId of Object.keys(state.fields)) unassignField(state, fieldId, c, mut);
+      assignMatchToField(state, playedId, '2', c, mut);
+    });
+    playMatch(env.store, playedId, '2', 3, 1, ctx);
+
+    expect(env.store.state.matches[playedId].state).toBe('FINISHED');
+    expect(env.store.state.matches[playedId].fieldId).toBe('2');
+    expect(env.store.state.fields['2'].matchId).toBeNull();
+
+    run(env.store, ctx, (state, _c, mut) => {
+      removeField(state, '2', mut);
+    });
+
+    expect(env.store.state.settings.fieldNames).toEqual(['A', 'C']);
+    expect(Object.keys(env.store.state.fields)).toEqual(['1', '2']);
+    expect(env.store.state.fields['2'].name).toBe('C');
+    expect(env.store.state.matches[playedId].fieldId).toBeNull();
   });
 
   it('refuses to remove the selected field while it holds a match, even when the fields after it are free', () => {

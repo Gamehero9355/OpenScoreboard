@@ -50,6 +50,17 @@ claimed to do, not as a list of regressions that were shipped and later patched.
 
 ### Fixed
 
+- **Removing a middle field no longer leaves a ghost field in connected browsers.** The live
+  update did not carry the dropped last field id, so a browser kept showing the old last field
+  (for example *Field 3* after removing *Field 2*). Any action on it failed with *Field 3 does
+  not exist*. The update now removes that stale field from every client.
+
+- **A cleared field can be removed after a finished match was played on it.** A finished match
+  keeps the field it was played on for the result sheet, and the removal check treated that old
+  link as a match still on the field, so it refused with *still named by a match*. Removing a
+  field now drops that link from finished and cancelled matches, while an unfinished match that
+  still names a removed field still blocks the removal.
+
 - **The half-end horn now sounds at 00:00 instead of up to a second late.** The operator phone
   rings the horn from its own clock anchor when the half runs out, instead of waiting for the
   server's twice-a-second timer sweep and the WebSocket message; the server's time-up event still

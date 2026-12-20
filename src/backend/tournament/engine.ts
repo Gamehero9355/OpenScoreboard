@@ -742,6 +742,25 @@ function renumberFieldNames(names: string[]): string[] {
 }
 
 /**
+ * Drop the field pin from matches that no longer occupy a field.
+ *
+ * A finished match keeps the field it was played on so the result sheet can
+ * still say where. When that field is removed the pin has to go with it:
+ * otherwise the removal check mistakes the finished match for one still on
+ * the field, and the host cannot remove a field they already cleared.
+ */
+function clearInactiveFieldPins(state: TournamentState, fieldId: FieldId, mut: Mutation): void {
+  for (const match of Object.values(state.matches)) {
+    if (match.fieldId !== fieldId) continue;
+
+    if (match.state !== 'FINISHED' && match.state !== 'CANCELLED') continue;
+
+    match.fieldId = null;
+    touchMatch(mut, match.id);
+  }
+}
+
+/**
  * Apply a new set of playing-field names (which also defines the field
  * count). Existing fields keep their match assignment and operator lock;
  * removing a field that still has a match on it is refused.
@@ -777,6 +796,10 @@ export function setFieldNames(state: TournamentState, names: string[], mut: Muta
           `${removed.name} still has a match on it. Clear the field before removing it.`,
         );
       }
+
+      // A finished match that was played here no longer occupies the field,
+      // so its historical pin is dropped with the field.
+      clearInactiveFieldPins(state, id, mut);
 
       // The other direction of the same relationship. A match that names this
       // field must also block the removal, or the match keeps a `fieldId` no
@@ -857,6 +880,10 @@ export function removeField(state: TournamentState, fieldId: FieldId, mut: Mutat
     );
   }
 
+  // A finished match that was played here no longer occupies the field, so
+  // its historical pin is dropped with the field.
+  clearInactiveFieldPins(state, fieldId, mut);
+
   // Same second direction `setFieldNames` checks: a match that still names this
   // field would keep a `fieldId` no state has any more.
   const stranded = Object.values(state.matches).find((match) => match.fieldId === fieldId);
@@ -895,6 +922,14 @@ export function removeField(state: TournamentState, fieldId: FieldId, mut: Mutat
 
   // The removed id is marked too, so a client drops the field from its list.
   mut.fields.add(fieldId);
+
+  // Every later field shifts down, so the old last id no longer exists. It has
+  // to be marked as well or the delta never mentions it: browsers would keep
+  // the stale last field on screen and send commands for a field the server
+  // no longer has ("Field 3 does not exist").
+  for (const oldId of Object.keys(state.fields)) {
+    if (!next[oldId]) mut.fields.add(oldId);
+  }
 
   for (const match of Object.values(state.matches)) {
     if (!match.fieldId || Number(match.fieldId) <= index + 1) continue;
