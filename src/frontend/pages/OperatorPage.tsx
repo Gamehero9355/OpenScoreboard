@@ -25,6 +25,7 @@ import {
 } from '../components/dialogs';
 import { DisplayScreenPicker } from '../components/DisplayScreenPicker';
 import { FieldCard } from '../components/FieldCard';
+import { FieldGroupTable } from '../components/FieldGroupTable';
 import { IconLock } from '../components/icons';
 import { QueuePanel } from './HostPage';
 import { halfEndDueInMs, halfEndSoundKey, playHalfEndSound, primeHalfEndSound } from '../lib/halfEndSound';
@@ -410,6 +411,8 @@ export function OperatorPage({ fieldId }: { fieldId: FieldId }) {
             isAdmin={canControl}
             onAssign={(matchId, target) => void assign(matchId, target)}
           />
+          {/* The table of the group that plays on this field, under the queue. */}
+          <FieldGroupTable state={state} fieldId={fieldId} />
         </div>
       </div>
 

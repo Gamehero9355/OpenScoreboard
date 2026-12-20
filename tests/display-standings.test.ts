@@ -11,7 +11,7 @@
  * here.
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import { playingGameFor } from '../src/frontend/lib/displayStandings';
+import { fieldGroupFor, fieldGroupsFor, playingGameFor } from '../src/frontend/lib/displayStandings';
 import { buildRadball10Demo } from '../src/backend/tournament/demo';
 import { createTournament } from '../src/backend/tournament/engine';
 import { assignMatchToField, endHalf, startMatch, unassignField } from '../src/backend/tournament/matchops';
@@ -45,6 +45,64 @@ async function makeWorldCup(label: string): Promise<TestStore> {
 
   return store;
 }
+
+describe('the table of the group on a field', () => {
+  it('is the group of the match playing on that field', async () => {
+    const store = await makeWorldCup('field-group-match');
+    const state = store.store.state;
+    const match = state.matches[state.fields['1']!.matchId!];
+    const groupId = match.radball!.groupId!;
+    const group = fieldGroupFor(state, '1');
+
+    expect(group?.id).toBe(groupId);
+    expect(group?.name).toBe(state.radball!.groups[groupId]!.name);
+    expect(group?.rows).toEqual(state.radball!.tables[groupId]);
+    expect(group?.cut).toBe(state.radball!.groups[groupId]!.qualifies);
+    expect(fieldGroupFor(state, '2')?.id).not.toBe(groupId);
+  });
+
+  it('falls back to the group pinned to the field when it has no game', async () => {
+    const store = await makeWorldCup('field-group-pinned');
+
+    const pinnedId = store.store.state.radball!.groupOrder.find(
+      (id) => store.store.state.radball!.groups[id]?.fieldId === '1',
+    )!;
+
+    run(store.store, adminCtx(store.store), (s, c, mut) => {
+      for (const field of Object.values(s.fields)) {
+        if (field.matchId) unassignField(s, field.id, c, mut);
+      }
+    });
+
+    expect(fieldGroupFor(store.store.state, '1')?.id).toBe(pinnedId);
+  });
+
+  it('shows both tables when two groups are pinned to one field', async () => {
+    const store = await makeWorldCup('field-group-two');
+    const state = structuredClone(store.store.state);
+    const groupIds = state.radball!.groupOrder;
+
+    expect(groupIds.length).toBeGreaterThanOrEqual(2);
+
+    for (const id of groupIds) {
+      const group = state.radball!.groups[id];
+
+      if (group) group.fieldId = '1';
+    }
+
+    const groups = fieldGroupsFor(state, '1');
+
+    expect(groups.map((group) => group.id)).toEqual(expect.arrayContaining(groupIds));
+    expect(groups).toHaveLength(groupIds.length);
+  });
+
+  it('has none for a tournament without groups', async () => {
+    const store = await makeStore('field-group-none');
+
+    expect(fieldGroupFor(store.store.state, '1')).toBeNull();
+    expect(fieldGroupsFor(store.store.state, '1')).toEqual([]);
+  });
+});
 
 describe('the game a paused display shows', () => {
   it('is the match on the field', async () => {

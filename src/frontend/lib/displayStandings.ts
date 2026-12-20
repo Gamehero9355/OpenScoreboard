@@ -81,6 +81,83 @@ export function playingGameFor(state: TournamentState, fieldIds: FieldId[]): Pla
   };
 }
 
+/**
+ * The group table that belongs to one playing field.
+ *
+ * The field's current match names its group; when the field is between games
+ * (or playing a final-phase match that belongs to no group), the group pinned
+ * to the field is the one that runs there. Rows come from the server's own
+ * table, never recomputed here.
+ */
+export interface FieldGroup {
+  id: string;
+  name: string;
+  rows: StandingRow[];
+  /** How many places advance (Radball); 0 when the table is a final ranking. */
+  cut: number;
+  kind: 'radball' | 'custom';
+}
+
+export function fieldGroupsFor(state: TournamentState, fieldId: FieldId): FieldGroup[] {
+  const matchId = state.fields[fieldId]?.matchId;
+  const match = matchId ? state.matches[matchId] : null;
+  const competition = state.radball;
+
+  if (competition) {
+    // The group of the game on the field first, then every group pinned to
+    // this field: two groups can share one field, and both tables belong
+    // beside its queue.
+    const ids = new Set<string>();
+    const playing = match?.radball?.groupId;
+
+    if (playing) ids.add(playing);
+
+    for (const groupId of competition.groupOrder) {
+      if (competition.groups[groupId]?.fieldId === fieldId) ids.add(groupId);
+    }
+
+    const groups = [...ids].flatMap((id): FieldGroup[] => {
+      const group = competition.groups[id];
+
+      return group
+        ? [{ id, name: group.name, rows: competition.tables[id] ?? [], cut: group.qualifies, kind: 'radball' }]
+        : [];
+    });
+
+    if (groups.length > 0) return groups;
+  }
+
+  const custom = state.custom;
+
+  if (custom) {
+    const ids = new Set<string>();
+    const playing = match?.custom?.groupId;
+
+    if (playing) ids.add(playing);
+
+    for (const groupId of custom.groupOrder) {
+      if (custom.groups[groupId]?.fieldId === fieldId) ids.add(groupId);
+    }
+
+    const groups = [...ids].flatMap((id): FieldGroup[] => {
+      const group = custom.groups[id];
+
+      return group
+        ? [{ id, name: group.name, rows: custom.tables[id] ?? [], cut: 0, kind: 'custom' }]
+        : [];
+    });
+
+    if (groups.length > 0) return groups;
+  }
+
+  return [];
+}
+
+/** The first group table for one field, or null when it has none. */
+export function fieldGroupFor(state: TournamentState, fieldId: FieldId): FieldGroup | null {
+  return fieldGroupsFor(state, fieldId)[0] ?? null;
+}
+
 /** The match these fields are playing: the one at its break, else the first running. */
 function gameOnField(state: TournamentState, fieldIds: FieldId[]): Match | null {
   const atBreak = matchAtBreak(state, fieldIds);

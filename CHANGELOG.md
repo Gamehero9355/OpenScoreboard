@@ -14,6 +14,11 @@ claimed to do, not as a list of regressions that were shipped and later patched.
 
 ### Added
 
+- **The field operator page shows the table of the group playing on its field.** Under the
+  queue, the operator phone now shows the live standings of that field's group (Radball or
+  custom tournament), read-only. When two groups share one field, both tables are shown.
+  When the field has no game on it, the group pinned to the field is shown.
+
 - **The Infos wall can show the live score board of every playing field.** The
   Infos picker now offers *Scores* alongside the logo, clock, tables and schedule. That page
   shows each field's game with its teams, score and running clock side by side, so both games
