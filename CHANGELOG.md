@@ -48,6 +48,15 @@ claimed to do, not as a list of regressions that were shipped and later patched.
 
 ### Changed
 
+- **The single-field scores display follows the new wall layout.** The clock now sits
+  centered across the top with the half or break in the top-right corner, level with the
+  top of the clock (under the clock on phones), the two team crests flank the score in the
+  middle, and both team names sit in a wide row below the score, one per half of the
+  board, each centred under its own crest. Each part stays in its own grid cell: long
+  names wrap and end inside their half, the result line gets its own line under the names,
+  and the score is capped to the board width, so text cannot overlap the clock, crests,
+  score or names at any display text size.
+
 - **The big point add and subtract buttons are now on the host dashboard too.** The host field
   card uses the same big point keys as the field operator page, sized so each team's keys fill
   their half of the row. The match controls beside them (*Timestopp*, end half, start second

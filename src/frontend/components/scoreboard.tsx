@@ -4,6 +4,7 @@
  * keeps the numbers identical on every screen.
  */
 import { useEffect, useRef, useState } from 'react';
+import type { CSSProperties } from 'react';
 import type { FieldId, Match, TournamentState } from '../../shared/types';
 import { MAX_BREAK_DURATION_SEC, MIN_BREAK_DURATION_SEC } from '../../shared/types';
 import {
@@ -422,31 +423,39 @@ export function DigitalReadout({
   );
 }
 
-function DisplayTeam({ side, data }: { side: 'A' | 'B'; data: ScoreSide }) {
-  const { t } = useI18n();
+type ArenaScoreStyle = CSSProperties & { '--arena-score-fit': string };
 
+/**
+ * The width cap for the score line, as a share of the arena's content width.
+ *
+ * The two readouts and the colon are sized in em from the seven-segment
+ * geometry: each digit takes 0.58em plus a 0.12em gap, the colon 0.28em plus
+ * its margins, and the line's two gaps 0.24em. Limiting the whole line to 36%
+ * of the board keeps a score with any number of digits clear of the crests:
+ * each crest sits on the quarter line above its team name, so half the score
+ * plus half the crest must fit inside a quarter of the board.
+ */
+function arenaScoreStyle(a: number, b: number): ArenaScoreStyle {
+  const digits = String(a).length + String(b).length;
+  const widthEm = digits * 0.7 + 0.33;
+
+  return { '--arena-score-fit': `${(36 / widthEm).toFixed(2)}cqw` };
+}
+
+function DisplayCrest({ side, logo }: { side: 'A' | 'B'; logo: string | null }) {
   return (
-    <section className={cx('arena__team', `arena__team--${side.toLowerCase()}`)}>
-      <div className="arena__identity">
-        {/* The crest sits above the name rather than beside it: on a projector
-            the name is set in a centred column, and a mark to its left would
-            shift the name off the centre line it is aligned to the score with. */}
-        <TeamCrest logo={data.logo} size="xl" />
-        <span className="arena__name">{data.name}</span>
-        {data.team ? <span className="arena__team-name">{data.team}</span> : null}
-      </div>
-      {/* No zero padding. A scoreboard that shows 0 as "00" is showing a
-          placeholder nobody asked for, and the padded digit also made a single
-          digit sit in a two-digit box -- the number looked narrower than its own
-          cell and drifted off the centre line. A clock still needs its leading
-          zero, but a point count does not. */}
-      <DigitalReadout
-        className="arena__score"
-        value={String(data.points)}
-        label={t('a11y.points', { name: data.name, points: data.points })}
-        animate
-      />
-    </section>
+    <div className={cx('arena__crest', `arena__crest--${side.toLowerCase()}`)}>
+      <TeamCrest logo={logo} size="xl" />
+    </div>
+  );
+}
+
+function DisplayTeamName({ side, data }: { side: 'A' | 'B'; data: ScoreSide }) {
+  return (
+    <div className={cx('arena__identity', `arena__identity--${side.toLowerCase()}`)}>
+      <span className="arena__name">{data.name}</span>
+      {data.team ? <span className="arena__team-name">{data.team}</span> : null}
+    </div>
   );
 }
 
@@ -475,10 +484,51 @@ export function DisplayArena({ state, match }: { state: TournamentState; match: 
 
   return (
     <div className="arena">
-      <DisplayTeam side="A" data={a} />
-      <div className="arena__center">
-        <ClockPhaseLabel match={match} />
-        <DisplayClock match={match} />
+      {/* Clock centred across the top, with the half or break in the top-right corner. */}
+      <div className="arena__top">
+        <div className="arena__clock-slot">
+          <DisplayClock match={match} />
+        </div>
+        <div className="arena__phase-slot">
+          <ClockPhaseLabel match={match} />
+        </div>
+      </div>
+      <div className="arena__body">
+        {/* Crests left and right with the score between them. The blank square
+            keeps a crest without a logo in line with the other side. */}
+        <div className="arena__play">
+          <DisplayCrest side="A" logo={a.logo} />
+          <div className="arena__center">
+            {/* No zero padding. A scoreboard that shows 0 as "00" is showing a
+                placeholder nobody asked for, and a clock still needs its leading
+                zero, but a point count does not. */}
+            <div className="arena__scoreline" style={arenaScoreStyle(a.points, b.points)}>
+              <DigitalReadout
+                className="arena__score"
+                value={String(a.points)}
+                label={t('a11y.points', { name: a.name, points: a.points })}
+                animate
+              />
+              <span className="arena__colon" aria-hidden="true">
+                <span />
+                <span />
+              </span>
+              <DigitalReadout
+                className="arena__score"
+                value={String(b.points)}
+                label={t('a11y.points', { name: b.name, points: b.points })}
+                animate
+              />
+            </div>
+          </div>
+          <DisplayCrest side="B" logo={b.logo} />
+        </div>
+        {/* Both names sit below the score, one per half of the board, so each
+            name gets far more width than the strip under its own crest. */}
+        <div className="arena__names">
+          <DisplayTeamName side="A" data={a} />
+          <DisplayTeamName side="B" data={b} />
+        </div>
         {match.state === 'FINISHED' ? (
           <span className="arena__result">
             {t('score.winner')} {match.winnerId ? nameOf(state, match.winnerId) : t('score.draw')}
@@ -488,7 +538,6 @@ export function DisplayArena({ state, match }: { state: TournamentState; match: 
           <span className="arena__result">{t('disp.noScore')}</span>
         ) : null}
       </div>
-      <DisplayTeam side="B" data={b} />
     </div>
   );
 }
