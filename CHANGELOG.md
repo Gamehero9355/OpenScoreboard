@@ -43,11 +43,10 @@ claimed to do, not as a list of regressions that were shipped and later patched.
 
 ### Changed
 
-- **The big point add and subtract buttons are on the host dashboard only.** They replace the
-  smaller point keys on the host dashboard's field card, sized so each team's keys fill their
-  half of the row. The field operator page no longer shows them; its keyboard shortcuts still
-  score. The match controls beside them (*Timestopp*, end half, start second half, undo/redo and
-  the rest) are a little larger than before, but smaller than the point keys.
+- **The big point add and subtract buttons are now on the host dashboard too.** The host field
+  card uses the same big point keys as the field operator page, sized so each team's keys fill
+  their half of the row. The match controls beside them (*Timestopp*, end half, start second
+  half, undo/redo and the rest) are a little larger than before, but smaller than the point keys.
 
 ### Fixed
 

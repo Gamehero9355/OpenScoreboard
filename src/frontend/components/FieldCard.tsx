@@ -39,8 +39,6 @@ export interface FieldCardProps {
   controlLink?: JoinLink | null;
   /** This field's public display-board link (visible to every role). */
   displayLink?: JoinLink | null;
-  /** Show the point add/subtract buttons. The host dashboard shows them; the operator page does not. */
-  showScoreButtons?: boolean;
 }
 
 export function FieldCard(props: FieldCardProps) {
@@ -248,7 +246,6 @@ function LiveMatch({
   onCorrect,
   onOverride,
   onUnassign,
-  showScoreButtons = true,
 }: FieldCardProps & { match: Match }) {
   const [showHistory, setShowHistory] = useState(false);
   // Recording a shootout changed the match record at once, so a stray tap on
@@ -305,32 +302,30 @@ function LiveMatch({
         }}
       />
 
-      {showScoreButtons ? (
-        <div className="score__controls" role="group" aria-label={t('a11y.score')}>
-          {sides.map((entry) => (
-            <div key={entry.side} className="stack g1 grow">
-              <span className="tiny faint nowrap">{entry.name}</span>
-              <div className="btn-row">
-                {deltas.map((delta) => (
-                  <Button
-                    key={keyOf(entry.side, delta)}
-                    size="sm"
-                    disabled={finished || !playable}
-                    onClick={() => score(entry.side, delta)}
-                    title={
-                      delta > 0
-                        ? t('fc.addPoints', { n: Math.abs(delta), name: entry.name })
-                        : t('fc.subtractPoints', { n: Math.abs(delta), name: entry.name })
-                    }
-                  >
-                    {delta > 0 ? `+${delta}` : delta}
-                  </Button>
-                ))}
-              </div>
+      <div className="score__controls" role="group" aria-label={t('a11y.score')}>
+        {sides.map((entry) => (
+          <div key={entry.side} className="stack g1 grow">
+            <span className="tiny faint nowrap">{entry.name}</span>
+            <div className="btn-row">
+              {deltas.map((delta) => (
+                <Button
+                  key={keyOf(entry.side, delta)}
+                  size="sm"
+                  disabled={finished || !playable}
+                  onClick={() => score(entry.side, delta)}
+                  title={
+                    delta > 0
+                      ? t('fc.addPoints', { n: Math.abs(delta), name: entry.name })
+                      : t('fc.subtractPoints', { n: Math.abs(delta), name: entry.name })
+                  }
+                >
+                  {delta > 0 ? `+${delta}` : delta}
+                </Button>
+              ))}
             </div>
-          ))}
-        </div>
-      ) : null}
+          </div>
+        ))}
+      </div>
 
       <div className="row g2 wrap field__transport">
         {/* The clock button always comes first; the half that follows it sits
