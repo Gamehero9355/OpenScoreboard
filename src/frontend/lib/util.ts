@@ -8,8 +8,14 @@ export function cx(...parts: (string | false | null | undefined)[]): string {
   return parts.filter(Boolean).join(' ');
 }
 
+/**
+ * A countdown readout. Rounds up: a 5:00 half shows 05:00 for its first full
+ * second and reaches 00:00 only when the time is actually up, so the horn at
+ * 00:00 and the display agree. Rounding down showed 00:00 during the last
+ * whole second and made a horn on time look late.
+ */
 export function formatClock(ms: number): string {
-  const total = Math.max(0, Math.floor(ms / 1000));
+  const total = Math.max(0, Math.ceil(ms / 1000));
   const minutes = Math.floor(total / 60);
   const seconds = total % 60;
 

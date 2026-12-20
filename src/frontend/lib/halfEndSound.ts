@@ -6,9 +6,9 @@
  * their own clip without touching the build. A missing file or a browser that
  * refuses autoplay is silent — the clock and the score are the primary signal.
  */
-import type { AppEvent, FieldId, TournamentState } from '../../shared/types';
+import type { AppEvent, FieldId, Match, TournamentState } from '../../shared/types';
 import { isNumber } from '../../shared/types';
-import { stateForField } from '../../shared/matchUtils';
+import { stateForField, timerMs } from '../../shared/matchUtils';
 
 const HORN_URL = '/sounds/horn.mp3';
 
@@ -42,9 +42,41 @@ export function halfEndSoundKey(
   return `${matchId}:half${period}`;
 }
 
+/**
+ * How long until the running half's clock reaches zero, in milliseconds.
+ *
+ * Null when there is nothing to wait for: the timer is not running, counts
+ * up (it never reaches a limit on its own), or has already run out. The
+ * operator page uses this to ring the horn from the local anchor at the exact
+ * moment the clock hits 00:00, instead of waiting for the server's half-second
+ * sweep and the WebSocket round trip (which arrived up to a second late).
+ */
+export function halfEndDueInMs(match: Match | null | undefined, now: number): number | null {
+  const timer = match?.timer;
+
+  if (!timer || !timer.running || timer.mode !== 'down' || timer.expired) return null;
+
+  const remaining = timerMs(timer, now);
+
+  return Number.isFinite(remaining) ? Math.max(0, remaining) : null;
+}
+
 let lastKey = '';
 
 let lastAt = 0;
+
+/** One element reused for every horn, so the clip is decoded before it plays. */
+let hornClip: HTMLAudioElement | null = null;
+
+function hornAudio(): HTMLAudioElement {
+  if (!hornClip) {
+    hornClip = new Audio(HORN_URL);
+    hornClip.preload = 'auto';
+    hornClip.volume = 0.9;
+  }
+
+  return hornClip;
+}
 
 /** Several paths can notice the same half end; only one horn is wanted. */
 export function playHalfEndSound(key = 'half'): void {
@@ -55,8 +87,10 @@ export function playHalfEndSound(key = 'half'): void {
   lastAt = now;
 
   try {
-    const audio = new Audio(HORN_URL);
+    const audio = hornAudio();
 
+    audio.pause();
+    audio.currentTime = 0;
     audio.volume = 0.9;
     void audio.play().catch(() => undefined);
   } catch {
@@ -71,10 +105,20 @@ export function playHalfEndSound(key = 'half'): void {
  */
 export function primeHalfEndSound(): void {
   try {
-    const silent = new Audio(HORN_URL);
+    const silent = hornAudio();
 
     silent.volume = 0;
-    void silent.play().catch(() => undefined);
+    silent.currentTime = 0;
+    void silent
+      .play()
+      .then(() => {
+        silent.pause();
+        silent.currentTime = 0;
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        silent.volume = 0.9;
+      });
   } catch {
     // No audio support: the visual cue still works.
   }

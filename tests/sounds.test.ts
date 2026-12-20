@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { readSound } from '../src/backend/net/sounds';
 import { createEmptyState } from '../src/backend/tournament/defaults';
-import { halfEndSoundKey } from '../src/frontend/lib/halfEndSound';
+import { halfEndDueInMs, halfEndSoundKey } from '../src/frontend/lib/halfEndSound';
 import type { AppEvent, FieldId, Match, TournamentState } from '../src/shared/types';
 
 const dirs: string[] = [];
@@ -110,6 +110,43 @@ describe('half-end horn keys', () => {
     const { state, fieldId } = hornState(2, false);
 
     expect(halfEndSoundKey(timeUp({ period: 1 }), state, fieldId)).toBe('m1:half1');
+  });
+});
+
+describe('the local half-end timing', () => {
+  function running(overrides: Partial<Match['timer']> = {}) {
+    // SAFETY: halfEndDueInMs only reads the timer fields set here.
+    return {
+      id: 'm1',
+      timer: {
+        mode: 'down',
+        running: true,
+        expired: false,
+        anchorAt: 1000,
+        elapsedMs: 0,
+        periodStartElapsedMs: 0,
+        periodDurationSec: 300,
+        periodCount: 2,
+        period: 1,
+        durationSec: 600,
+        breakEndsAt: null,
+        breakRemainingMs: null,
+        ...overrides,
+      },
+    } as Match;
+  }
+
+  it('waits until the running half reaches zero', () => {
+    expect(halfEndDueInMs(running(), 1000)).toBe(300_000);
+    expect(halfEndDueInMs(running(), 200_500)).toBe(100_500);
+    expect(halfEndDueInMs(running(), 301_000)).toBe(0);
+  });
+
+  it('has nothing to wait for when paused, counting up or already expired', () => {
+    expect(halfEndDueInMs(running({ running: false }), 1000)).toBeNull();
+    expect(halfEndDueInMs(running({ mode: 'up' }), 1000)).toBeNull();
+    expect(halfEndDueInMs(running({ expired: true }), 1000)).toBeNull();
+    expect(halfEndDueInMs(null, 1000)).toBeNull();
   });
 });
 

@@ -27,7 +27,8 @@ import { DisplayScreenPicker } from '../components/DisplayScreenPicker';
 import { FieldCard } from '../components/FieldCard';
 import { IconLock } from '../components/icons';
 import { QueuePanel } from './HostPage';
-import { halfEndSoundKey, playHalfEndSound, primeHalfEndSound } from '../lib/halfEndSound';
+import { halfEndDueInMs, halfEndSoundKey, playHalfEndSound, primeHalfEndSound } from '../lib/halfEndSound';
+import { serverNow } from '../lib/serverClock';
 
 type Overlay = { matchId: string; winner: 'A' | 'B' | null } | null;
 
@@ -126,6 +127,42 @@ export function OperatorPage({ fieldId }: { fieldId: FieldId }) {
       playHalfEndSound(key);
     }
   }, [fieldId, halfEndEvents, snapshot.state]);
+
+  // Ring the horn from the local clock anchor when the half runs out, so it
+  // sounds at 00:00 instead of waiting for the server's half-second sweep and
+  // the WebSocket message. The server event still arrives afterwards and is
+  // skipped because the key is already in `playedHalvesRef`.
+  const timerRunning = match?.timer.running ?? false;
+  const timerAnchorAt = match?.timer.anchorAt ?? null;
+  const timerElapsedMs = match?.timer.elapsedMs ?? 0;
+  const timerPeriodStart = match?.timer.periodStartElapsedMs ?? 0;
+  const timerPeriodDuration = match?.timer.periodDurationSec ?? 0;
+  const timerPeriod = match?.timer.period ?? 1;
+  const timerMode = match?.timer.mode ?? 'down';
+  const timerExpired = match?.timer.expired ?? false;
+  const matchId = match?.id ?? null;
+
+  useEffect(() => {
+    if (!matchId || !timerRunning || timerMode !== 'down' || timerExpired) return;
+
+    const key = `${matchId}:half${timerPeriod}`;
+
+    if (playedHalvesRef.current.has(key)) return;
+
+    const due = halfEndDueInMs(match, serverNow());
+
+    if (due === null) return;
+
+    const id = window.setTimeout(() => {
+      if (playedHalvesRef.current.has(key)) return;
+      playedHalvesRef.current.add(key);
+      playHalfEndSound(key);
+    }, due);
+
+    return () => window.clearTimeout(id);
+    // Re-arm whenever the timer is re-anchored, paused, resumed or changed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fieldId, matchId, timerRunning, timerAnchorAt, timerElapsedMs, timerPeriodStart, timerPeriodDuration, timerPeriod, timerMode, timerExpired]);
 
   useWakeLock(Boolean(match && match.state === 'RUNNING'));
 

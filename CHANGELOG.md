@@ -50,6 +50,13 @@ claimed to do, not as a list of regressions that were shipped and later patched.
 
 ### Fixed
 
+- **The half-end horn now sounds at 00:00 instead of up to a second late.** The operator phone
+  rings the horn from its own clock anchor when the half runs out, instead of waiting for the
+  server's twice-a-second timer sweep and the WebSocket message; the server's time-up event still
+  arrives afterwards and is ignored as a duplicate. The horn clip is loaded once on the first tap
+  and reused, so playback starts without a load delay. The countdown also rounds up now, so
+  00:00 appears exactly when the time is up rather than for the last whole second before it.
+
 - **The half-end horn sounds once at the end of each half.** On a field playing a
   parked tournament run, the time-up event and the halftime event could get different
   dedupe keys, so the horn played at 0:00 and again when the break started. The key now
