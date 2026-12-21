@@ -69,6 +69,10 @@ claimed to do, not as a list of regressions that were shipped and later patched.
 
 ### Fixed
 
+- **The place numbers in the saved statistics no longer touch the panel edge.** The
+  final places list inside the saved statistics dialog now has the same inner inset and
+  roomy place badge as the public list, so 1st, 2nd and 3rd sit clear of the border.
+
 - **The Logo screen of a field display names the tournament on that field.** With two
   tournaments loaded on two fields, the Logo screen showed one name on every field. A
   single-field display now reads its own field's tournament name, so Field 1 and Field 2

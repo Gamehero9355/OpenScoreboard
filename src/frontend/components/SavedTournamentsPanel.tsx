@@ -423,11 +423,11 @@ function FinishedStatsDialog({
         </p>
         {results.finalPlaces?.length ? (
           <Panel title={t('custom.finalPlaces')} flush>
-            <div className="stack g1">
+            <div className="stack g1 place-list">
               {results.finalPlaces.map((entry) => (
-                <div key={entry.place} className="row g2">
-                  <span className="badge tnum">{ordinal(entry.place)}</span>
-                  <span>{entry.name}</span>
+                <div key={entry.place} className="row g2 place-list__row">
+                  <span className="badge badge--place tnum">{ordinal(entry.place)}</span>
+                  <span className="place-list__team">{entry.name}</span>
                 </div>
               ))}
             </div>
