@@ -23,6 +23,7 @@ import {
   nameOf,
   nextMatchForField,
   stateForField,
+  tournamentNameForField,
 } from '../../shared/matchUtils';
 import { computeResults, type TournamentResults } from '../../shared/stats';
 import { useBreakRemaining, useNow } from '../lib/hooks';
@@ -60,8 +61,14 @@ export function DisplayScreenView({
   switch (screen) {
     case 'pause':
       return <PauseScreen state={state} message={resolved} fieldIds={fieldIds} />;
-    case 'logo':
-      return <LogoScreen state={state} message={resolved} />;
+    case 'logo': {
+      // A single-field display names the tournament loaded on that field, not
+      // the one the desk happens to have loaded last.
+      const fieldId = fieldIds.length === 1 ? fieldIds[0] : undefined;
+
+      return <LogoScreen state={state} message={resolved} fieldId={fieldId} />;
+    }
+
     case 'clock':
       return <ClockScreen state={state} />;
     case 'standings':
@@ -76,8 +83,11 @@ export function DisplayScreenView({
 }
 
 /** The tournament name a screen falls back to before one exists. */
-function tournamentName(state: TournamentState): string {
-  return state.tournament?.name ?? state.settings.tournamentName;
+function tournamentName(state: TournamentState, fieldId?: FieldId): string {
+  // A field can play its own parked tournament; read that field's name first.
+  const fieldName = fieldId ? tournamentNameForField(state, fieldId) : null;
+
+  return fieldName ?? state.tournament?.name ?? state.settings.tournamentName;
 }
 
 /**
@@ -209,7 +219,16 @@ function GameSide({ state, side }: { state: TournamentState; side: SideStanding 
   );
 }
 
-function LogoScreen({ state, message }: { state: TournamentState; message?: string | null }) {
+function LogoScreen({
+  state,
+  message,
+  fieldId,
+}: {
+  state: TournamentState;
+  message?: string | null;
+  /** The field whose display this is; its own tournament name wins. */
+  fieldId?: FieldId;
+}) {
   const { t } = useI18n();
   const text = (message ?? state.settings.displayMessage ?? '').trim();
   // The club logo is a file the host dropped into the logos folder. It wins over
@@ -220,7 +239,7 @@ function LogoScreen({ state, message }: { state: TournamentState; message?: stri
     <div className="dsp dsp--logo">
       {/* Only local assets: the venue WLAN is the only network there is. */}
       <img className="dsp__logo" src={src} alt="" />
-      <span className="dsp__logo-name">{tournamentName(state) || t('app.name')}</span>
+      <span className="dsp__logo-name">{tournamentName(state, fieldId) || t('app.name')}</span>
       {text ? <p className="dsp__message">{text}</p> : null}
     </div>
   );

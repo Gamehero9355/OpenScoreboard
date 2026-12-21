@@ -96,8 +96,9 @@ export function displayStatusFor(
  * one there is, so the console never points at nothing.
  *
  * "All fields" is the host's alone: it is one command per field, and a field
- * operator's link may not touch the other field's screen. With a single field
- * on offer there is nothing to choose between, so it is not offered at all.
+ * operator's link may not touch the other field's screen. The host always gets
+ * the choice, also in a hall with one field: the row keeps the same shape and
+ * "all fields" is then the same as that single field.
  */
 /** The field the console edits, and whether "all fields" is on offer for it. */
 export type DisplayFieldChoice = { field: FieldId; allAllowed: boolean };
@@ -109,7 +110,7 @@ export function displayFieldChoice(
 ): DisplayFieldChoice {
   const field = activeField && scoped.includes(activeField) ? activeField : (scoped[0] ?? '1');
 
-  return { field, allAllowed: isAdmin && scoped.length > 1 };
+  return { field, allAllowed: isAdmin };
 }
 
 /**

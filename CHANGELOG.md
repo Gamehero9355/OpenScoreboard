@@ -69,6 +69,15 @@ claimed to do, not as a list of regressions that were shipped and later patched.
 
 ### Fixed
 
+- **The Logo screen of a field display names the tournament on that field.** With two
+  tournaments loaded on two fields, the Logo screen showed one name on every field. A
+  single-field display now reads its own field's tournament name, so Field 1 and Field 2
+  each show the event loaded on them.
+
+- **The field row of the display console stays visible with one field.** In a hall with one
+  field, the host lost the choice between the field, *All fields* and *Infos* in the display
+  console. The row is now always there; with one field, *All fields* means that field.
+
 - **The clock on the score board sits farther from the top edge.** More space above the
   time keeps it clear of the board's edge on roomy and short screens alike.
 

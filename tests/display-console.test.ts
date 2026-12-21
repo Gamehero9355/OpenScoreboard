@@ -87,9 +87,9 @@ describe('which field the console edits', () => {
     expect(displayFieldChoice(['1', '2'], '7', true)).toEqual({ field: '1', allAllowed: true });
   });
 
-  it('offers "all fields" to the host, and only when there is more than one', () => {
+  it('offers "all fields" to the host, also when there is only one field', () => {
     expect(displayFieldChoice(['1', '2'], '1', true).allAllowed).toBe(true);
-    expect(displayFieldChoice(['1'], '1', true).allAllowed).toBe(false);
+    expect(displayFieldChoice(['1'], '1', true).allAllowed).toBe(true);
   });
 
   it('never offers "all fields" to a field operator', () => {

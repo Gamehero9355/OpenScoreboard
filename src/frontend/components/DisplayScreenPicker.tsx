@@ -118,7 +118,7 @@ export function DisplayScreenPicker({
   const isAdmin = snapshot.role === 'admin';
 
   // The field the console edits is the one the host has open, and "all fields"
-  // is on offer only to the host and only when there is more than one field.
+  // is on offer to the host in every hall, also with a single field.
   const choice = displayFieldChoice(scoped, activeField, isAdmin);
   const allAllowed = choice.allAllowed;
 
