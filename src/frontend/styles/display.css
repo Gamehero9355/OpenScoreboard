@@ -273,9 +273,9 @@
   grid-template-rows: auto minmax(0, 1fr);
   gap: clamp(var(--space-2), 1vw, var(--space-4));
   padding: clamp(var(--space-2), 1vw, var(--space-4));
-  /* A little more air above the clock than at the sides, so the time does not
-     sit flush against the top edge of the board. */
-  padding-top: clamp(var(--space-3), 1.5vw, var(--space-5));
+  /* More air above the clock than at the sides, so the time sits well clear
+     of the top edge of the board. */
+  padding-top: clamp(var(--space-5), 3vw, var(--space-7));
   min-width: 0;
   min-height: 0;
   overflow: hidden;
@@ -294,11 +294,13 @@
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: start;
   column-gap: clamp(var(--space-2), 1.5vw, var(--space-5));
+  row-gap: clamp(var(--space-1), 0.4vw, var(--space-2));
   min-width: 0;
 }
 
 .arena__clock-slot {
   display: flex;
+  grid-row: 1;
   grid-column: 2;
   align-items: center;
   justify-content: center;
@@ -306,25 +308,28 @@
   overflow: hidden;
 }
 
-/* The half or break sits in the top-right corner of the board, level with the
-   top of the clock, as the wall sketch draws it. The clock keeps the middle
-   column, so the label does not move the time off centre. */
+/* The half or break sits in the top-right corner beside the clock, but with
+   clear space to the top and right edges of the board instead of hugging
+   them. The clock keeps the middle column, so the label does not move the
+   time off centre. */
 .arena__phase-slot {
   display: flex;
+  grid-row: 1;
   grid-column: 3;
   align-self: start;
   align-items: flex-start;
   justify-content: flex-end;
   min-width: 0;
   overflow: hidden;
+  padding: clamp(var(--space-1), 0.6vw, var(--space-3)) clamp(var(--space-4), 2vw, var(--space-6)) 0 0;
   text-align: right;
 }
 
-/* It takes the clock phase's own scale, a little larger here than elsewhere,
-   and wraps inside its own column instead of running into the time. */
+/* It takes the clock phase's own scale, larger than elsewhere so a hall can
+   read the half from the back row, and wraps inside the band. */
 .arena__phase-slot .clock-phase {
   max-width: 100%;
-  font-size: calc(clamp(0.85rem, 1.6vw, 1.4rem) * var(--dsp-font-scale));
+  font-size: min(calc(clamp(1.3rem, 2.6vw, 2.6rem) * var(--dsp-font-scale)), 4.8vh);
   letter-spacing: calc(0.12em + var(--dsp-letter-spacing, 0em));
   line-height: 1.2;
   white-space: normal;
@@ -447,7 +452,11 @@
   overflow: hidden;
   font-size: min(calc(clamp(1.45rem, 3.6vw, 4rem) * var(--dsp-font-scale)), 7vh);
   font-weight: 800;
-  line-height: 1.05;
+  /* The clamp clips at the line box. A line height below the font's own height
+     cuts the tail of letters like g, j or y at the bottom, so the box gets room
+     for them. */
+  line-height: 1.2;
+  padding-bottom: 0.08em;
   letter-spacing: calc(-0.025em + var(--dsp-letter-spacing, 0em));
   overflow-wrap: anywhere;
 }
@@ -486,6 +495,7 @@
   letter-spacing: calc(0.06em + var(--dsp-letter-spacing, 0em));
   text-transform: uppercase;
   overflow-wrap: anywhere;
+  padding-bottom: 0.08em;
 }
 
 .arena__center {
@@ -780,6 +790,7 @@
     align-self: center;
     align-items: center;
     justify-content: center;
+    padding: 0;
     text-align: center;
   }
 
@@ -817,7 +828,7 @@
   }
 
   .arena__phase-slot .clock-phase {
-    font-size: calc(clamp(0.8rem, 2.8vw, 1rem) * var(--dsp-font-scale));
+    font-size: min(calc(clamp(1rem, 4.2vw, 1.5rem) * var(--dsp-font-scale)), 3.4vh);
   }
 
   .arena__scoreline {
@@ -848,7 +859,7 @@
   .arena {
     gap: var(--space-2);
     padding: var(--space-2) var(--space-3);
-    padding-top: var(--space-3);
+    padding-top: var(--space-5);
   }
 
   .arena__crest {
@@ -913,7 +924,7 @@
   min-width: 0;
   font-size: calc(clamp(1.4rem, 3.4vw, 4rem) * var(--dsp-font-scale));
   font-weight: 750;
-  line-height: 1.05;
+  line-height: 1.2;
   letter-spacing: calc(-0.015em + var(--dsp-letter-spacing, 0em));
 }
 
@@ -1219,7 +1230,7 @@
   max-width: 100%;
   font-size: calc(clamp(1.8rem, min(5vw, 11vh), 5rem) * var(--dsp-font-scale));
   font-weight: 800;
-  line-height: 1.1;
+  line-height: 1.2;
   overflow-wrap: anywhere;
 }
 .dsp__game-score {

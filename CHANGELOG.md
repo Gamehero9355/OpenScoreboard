@@ -64,6 +64,18 @@ claimed to do, not as a list of regressions that were shipped and later patched.
 
 ### Fixed
 
+- **The clock on the score board sits farther from the top edge.** More space above the
+  time keeps it clear of the board's edge on roomy and short screens alike.
+
+- **The half label on the score board is larger and has space from the corner.** The word
+  for the first half, second half or break stays in the top-right corner, now with a clear
+  gap to the board edges and a size that scales with the display.
+
+- **Team names on the display are no longer cut off at the bottom.** Letters with a long
+tail such as g, j or y were clipped by the tight line height of the named boxes. The
+line height now leaves room for the full letters on the score board, the row board and
+under the score.
+
 - **Removing a middle field no longer leaves a ghost field in connected browsers.** The live
   update did not carry the dropped last field id, so a browser kept showing the old last field
   (for example *Field 3* after removing *Field 2*). Any action on it failed with *Field 3 does
