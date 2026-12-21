@@ -19,6 +19,7 @@ import {
   periodElapsedSec,
   periodLeftSec,
   resultTimestamp,
+  secondHalfWaiting,
   timerMs,
 } from '../src/shared/matchUtils';
 
@@ -319,5 +320,21 @@ describe('a corrected result', () => {
   it('keeps a finished match on its finish time', () => {
     expect(isReopenedByCorrection(match('FINISHED', [correction]))).toBe(false);
     expect(resultTimestamp(match('FINISHED', [correction]))).toBe(NOW);
+  });
+});
+
+describe('a second half that waits for its start', () => {
+  it('is true only while paused before the second half clock ran', () => {
+    const base = { ...matchWith({ state: 'PAUSED' }), timer: timer({ period: 2, periodStartElapsedMs: 300_000, elapsedMs: 300_000 }) };
+
+    expect(secondHalfWaiting(base)).toBe(true);
+    // Once the half ran and was paused again, elapsed moved past the start.
+    expect(
+      secondHalfWaiting({ ...base, timer: timer({ period: 2, periodStartElapsedMs: 300_000, elapsedMs: 320_000 }) }),
+    ).toBe(false);
+    expect(secondHalfWaiting({ ...base, state: 'RUNNING' })).toBe(false);
+    expect(
+      secondHalfWaiting({ ...base, timer: timer({ period: 1, periodStartElapsedMs: 0, elapsedMs: 0 }) }),
+    ).toBe(false);
   });
 });

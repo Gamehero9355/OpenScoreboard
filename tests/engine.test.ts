@@ -8,6 +8,7 @@ import {
   cancelMatch,
   claimField,
   endHalf,
+  endPause,
   finishMatch,
   getNextAvailableMatch,
   pauseMatch,
@@ -1239,6 +1240,33 @@ describe('timer', () => {
     expect(expired.state).toBe('PAUSED');
     expect(expired.timer.expired).toBe(true);
     expect(timerRemaining(expired.timer, secondBoundary)).toBe(0);
+  });
+
+  it('ends the halftime pause into a waiting second half and starts the clock on resume', () => {
+    createQuickTournament(env.store, { participants: 4 });
+    const ctx = adminCtx(env.store);
+    const matchId = matchOrderFirst(env.store);
+    run(env.store, ctx, (state, c, mut) => {
+      assignMatchToField(state, matchId, '1', c, mut);
+      startMatch(state, matchId, '1', c, mut);
+      endHalf(state, matchId, c, mut);
+      endPause(state, matchId, c, mut);
+    });
+    const waiting = env.store.state.matches[matchId];
+    expect(waiting.state).toBe('PAUSED');
+    expect(waiting.timer.period).toBe(2);
+    expect(waiting.timer.running).toBe(false);
+    expect(waiting.timer.breakEndsAt).toBeNull();
+    expect(waiting.timer.elapsedMs).toBe(waiting.timer.periodStartElapsedMs);
+    expect(timerRemaining(waiting.timer, Date.now())).toBe(waiting.timer.periodDurationSec * 1000);
+
+    run(env.store, ctx, (state, c, mut) => {
+      resumeMatch(state, matchId, c, mut);
+    });
+    const running = env.store.state.matches[matchId];
+    expect(running.state).toBe('RUNNING');
+    expect(running.timer.period).toBe(2);
+    expect(running.timer.running).toBe(true);
   });
 });
 

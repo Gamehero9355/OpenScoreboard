@@ -48,6 +48,11 @@ claimed to do, not as a list of regressions that were shipped and later patched.
 
 ### Changed
 
+- **Ending the halftime pause now happens in two steps.** At halftime the button says
+  *End pause*. It brings the score board back with the second half ready but the clock
+  stopped; the button on the score board then says *Start second half* and starts the
+  clock. The same applies to the Space key on the operator page.
+
 - **The single-field scores display follows the new wall layout.** The clock now sits
   centered across the top with the half or break in the top-right corner, level with the
   top of the clock (under the clock on phones), the two team crests flank the score in the

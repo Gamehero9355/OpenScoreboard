@@ -64,6 +64,7 @@ import {
   cancelMatch,
   claimField,
   endHalf,
+  endPause,
   finishMatch,
   pauseMatch,
   releaseFieldClaim,
@@ -490,6 +491,15 @@ export async function dispatchCommand(
         assertOperatorField(scope, match.fieldId);
         execute((s, c, m) => {
           startSecondHalf(s, match.id, c, m);
+        });
+        break;
+      }
+
+      case 'match.endPause': {
+        const match = requireMatch(state, resolveMatchId(state, payload));
+        assertOperatorField(scope, match.fieldId);
+        execute((s, c, m) => {
+          endPause(s, match.id, c, m);
         });
         break;
       }

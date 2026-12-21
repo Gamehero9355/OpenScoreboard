@@ -14,6 +14,7 @@ import {
   homeFieldOf,
   nameOf,
   openMatches,
+  secondHalfWaiting,
   tournamentNameForField,
   waitingReason,
 } from '../../shared/matchUtils';
@@ -258,6 +259,8 @@ function LiveMatch({
   const running = match.state === 'RUNNING';
   const paused = match.state === 'PAUSED';
   const halftime = match.state === 'HALFTIME';
+  // The halftime pause was ended but the second half clock has not started.
+  const waitingSecondHalf = secondHalfWaiting(match);
   const finished = match.state === 'FINISHED';
   const playable = Boolean(match.participantAId && match.participantBId);
 
@@ -350,6 +353,15 @@ function LiveMatch({
           >
             {t('action.start')}
           </Button>
+        ) : waitingSecondHalf ? (
+          <Button
+            tone="primary"
+            disabled={finished}
+            onClick={() => live.command('match.resume', { matchId: match.id, fieldId })}
+          >
+            <IconPlay size={14} />
+            {t('op.startSecondHalf')}
+          </Button>
         ) : (
           <Button
             className={!match.timer.running ? 'btn--paused' : undefined}
@@ -366,9 +378,9 @@ function LiveMatch({
           <Button
             tone="primary"
             disabled={!playable || finished}
-            onClick={() => live.command('match.startSecondHalf', { matchId: match.id, fieldId })}
+            onClick={() => live.command('match.endPause', { matchId: match.id, fieldId })}
           >
-            {t('op.startSecondHalf')}
+            {t('action.endPause')}
           </Button>
         ) : null}
         {/* During the first half the same slot ends it: the clock stops and the

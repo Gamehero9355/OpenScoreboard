@@ -112,6 +112,23 @@ export function canChangeSides(match: Match): boolean {
 }
 
 /**
+ * True after the halftime pause was ended but before the second half clock
+ * started: the match waits in PAUSED at the very beginning of period 2. Once
+ * the clock has run and been paused again, more time has elapsed since the
+ * period start, so this is false.
+ */
+export function secondHalfWaiting(match: Match): boolean {
+  const { period, periodCount, elapsedMs, periodStartElapsedMs } = match.timer;
+
+  return (
+    match.state === 'PAUSED' &&
+    periodCount === 2 &&
+    period === 2 &&
+    elapsedMs === periodStartElapsedMs
+  );
+}
+
+/**
  * A match that was played and then reopened by a score correction.
  *
  * Correcting a finished result deliberately clears the winner and puts the

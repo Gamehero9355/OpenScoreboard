@@ -1082,6 +1082,21 @@ export const COMMANDS = {
       return valid({ matchId, fieldId });
     },
   },
+  'match.endPause': {
+    permission: 'operator',
+    fieldScoped: true,
+    validate: (payload) => {
+      const p = obj(payload);
+      const matchId = reqId(p, 'matchId');
+
+      if (!matchId) return invalid('matchId is required');
+      const fieldId = p.fieldId === undefined ? undefined : asFieldId(p.fieldId);
+
+      if (p.fieldId !== undefined && fieldId === undefined) return invalid('fieldId must be a playing field ("1".."8")');
+
+      return valid({ matchId, fieldId });
+    },
+  },
   'match.endHalf': {
     permission: 'operator',
     fieldScoped: true,

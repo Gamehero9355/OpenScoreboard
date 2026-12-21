@@ -16,6 +16,7 @@ import {
   nameOf,
   periodElapsedSec,
   periodLeftSec,
+  secondHalfWaiting,
   teamOf,
   timerMs,
   waitingReason,
@@ -122,7 +123,11 @@ export function ClockPhaseLabel({ match }: { match: Match }) {
   if (match.state === 'FINISHED') return null;
 
   if (match.state === 'PAUSED') {
-    return <span className="clock-phase clock-phase--paused">{t('action.resume')}</span>;
+    return (
+      <span className="clock-phase clock-phase--paused">
+        {t(secondHalfWaiting(match) ? 'clock.secondHalf' : 'action.resume')}
+      </span>
+    );
   }
 
   const label = atBreak

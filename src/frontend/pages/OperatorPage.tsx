@@ -216,7 +216,7 @@ export function OperatorPage({ fieldId }: { fieldId: FieldId }) {
   const score = (side: 'A' | 'B', delta: number) => void run('match.score', { side, delta });
 
   const start = () => void run('match.start');
-  const startSecondHalf = () => void run('match.startSecondHalf');
+  const endPause = () => void run('match.endPause');
 
   // The queue is the fastest way to put the next fixture on this field: one tap
   // places it, the same command the host dashboard uses.
@@ -264,7 +264,7 @@ export function OperatorPage({ fieldId }: { fieldId: FieldId }) {
       ' ': () => {
         if (!match) return;
 
-        if (match.state === 'HALFTIME') startSecondHalf();
+        if (match.state === 'HALFTIME') endPause();
         else if (match.state === 'RUNNING' || match.state === 'PAUSED') pause();
         else start();
       },

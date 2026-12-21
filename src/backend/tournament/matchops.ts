@@ -449,11 +449,17 @@ export function resumeMatch(
   });
 }
 
-export function startSecondHalf(
+/**
+ * Leave halftime and prepare the second half. With `startNow` false the match
+ * waits in PAUSED at the start of the second half: the wall returns to the
+ * score board, and the clock only starts when the host starts the second half.
+ */
+function prepareSecondHalf(
   state: TournamentState,
   matchId: string,
   ctx: Ctx,
   mut: Mutation,
+  startNow: boolean,
 ): void {
   const match = requirePlayable(state, matchId);
 
@@ -482,8 +488,9 @@ export function startSecondHalf(
   match.timer.expired = false;
   // The pause is over: nothing is counting down any more.
   clearBreak(match.timer);
-  match.state = 'RUNNING';
-  startTimer(match.timer, ctx.now);
+  match.state = startNow ? 'RUNNING' : 'PAUSED';
+
+  if (startNow) startTimer(match.timer, ctx.now);
 
   // The host asked for a change of ends: flip the display orientation now that
   // the second half starts. Scores stay with their teams -- only the sides move.
@@ -500,6 +507,25 @@ export function startSecondHalf(
     matchId: match.id,
     fieldId: match.fieldId,
   });
+}
+
+/** End the halftime pause: show the score board with the second half ready to start. */
+export function endPause(
+  state: TournamentState,
+  matchId: string,
+  ctx: Ctx,
+  mut: Mutation,
+): void {
+  prepareSecondHalf(state, matchId, ctx, mut, false);
+}
+
+export function startSecondHalf(
+  state: TournamentState,
+  matchId: string,
+  ctx: Ctx,
+  mut: Mutation,
+): void {
+  prepareSecondHalf(state, matchId, ctx, mut, true);
 }
 
 /**
