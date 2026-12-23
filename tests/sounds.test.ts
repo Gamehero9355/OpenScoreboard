@@ -5,7 +5,12 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { readSound } from '../src/backend/net/sounds';
 import { createEmptyState } from '../src/backend/tournament/defaults';
-import { halfEndDueInMs, halfEndSoundKey } from '../src/frontend/lib/halfEndSound';
+import {
+  createHalfEndDedupe,
+  halfEndDueInMs,
+  halfEndRunKey,
+  halfEndSoundKey,
+} from '../src/frontend/lib/halfEndSound';
 import type { AppEvent, FieldId, Match, TournamentState } from '../src/shared/types';
 
 const dirs: string[] = [];
@@ -95,7 +100,7 @@ describe('half-end horn keys', () => {
     for (const parked of [false, true]) {
       const { state, fieldId } = hornState(1, parked);
 
-      expect(halfEndSoundKey(timeUp(), state, fieldId)).toBe('m1:half1');
+      expect(halfEndSoundKey(timeUp(), state, fieldId)).toBe('m1:half1:runnone');
       expect(halfEndSoundKey(halftime, state, fieldId)).toBe('m1:half1');
     }
   });
@@ -103,13 +108,73 @@ describe('half-end horn keys', () => {
   it('gives the second-half time-up its own key', () => {
     const { state, fieldId } = hornState(2, true);
 
-    expect(halfEndSoundKey(timeUp(), state, fieldId)).toBe('m1:half2');
+    expect(halfEndSoundKey(timeUp(), state, fieldId)).toBe('m1:half2:runnone');
   });
 
   it('prefers the period stored on the event', () => {
     const { state, fieldId } = hornState(2, false);
 
-    expect(halfEndSoundKey(timeUp({ period: 1 }), state, fieldId)).toBe('m1:half1');
+    expect(halfEndSoundKey(timeUp({ period: 1 }), state, fieldId)).toBe('m1:half1:runnone');
+  });
+});
+
+describe('half-end horn dedupe', () => {
+  it('claims a key once and ignores the same key again', () => {
+    const dedupe = createHalfEndDedupe();
+
+    expect(dedupe.claim('m1:half1')).toBe(true);
+    expect(dedupe.claim('m1:half1')).toBe(false);
+    expect(dedupe.has('m1:half1')).toBe(true);
+  });
+
+  it('rings again after the remembered half is cleared', () => {
+    const dedupe = createHalfEndDedupe();
+
+    expect(dedupe.claim('m1:half1')).toBe(true);
+    dedupe.clear('m1', 1);
+    expect(dedupe.claim('m1:half1')).toBe(true);
+  });
+
+  it('clears only the named match and half', () => {
+    const dedupe = createHalfEndDedupe();
+
+    dedupe.claim('m1:half1');
+    dedupe.claim('m1:half2');
+    dedupe.claim('m2:half1');
+    dedupe.clear('m1', 1);
+    expect(dedupe.has('m1:half1')).toBe(false);
+    expect(dedupe.has('m1:half2')).toBe(true);
+    expect(dedupe.has('m2:half1')).toBe(true);
+  });
+
+  it('gives a new clock run a new key, so a retyped time rings again', () => {
+    const { state, fieldId } = hornState(1, false);
+    const first = halfEndSoundKey(timeUp(), state, fieldId, { period: 1, anchorAt: 1000 });
+    const second = halfEndSoundKey(timeUp(), state, fieldId, { period: 1, anchorAt: 9000 });
+
+    expect(first).toBe(halfEndRunKey('m1', 1, 1000));
+    expect(first).not.toBe(second);
+
+    const dedupe = createHalfEndDedupe();
+
+    expect(dedupe.claim(first!)).toBe(true);
+    expect(dedupe.claim(second!)).toBe(true);
+  });
+
+  it('keeps the same key for a time-up and a halftime in the same run', () => {
+    const { state, fieldId } = hornState(1, false);
+    const timer = { period: 1, anchorAt: 1000 } as const;
+
+    const timeUpKey = halfEndSoundKey(timeUp({ period: 1 }), state, fieldId, timer);
+    const halftimeKey = halfEndSoundKey(halftime, state, fieldId, timer);
+
+    const dedupe = createHalfEndDedupe();
+
+    expect(halfEndRunKey('m1', 1, 1000)).toBe('m1:half1:run1000');
+    expect(timeUpKey).toBe('m1:half1:run1000');
+    expect(halftimeKey).toBe('m1:half1:run1000');
+    expect(dedupe.claim(timeUpKey!)).toBe(true);
+    expect(dedupe.claim(halftimeKey!)).toBe(false);
   });
 });
 

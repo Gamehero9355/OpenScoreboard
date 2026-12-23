@@ -23,11 +23,13 @@ import {
   DEFAULT_DISPLAY_FONT,
   DEFAULT_DISPLAY_FONT_SCALE_PCT,
   DEFAULT_DISPLAY_LETTER_SPACING,
+  DEFAULT_DISPLAY_LINE_SPACING,
   INFOS_TARGET,
   isClockStyle,
   isDisplayFont,
   isDisplayFontScalePct,
   isDisplayLetterSpacing,
+  isDisplayLineSpacing,
   isDisplayScreen,
   isBoolean,
   isFieldId,
@@ -1267,6 +1269,12 @@ function sanitiseState(input: Partial<TournamentState>): TournamentState {
   // the designed spacing instead of stretching or crushing the display text.
   if (!isDisplayLetterSpacing(state.settings.displayLetterSpacing)) {
     state.settings.displayLetterSpacing = DEFAULT_DISPLAY_LETTER_SPACING;
+  }
+
+  // And the line spacing follows the same rule: an unknown value goes back to
+  // the designed line height.
+  if (!isDisplayLineSpacing(state.settings.displayLineSpacing)) {
+    state.settings.displayLineSpacing = DEFAULT_DISPLAY_LINE_SPACING;
   }
 
   // Likewise the break length: a snapshot written before the break had a clock

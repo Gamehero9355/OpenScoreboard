@@ -1,0 +1,23 @@
+/* --- Logo screen -----------------------------------------------------------
+   Every rule of this screen sits under .dsp--logo. */
+
+.dsp--logo {
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: var(--space-5);
+}
+
+.dsp--logo .dsp__logo {
+  max-width: min(72vw, 900px);
+  max-height: 46vh;
+  object-fit: contain;
+}
+
+.dsp--logo .dsp__logo-name {
+  font-size: calc(clamp(1.3rem, 3.2vw, 2.8rem) * var(--dsp-font-scale));
+  font-weight: 800;
+  letter-spacing: calc(0.1em + var(--dsp-letter-spacing, 0em));
+  text-transform: uppercase;
+}
+

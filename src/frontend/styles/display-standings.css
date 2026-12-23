@@ -1,0 +1,11 @@
+/* --- Standings screen ------------------------------------------------------
+   Every rule of this screen sits under .dsp--standings. The shared heading
+   (.dsp__title) and projector table (.dsp-table) live in the shared base. */
+
+.dsp--standings .dsp__tables {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-height: 0;
+}
+

@@ -1,0 +1,198 @@
+/* --- Pause screen ----------------------------------------------------------
+   Every rule of this screen sits under .dsp--pause, so a change here cannot
+   touch another display screen. */
+
+/* The pause notice centres its content rather than filling the frame
+   top-down: a notice pinned to the top of a wall reads as a page that failed
+   to load. */
+.dsp--pause {
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: var(--space-5);
+}
+
+.dsp--pause .dsp__headline {
+  font-size: calc(clamp(3rem, 15vw, 12rem) * var(--dsp-font-scale));
+  font-weight: 800;
+  line-height: 0.95;
+  letter-spacing: calc(-0.03em + var(--dsp-letter-spacing, 0em));
+  text-transform: uppercase;
+  /* Clock amber: the same signal the paused match clocks use, so "paused" reads
+     the same colour everywhere in the hall. Paired with the word itself, never
+     carried by hue alone. */
+  color: var(--warn);
+}
+
+/* The break countdown under the PAUSE headline.
+   The headline says the game stopped; this says how long the pause has been
+   running, which is the one number the waiting teams and the audience read
+   while they wait. Amber like the headline, because it says the same thing. */
+.dsp--pause .dsp__break {
+  font-size: calc(clamp(2.4rem, 8vw, 7rem) * var(--dsp-font-scale));
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: calc(-0.02em + var(--dsp-letter-spacing, 0em));
+  color: var(--warn);
+}
+
+/* The pause notice with the game that is stopping under it.
+   One picture, centred: the notice, the countdown and the game belong
+   together, so the whole block sits in the middle of the wall instead of
+   leaving a void under the notice and another above the floor. The headline
+   gives up some of its size for the game: a break is read at a glance, the
+   game is read closely. Every line gets a full step of the spacing scale --
+   type shrinks to fit a projector, and tight gaps make the wall read as one
+   crowded block. */
+.dsp--pause.dsp--pause--game {
+  align-items: stretch;
+  justify-content: center;
+  text-align: left;
+  gap: var(--space-5);
+}
+.dsp--pause--game .dsp__headline {
+  width: 100%;
+  text-align: center;
+  font-size: calc(clamp(2.6rem, 9vw, 7rem) * var(--dsp-font-scale));
+}
+.dsp--pause--game .dsp__subject {
+  width: 100%;
+  text-align: center;
+}
+/* The break countdown belongs under the headline, in the middle of the wall
+   like everything else on this screen. Without the width and the centring it
+   sat in the far corner while the headline above it was centred -- the one
+   element on the screen that looked as if it had been dropped there. */
+.dsp--pause--game .dsp__break {
+  width: 100%;
+  text-align: center;
+  font-size: calc(clamp(2rem, 6vw, 5rem) * var(--dsp-font-scale));
+}
+.dsp--pause--game .dsp__message {
+  margin-inline: auto;
+  text-align: center;
+}
+/* The notice and the game are two statements, not one list of five lines:
+   the interval between them is wider than the ones inside either group. */
+.dsp--pause--game .dsp__game {
+  margin-top: var(--space-3);
+}
+
+/* The game: the two teams with the live score between them, nothing else.
+   No card behind them: the pause screen is one statement on the wall, and a
+   panel with an edge and a shadow around two names reads as a second box on a
+   projector. The teams sit straight on the screen's own background.
+
+   The sizes answer to the screen's height as well as its width: a projector
+   is wide and short, and a picture scaled to the width alone leaves the wall
+   half empty above and below it. */
+.dsp--pause .dsp__game {
+  flex: 0 0 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-4);
+}
+.dsp--pause .dsp__game-duel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  /* Each side sits in the middle of its own third, so the three parts of the
+     picture -- team, score, team -- are spread evenly instead of leaving a
+     dead band in the middle of the wall. The column gap opens up on a wide
+     projector but holds at its old width on a laptop, where a wider gap would
+     wrap a long team name into two lines. */
+  justify-items: center;
+  gap: var(--space-5) clamp(var(--space-6), 3vw, var(--space-7));
+  width: 100%;
+}
+.dsp--pause .dsp__game-side {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+  text-align: center;
+}
+.dsp--pause .dsp__game-name {
+  max-width: 100%;
+  font-size: calc(clamp(1.8rem, min(5vw, 11vh), 5rem) * var(--dsp-font-scale));
+  font-weight: 800;
+  line-height: calc(1.2 + var(--dsp-line-spacing, 0));
+  overflow-wrap: anywhere;
+}
+.dsp--pause .dsp__game-score {
+  font-size: calc(clamp(3.5rem, min(11vw, 24vh), 13rem) * var(--dsp-font-scale));
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: calc(-0.03em + var(--dsp-letter-spacing, 0em));
+  white-space: nowrap;
+}
+/* The crest follows the names it belongs to: on a short projector wall the
+   names are the thing that has to stay readable. No pale frame behind it, the
+   same as on the score board: the logo stands alone on the wall. */
+.dsp--pause .dsp__game .crest {
+  width: clamp(56px, min(10vw, 20vh), 160px);
+  height: clamp(56px, min(10vw, 20vh), 160px);
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+}
+/* The next fixture on this field. Deliberately quieter than the duel: it is
+   what the hall prepares for, not what the hall is watching. A full step of
+   space above it keeps it a separate statement from the paused game. */
+.dsp--pause .dsp__next {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-5);
+  text-align: center;
+}
+.dsp--pause .dsp__next-label {
+  font-size: calc(clamp(0.8rem, 1.6vw, 1.6rem) * var(--dsp-font-scale));
+  font-weight: 750;
+  letter-spacing: calc(0.1em + var(--dsp-letter-spacing, 0em));
+  text-transform: uppercase;
+  color: var(--text-faint);
+}
+/* The separator owns its own middle column, so "vs" / "gegen" stays centred
+   between the two names however uneven their lengths are. Centre alignment
+   keeps the separator in the middle of the row when a name wraps. */
+.dsp--pause .dsp__next-teams {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: clamp(var(--space-2), 1vw, var(--space-4));
+  width: 100%;
+  max-width: min(90vw, 70rem);
+  font-size: calc(clamp(1.1rem, 2.6vw, 2.6rem) * var(--dsp-font-scale));
+  font-weight: 750;
+}
+.dsp--pause .dsp__next-side {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.dsp--pause .dsp__next-side--a {
+  text-align: right;
+}
+.dsp--pause .dsp__next-side--b {
+  text-align: left;
+}
+.dsp--pause .dsp__next-vs {
+  font-size: 0.7em;
+  font-weight: 600;
+  color: var(--text-faint);
+  white-space: nowrap;
+}
+
+/* A phone is not a projector: the Pause headline comes down in size. The game
+   variant keeps its own smaller headline. */
+@media (max-width: 760px) {
+  .dsp--pause:not(.dsp--pause--game) .dsp__headline {
+    font-size: calc(clamp(2.4rem, 18vw, 5rem) * var(--dsp-font-scale));
+  }
+}
+

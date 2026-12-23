@@ -53,14 +53,25 @@ claimed to do, not as a list of regressions that were shipped and later patched.
 
 ### Changed
 
+- **The half or break label on the scores display now sits in each field line.**
+  "1st half", "2nd half", "Timestopp" and the break label moved from the corner beside the
+  clock (single-field board) and from the clock box (combined boards) to the right end of the
+  field line, still right-aligned. The clock stays centred across the top of the board.
+
+- **Each selectable display screen now has its own stylesheet.** Scores, Pause, Logo,
+  Clock, Standings and Schedule each live in their own file under `src/frontend/styles/`,
+  with rules scoped under that screen's root class. The shared page layout and the parts
+  used by several screens stay in `display-base.css`; the bracket poster styles moved to
+  `bracket.css`. A change to one screen can no longer change another screen.
+
 - **Ending the halftime pause now happens in two steps.** At halftime the button says
   *End pause*. It brings the score board back with the second half ready but the clock
   stopped; the button on the score board then says *Start second half* and starts the
   clock. The same applies to the Space key on the operator page.
 
 - **The single-field scores display follows the new wall layout.** The clock now sits
-  centered across the top with the half or break in the top-right corner, level with the
-  top of the clock (under the clock on phones), the two team crests flank the score in the
+  centered across the top with the half or break at the right end of the field line above
+  it, the two team crests flank the score in the
   middle, and both team names sit in a wide row below the score, one per half of the
   board, each centred under its own crest. Each part stays in its own grid cell: long
   names wrap and end inside their half, the result line gets its own line under the names,

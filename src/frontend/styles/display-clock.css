@@ -1,0 +1,255 @@
+/* --- Clock screen ----------------------------------------------------------
+   All three clock dresses share the .dsp--time root, so every clock rule sits
+   inside this one screen scope. */
+
+.dsp--time {
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: var(--space-5);
+}
+
+/* The two clock dresses that list the running games breathe wider: a wall
+   read from across the hall needs space between the readout, the date and the
+   games, not one packed block. */
+.dsp--time.dsp--clock,
+.dsp--time.dsp--digital {
+  gap: var(--space-7);
+}
+
+.dsp--time .dsp__clock {
+  font-size: calc(clamp(3.5rem, 17vw, 15rem) * var(--dsp-font-scale));
+  font-weight: 800;
+  line-height: 0.95;
+  letter-spacing: calc(-0.04em + var(--dsp-letter-spacing, 0em));
+}
+
+.dsp--time .dsp__clock-date {
+  font-size: calc(clamp(1rem, 2.2vw, 2rem) * var(--dsp-font-scale));
+  font-weight: 750;
+  letter-spacing: calc(0.12em + var(--dsp-letter-spacing, 0em));
+  text-transform: uppercase;
+  color: var(--text-dim);
+}
+
+/* The digital clock: the score boards' own seven-segment counter in the
+   points style -- amber digits, seconds included. HH:MM:SS is six digits and
+   two colons, roughly 4.1em wide, so the size is bounded by the width first
+   and the wall's height second. */
+.dsp--time .dsp__digital-readout {
+  color: var(--warn);
+  font-size: calc(min(clamp(4rem, 15vw, 17rem), 26vh) * var(--dsp-font-scale));
+}
+
+/* The analog wall clock: a drawn face, sized to the wall. */
+.dsp--time .dsp__analog {
+  width: min(62vmin, 70vh);
+  height: auto;
+}
+.dsp--time .dsp__analog-face {
+  fill: var(--surface);
+  stroke: var(--line-strong);
+  stroke-width: 2;
+}
+/* The quiet ring between rim and numerals, so the face reads as an instrument
+   rather than an empty circle. */
+.dsp--time .dsp__analog-inner {
+  fill: none;
+  stroke: var(--line);
+  stroke-width: 1;
+}
+.dsp--time .dsp__analog-tick {
+  stroke: var(--text-dim);
+  stroke-width: 4.5;
+  stroke-linecap: round;
+}
+.dsp--time .dsp__analog-tick--minor {
+  stroke-width: 1.6;
+  opacity: 0.6;
+}
+.dsp--time .dsp__analog-numeral {
+  fill: var(--text);
+  font-size: calc(17px * var(--dsp-font-scale));
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  text-anchor: middle;
+  dominant-baseline: central;
+}
+.dsp--time .dsp__analog-hand {
+  stroke-linecap: round;
+}
+.dsp--time .dsp__analog-hand--hour {
+  stroke: var(--text);
+  stroke-width: 7;
+}
+.dsp--time .dsp__analog-hand--minute {
+  stroke: var(--text);
+  stroke-width: 4.5;
+}
+.dsp--time .dsp__analog-hand--second {
+  stroke: var(--warn);
+  stroke-width: 1.8;
+}
+.dsp--time .dsp__analog-pin {
+  fill: var(--text);
+}
+/* The centre dot picks the second hand's colour up, so the pin reads as the
+   hands' mount rather than a dot that happens to be there. */
+.dsp--time .dsp__analog-pin-dot {
+  fill: var(--warn);
+}
+
+/* The wall clock with two games: three columns, the face dead centre and the
+   cards in the outer columns. With one game the row switches to a single
+   column and that card sits under the face (see --stacked below). */
+.dsp--time .dsp__analog-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-6);
+  width: 100%;
+}
+.dsp--time .dsp__analog-face-col {
+  grid-column: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-5);
+}
+/* A transparent wrapper: the field name sits over its duel box. */
+.dsp--time .dsp__analog-side {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-3);
+  justify-self: center;
+  min-width: 0;
+  max-width: 100%;
+}
+.dsp--time .dsp__analog-side--left {
+  grid-column: 1;
+}
+.dsp--time .dsp__analog-side--right {
+  grid-column: 3;
+}
+/* Only one field in use: nothing to flank the face, so its standing moves
+   under the clock instead of hanging off one side of an empty wall. */
+.dsp--time .dsp__analog-row--stacked {
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+}
+.dsp--time .dsp__analog-row--stacked .dsp__analog-face-col {
+  grid-column: 1;
+  grid-row: 1;
+}
+.dsp--time .dsp__analog-side--under {
+  grid-column: 1;
+  grid-row: 2;
+}
+.dsp--time .dsp__analog-side-field {
+  font-size: calc(clamp(1rem, 1.8vw, 1.5rem) * var(--dsp-font-scale));
+  font-weight: 700;
+  letter-spacing: calc(0.08em + var(--dsp-letter-spacing, 0em));
+  text-transform: uppercase;
+  color: var(--text-dim);
+}
+/* On the wall the duel reads from across the hall, so its type scales past
+   what the row styles under the digital readout need. */
+.dsp--time .dsp__analog-side .dsp__clocks-duel {
+  padding: var(--space-4) var(--space-6);
+}
+.dsp--time .dsp__analog-side .dsp__clocks-team {
+  font-size: calc(clamp(1.3rem, 2.8vw, 2.4rem) * var(--dsp-font-scale));
+}
+.dsp--time .dsp__analog-side .dsp__clocks-score {
+  font-size: calc(clamp(2.2rem, 5.5vw, 4.6rem) * var(--dsp-font-scale));
+}
+.dsp--time .dsp__analog-side .dsp__clocks-time {
+  font-size: calc(clamp(1.6rem, 3.4vw, 2.7rem) * var(--dsp-font-scale));
+}
+/* A wall that is not wide enough for three columns stacks them: the clock on
+   top, the games under it. */
+@media (max-width: 900px) {
+  .dsp--time .dsp__analog-row {
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: center;
+  }
+  .dsp--time .dsp__analog-face-col {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .dsp--time .dsp__analog-side--left {
+    grid-column: 1;
+    grid-row: 2;
+  }
+  .dsp--time .dsp__analog-side--right {
+    grid-column: 1;
+    grid-row: 3;
+  }
+}
+
+/* The match clocks under the wall clock. This is what makes the clock screen
+   more than a bigger copy of the time already printed in the footer. */
+.dsp--time .dsp__clocks {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-4) var(--space-7);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Each running game is a transparent wrapper: the field's name over its duel
+   box, so the label labels the box without living inside it. */
+.dsp--time .dsp__clocks-row {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.dsp--time .dsp__clocks-field {
+  font-size: calc(clamp(0.95rem, 1.5vw, 1.25rem) * var(--dsp-font-scale));
+  font-weight: 750;
+  letter-spacing: calc(0.08em + var(--dsp-letter-spacing, 0em));
+  text-transform: uppercase;
+  color: var(--text-faint);
+}
+
+/* The duel: one team name on each side, the live score between them with the
+   game's own clock centred under it. Baseline alignment puts the team names on
+   the score's line, where the standings are read, rather than floating them
+   between the two rows. */
+.dsp--time .dsp__clocks-duel {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-6);
+  padding: var(--space-3) var(--space-6);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-1);
+}
+.dsp--time .dsp__clocks-team {
+  font-size: calc(clamp(1.35rem, 2.9vw, 2.5rem) * var(--dsp-font-scale));
+  font-weight: 700;
+}
+
+/* The live score with the game's clock stacked under it, centred in the duel. */
+.dsp--time .dsp__clocks-standing {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  line-height: 1.05;
+}
+.dsp--time .dsp__clocks-score {
+  font-size: calc(clamp(1.55rem, 3.3vw, 2.8rem) * var(--dsp-font-scale));
+  font-weight: 800;
+}
+.dsp--time .dsp__clocks-time {
+  font-size: calc(clamp(1.25rem, 2.6vw, 2.2rem) * var(--dsp-font-scale));
+  font-weight: 800;
+}
+

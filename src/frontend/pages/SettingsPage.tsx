@@ -11,6 +11,7 @@ import { useEffect, useId, useState } from 'react';
 import type {
   DisplayFont,
   DisplayLetterSpacing,
+  DisplayLineSpacing,
   JsonValue,
   PublicSyncStatus,
   Settings,
@@ -21,6 +22,7 @@ import {
   DISPLAY_FONT_STACKS,
   DISPLAY_LETTER_SPACINGS,
   DISPLAY_LETTER_SPACING_VALUES,
+  DISPLAY_LINE_SPACINGS,
   displayFontScaleFor,
   isBoolean,
   isNumber,
@@ -363,6 +365,14 @@ const LETTER_SPACING_LABEL_KEYS: Record<DisplayLetterSpacing, MessageKey> = {
   'extra-wide': 'settings.spacingExtraWide',
 };
 
+/** Labels for the display line spacing choices, as catalogue keys. */
+const LINE_SPACING_LABEL_KEYS: Record<DisplayLineSpacing, MessageKey> = {
+  tight: 'settings.spacingTight',
+  normal: 'settings.spacingNormal',
+  wide: 'settings.spacingWide',
+  'extra-wide': 'settings.spacingExtraWide',
+};
+
 function GeneralTab({ settings, patch }: { settings: Settings; patch: Patch }) {
   const snapshot = useLive();
   const { t } = useI18n();
@@ -682,9 +692,22 @@ function AppearanceTab({ settings, patch }: { settings: Settings; patch: Patch }
               className="segmented--wrap"
               value={settings.displayLetterSpacing}
               onChange={(value) => void patch({ displayLetterSpacing: value })}
-              options={DISPLAY_LETTER_SPACINGS.map((spacing) => ({
+                          options={DISPLAY_LETTER_SPACINGS.map((spacing) => ({
+              value: spacing,
+              label: t(LETTER_SPACING_LABEL_KEYS[spacing]),
+            }))}
+          />
+          </div>
+          <div className="field-row">
+            <span className="label">{t('settings.displayLineSpacing')}</span>
+            <Segmented
+              ariaLabel={t('settings.displayLineSpacing')}
+              className="segmented--wrap"
+              value={settings.displayLineSpacing}
+              onChange={(value) => void patch({ displayLineSpacing: value })}
+              options={DISPLAY_LINE_SPACINGS.map((spacing) => ({
                 value: spacing,
-                label: t(LETTER_SPACING_LABEL_KEYS[spacing]),
+                label: t(LINE_SPACING_LABEL_KEYS[spacing]),
               }))}
             />
           </div>
@@ -701,6 +724,7 @@ function AppearanceTab({ settings, patch }: { settings: Settings; patch: Patch }
           </div>
           <p className="hint">{t('settings.displayTypefaceHint')}</p>
           <p className="hint">{t('settings.displayLetterSpacingHint')}</p>
+          <p className="hint">{t('settings.displayLineSpacingHint')}</p>
         </div>
       </Panel>
 

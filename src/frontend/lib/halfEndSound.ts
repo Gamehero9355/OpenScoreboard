@@ -26,20 +26,60 @@ export function halfEndSoundKey(
   event: Pick<AppEvent, 'type' | 'matchId' | 'text' | 'data'>,
   state: TournamentState,
   fieldId: FieldId,
+  timer?: Pick<Match['timer'], 'period' | 'anchorAt'>,
 ): string | null {
   const matchId = event.matchId;
 
   if (!matchId) return null;
 
-  if (event.type === 'MATCH_HALFTIME') return `${matchId}:half1`;
+  if (event.type === 'MATCH_HALFTIME') {
+    const anchor = timer?.anchorAt;
+
+    return anchor === undefined || anchor === null ? `${matchId}:half1` : `${matchId}:half1:run${anchor}`;
+  }
 
   if (event.type !== 'TIMER_UPDATED' || event.text?.key !== 'event.matchTimeUp') return null;
 
   const recorded = event.data?.period;
-  const match = stateForField(state, fieldId).matches[matchId];
-  const period = isNumber(recorded) ? recorded : (match?.timer.period ?? 1);
+  const live = timer ?? stateForField(state, fieldId).matches[matchId]?.timer;
+  const period = isNumber(recorded) ? recorded : (live?.period ?? 1);
 
-  return `${matchId}:half${period}`;
+  return `${matchId}:half${period}:run${live?.anchorAt ?? 'none'}`;
+}
+
+/** The local horn key: one per half and clock run, so a retyped time rings again. */
+export function halfEndRunKey(matchId: string, period: number, anchorAt: number | null): string {
+  return `${matchId}:half${period}:run${anchorAt ?? 'none'}`;
+}
+
+/**
+ * Remembers which half ends have already rung. A new clock run gets a new key,
+ * so the next 00:00 rings again; the same run rings only once.
+ */
+export function createHalfEndDedupe() {
+  const played = new Set<string>();
+
+  return {
+    /** True when this key was not seen before; marks it as played. */
+    claim(key: string): boolean {
+      if (played.has(key)) return false;
+      played.add(key);
+
+      return true;
+    },
+    /** Forget an earlier ring of a half, e.g. after the timer was reset. */
+    clear(matchId: string, period?: number) {
+      const prefix = period !== undefined ? `${matchId}:half${period}` : `${matchId}:half`;
+
+      for (const key of [...played]) {
+        if (!key.startsWith(`${prefix}:`) && key !== prefix) continue;
+        played.delete(key);
+      }
+    },
+    has(key: string): boolean {
+      return played.has(key);
+    },
+  };
 }
 
 /**

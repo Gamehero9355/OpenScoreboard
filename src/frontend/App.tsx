@@ -4,8 +4,10 @@ import {
   DEFAULT_DISPLAY_FONT,
   DEFAULT_DISPLAY_FONT_SCALE_PCT,
   DEFAULT_DISPLAY_LETTER_SPACING,
+  DEFAULT_DISPLAY_LINE_SPACING,
   DISPLAY_FONT_STACKS,
   DISPLAY_LETTER_SPACING_VALUES,
+  DISPLAY_LINE_SPACING_VALUES,
 } from '../shared/types';
 import { installConnectivityHandlers, live } from './lib/live';
 import { resolveAccess, rememberScope } from './lib/token';
@@ -155,6 +157,15 @@ export function App() {
 
     if (letterSpacing && letterSpacing !== '0em') root.style.setProperty('--dsp-letter-spacing', letterSpacing);
     else root.style.removeProperty('--dsp-letter-spacing');
+
+    // Line spacing is an offset added to the display stylesheet's own line
+    // heights. Normal removes the variable so the designed spacing stays
+    // untouched.
+    const lineSpacing =
+      DISPLAY_LINE_SPACING_VALUES[settings?.displayLineSpacing ?? DEFAULT_DISPLAY_LINE_SPACING];
+
+    if (lineSpacing) root.style.setProperty('--dsp-line-spacing', String(lineSpacing));
+    else root.style.removeProperty('--dsp-line-spacing');
     const meta = document.querySelector('meta[name="theme-color"]');
     meta?.setAttribute('content', theme === 'light' ? '#eef1f5' : '#0b0d10');
   }, [
@@ -164,6 +175,7 @@ export function App() {
     settings?.displayFontScalePct,
     settings?.displayFont,
     settings?.displayLetterSpacing,
+    settings?.displayLineSpacing,
   ]);
 
   /* --- service worker (production only, so dev reloads stay instant) ------- */

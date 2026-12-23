@@ -1,0 +1,578 @@
+/* --- bracket display: wall poster ------------------------------------------- */
+
+/* The frame. It centres the poster and scrolls only when the poster has hit its
+   readability floor -- otherwise it sits still, because a wall poster that
+   moves under the reader is not a poster.
+
+   Centring is done with auto margins on the child, not with `justify-content:
+   center`. A centred flex item that is wider than its container overflows on
+   both sides, and the overflow to the left is not reachable: the reader loses
+   the start of the first group and cannot scroll back to it. Auto margins centre
+   the same box and still leave every pixel scrollable. */
+.bracket {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  padding: var(--space-4);
+  background: var(--bg);
+  background-image: radial-gradient(circle at 1px 1px, color-mix(in srgb, var(--line-strong) 55%, transparent) 1px, transparent 1.5px);
+  background-size: 28px 28px;
+}
+
+/* Reserves the poster's drawn size so centring and overflow are both honest:
+   the inner box is scaled, this one is not. */
+.bracket__fit {
+  position: relative;
+  flex: 0 0 auto;
+  margin: auto;
+}
+
+.bracket__poster {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+}
+
+.bracket > .empty {
+  margin: auto;
+  align-self: center;
+}
+
+/* Centered-tree poster: cards are placed at computed coordinates so every
+   round after the first sits centered on the feeder matches it follows. The
+   column width and card height come from the layout as custom properties, so
+   the geometry has exactly one source of truth. */
+.bracket__wires {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+  overflow: visible;
+}
+
+/* The wire palette. A knockout path is a win or a drop; a league path is a
+   qualification, a title, or a road not yet walked. Every one of them is also
+   distinguishable by dash and by weight, so the tree survives a projector with
+   the colour turned down. */
+.conn {
+  fill: none;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke: color-mix(in srgb, var(--text-faint) 55%, transparent);
+  opacity: 0.85;
+}
+.conn--win {
+  stroke: color-mix(in srgb, var(--info) 55%, var(--line-strong));
+}
+.conn--lose {
+  stroke-dasharray: 6 5;
+  stroke: color-mix(in srgb, var(--text-faint) 60%, transparent);
+}
+.conn--settled.conn--win {
+  stroke: color-mix(in srgb, var(--live) 60%, var(--line-strong));
+  opacity: 1;
+}
+
+/* Qualification: the path a team travels out of its group and into the next
+   match. Dotted while it is still a promise, solid once the match it feeds is
+   decided. */
+.conn--qualify {
+  stroke: color-mix(in srgb, var(--info) 50%, var(--line-strong));
+  stroke-dasharray: 2 6;
+  stroke-width: 2.5;
+  opacity: 1;
+}
+.conn--settled.conn--qualify {
+  stroke: color-mix(in srgb, var(--live) 62%, var(--line-strong));
+  stroke-dasharray: none;
+}
+/* The road not yet walked: every qualified team pointing at the final round
+   that does not exist yet. */
+.conn--pending {
+  stroke: color-mix(in srgb, var(--text-faint) 45%, transparent);
+  stroke-dasharray: 2 7;
+  opacity: 0.7;
+}
+.conn--champion {
+  stroke: var(--accent);
+  stroke-width: 3;
+  opacity: 1;
+}
+.conn--live {
+  stroke: var(--accent);
+  stroke-width: 2.5;
+  opacity: 1;
+}
+
+/* --card-w and --card-h come from the layout, so the poster's geometry has
+   exactly one source of truth. */
+.band {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+  margin: 0;
+  padding: 0 var(--space-3);
+  border-radius: 8px;
+  background: var(--surface-2);
+  border: 1px solid var(--line-strong);
+  font-size: var(--step--1);
+  text-transform: uppercase;
+  letter-spacing: calc(0.08em + var(--dsp-letter-spacing, 0em));
+  font-weight: 800;
+  color: var(--text);
+}
+/* A knockout column header is one round, so it centres on its cards. A league
+   band titles a whole phase, so it reads left and carries the phase's figures. */
+.band--round {
+  justify-content: center;
+  text-align: center;
+}
+.band__title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Phase figures are content, so they leave the uppercase chrome of the title. */
+.band__meta {
+  flex: 0 0 auto;
+  margin-left: auto;
+  text-transform: none;
+  letter-spacing: calc(0em + var(--dsp-letter-spacing, 0em));
+  font-weight: 600;
+  color: var(--text-faint);
+  white-space: nowrap;
+}
+/* The last band of a competition is the one the whole tree points at. */
+.band--final {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--line-strong));
+}
+
+.bracket__node {
+  position: absolute;
+  width: var(--card-w, 244px);
+}
+.bracket__node .bm {
+  width: 100%;
+  height: var(--card-h, 84px);
+  display: flex;
+  flex-direction: column;
+}
+.bracket__node .bm__side {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.bm__tag {
+  color: var(--text-dim);
+  font-weight: 800;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bm {
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: linear-gradient(180deg, var(--surface), color-mix(in srgb, var(--surface) 94%, #000 6%));
+  overflow: hidden;
+  font-size: var(--step-0);
+  position: relative;
+  box-shadow: var(--shadow-1);
+  transition: border-color 140ms var(--ease), box-shadow 140ms var(--ease), transform 140ms var(--ease);
+}
+.bm:hover {
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-pop);
+}
+.bm--ready {
+  border-color: color-mix(in srgb, var(--info) 60%, var(--line-strong));
+}
+.bm--running {
+  border-color: color-mix(in srgb, var(--live) 65%, var(--line-strong));
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35), 0 0 0 3px color-mix(in srgb, var(--live) 18%, transparent), 0 10px 26px rgba(0, 0, 0, 0.3);
+}
+.bm--paused {
+  border-color: color-mix(in srgb, var(--warn) 60%, var(--line-strong));
+}
+.bm--finished {
+  opacity: 0.86;
+}
+.bm--cancelled {
+  opacity: 0.55;
+}
+.bm--third {
+  border-style: dashed;
+}
+.bm--current {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent), var(--shadow-1);
+}
+
+.bm__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: 4px var(--space-3);
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-2);
+  font-size: var(--step--1);
+  text-transform: uppercase;
+  letter-spacing: calc(0.07em + var(--dsp-letter-spacing, 0em));
+  font-weight: 800;
+  color: var(--text-dim);
+}
+
+.bm__field {
+  color: var(--info);
+  font-weight: 800;
+}
+
+/* League card. Its lane gutter already names the round, so the header drops the
+   slot number and the field badge moves to the right edge on its own. The extra
+   column is what a fixture board used to spend a whole column on: the points
+   this match awarded each side. It wears a well so it cannot be misread as a
+   second digit of the score beside it. */
+.bm--league .bm__head {
+  justify-content: flex-start;
+}
+.bm--league .bm__field {
+  margin-left: auto;
+}
+.bm--league .bm__side {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: var(--space-3);
+}
+.bm__pts {
+  min-width: 30px;
+  padding: 1px 5px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  text-align: center;
+  font-weight: 800;
+  font-size: var(--step--1);
+  color: var(--text-dim);
+}
+.bm--running .bm__pts,
+.bm--ready .bm__pts,
+.bm--assigned .bm__pts,
+.bm--waiting .bm__pts {
+  background: transparent;
+}
+/* A side that won its match takes the live green, which the card's own winner
+   tint and the higher score already say in words. */
+.bm__side--winner .bm__pts {
+  background: color-mix(in srgb, var(--live) 16%, var(--surface-2));
+  color: var(--live);
+}
+
+.bm__side {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 6px var(--space-3);
+  border-top: 1px solid var(--line);
+}
+.bm__side:first-of-type {
+  border-top: 0;
+}
+.bm__side--winner {
+  background: color-mix(in srgb, var(--live) 13%, transparent);
+  font-weight: 750;
+}
+.bm__side--loser {
+  color: var(--text-faint);
+}
+
+.bm__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bm__score {
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums lining-nums;
+  font-weight: 800;
+  min-width: 22px;
+  text-align: right;
+}
+
+.bracket__legend {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  flex-wrap: wrap;
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--line-strong);
+  background: var(--bg-elevated);
+  font-size: var(--step--1);
+  color: var(--text-dim);
+  font-weight: 600;
+}
+
+.bracket__legend-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.bracket__swatch {
+  width: 16px;
+  height: 12px;
+  border-radius: 4px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+.bracket__swatch--running {
+  border-color: var(--live);
+  background: color-mix(in srgb, var(--live) 20%, var(--surface));
+}
+.bracket__swatch--ready {
+  border-color: var(--info);
+  background: color-mix(in srgb, var(--info) 18%, var(--surface));
+}
+.bracket__swatch--finished {
+  background: var(--surface-3);
+}
+
+.bracket__swatch--current {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 16%, var(--surface));
+}
+
+/* A qualification chip: the same live-green edge the qualification wires use,
+   so a chip and the path leaving it read as one object. */
+.bracket__swatch--qualified {
+  border-color: color-mix(in srgb, var(--live) 75%, transparent);
+  background: color-mix(in srgb, var(--live) 22%, var(--surface));
+}
+
+/* --- league tree: phases as bands, groups as lanes -------------------------- */
+
+/* The lane is a frame and nothing else: a 1px ring drawn as an inset shadow, so
+   its padding box and its border box are the same box. Every tick and chip
+   inside it is placed from the layout's own coordinates, and a ring drawn as a
+   border would shift them by its own width. */
+.lane {
+  position: absolute;
+  padding: 0 var(--space-3) var(--space-3);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--surface) 55%, var(--bg));
+  box-shadow: inset 0 0 0 1px var(--line), inset 0 1px 3px rgba(0, 0, 0, 0.3);
+}
+
+.lane__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: var(--lane-head, 34px);
+  padding: 0;
+  border-bottom: 1px solid var(--line);
+}
+/* The title is the lane's identity and never gives way. The meta is a summary,
+   so it is the one that truncates -- with a long enough summary the title used
+   to shrink to nothing and the lane lost its name entirely. */
+.lane__title {
+  flex: 0 0 auto;
+  margin: 0;
+  font-size: var(--step-0);
+  font-weight: 800;
+  letter-spacing: calc(0.02em + var(--dsp-letter-spacing, 0em));
+  text-transform: uppercase;
+  color: var(--text);
+  white-space: nowrap;
+}
+.lane__meta {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-left: auto;
+  font-size: var(--step--1);
+  font-weight: 600;
+  color: var(--text-faint);
+  text-align: right;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The gutter. A tick is a round name in the tournament's own words, and it is
+   content, so it leaves the uppercase chrome of the band and lane titles. Its
+   box and its place in the gutter come from the layout, so the tick sits
+   exactly where the layout says the gutter is; it is clamped to two lines
+   because a group round name is the longest string on the poster and the
+   gutter is 40px. */
+.lane__tick {
+  position: absolute;
+  transform: translateY(-50%);
+  font-size: var(--step--1);
+  font-weight: 700;
+  line-height: 1.15;
+  color: var(--text-faint);
+  text-align: right;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* --- qualification chip: the leaf a wire leaves from ------------------------ */
+
+.out {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-2) 0 var(--space-1);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line-strong);
+  background: var(--surface-2);
+  font-size: var(--step--1);
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.out__rank {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-3);
+  color: var(--text-dim);
+  font-size: var(--step--1);
+  font-weight: 800;
+}
+.out__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text);
+}
+.out__pts {
+  flex: 0 0 auto;
+  margin-left: auto;
+  padding-left: var(--space-2);
+  font-weight: 800;
+  color: var(--text-dim);
+}
+.out__note {
+  flex: 0 0 auto;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--warn) 60%, transparent);
+  font-size: var(--step--1);
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: calc(0.06em + var(--dsp-letter-spacing, 0em));
+  color: var(--warn);
+}
+
+/* A team that is through. The live-green edge is the same signal the wires use,
+   so a chip and the path leaving it read as one object. */
+.out--qualified {
+  border-color: color-mix(in srgb, var(--live) 55%, var(--line-strong));
+  background: color-mix(in srgb, var(--live) 10%, var(--surface-2));
+}
+.out--qualified .out__rank {
+  background: color-mix(in srgb, var(--live) 22%, var(--surface-3));
+  color: var(--live);
+}
+
+/* The last table in a competition qualifies nobody, but its leader is still the
+   thing the crown hangs off, so it gets a chip of its own -- in the accent, the
+   one colour nothing else on the poster competes with. */
+.out--lead {
+  border-color: color-mix(in srgb, var(--accent) 60%, var(--line-strong));
+}
+.out--lead .out__rank {
+  background: color-mix(in srgb, var(--accent) 18%, var(--surface-3));
+  color: var(--accent);
+}
+
+/* A group that has not produced a table yet. Dashed is the system's idle
+   marker, and it keeps a wire from pointing at nothing. */
+.out--undecided {
+  border-style: dashed;
+  color: var(--text-faint);
+  font-weight: 600;
+  justify-content: center;
+}
+
+/* --- the road not yet walked, and the crown -------------------------------- */
+
+/* A competition that plans a final round but has not earned it yet. The plate
+   is where the qualified teams are going, so the shape of the whole event is
+   legible before the last match of the group stage is played. */
+.ghost {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  padding: var(--space-3);
+  border-radius: var(--radius);
+  border: 1px dashed var(--line-strong);
+  background: color-mix(in srgb, var(--surface) 40%, var(--bg));
+  text-align: center;
+}
+.ghost__title {
+  font-size: var(--step-0);
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: calc(0.06em + var(--dsp-letter-spacing, 0em));
+  color: var(--text-dim);
+}
+.ghost__sub {
+  font-size: var(--step--1);
+  font-weight: 600;
+  color: var(--text-faint);
+  max-width: 26ch;
+}
+
+/* The one thing the whole tree points at. */
+.crown {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  padding: var(--space-3);
+  border-radius: var(--radius-lg);
+  border: 2px solid var(--accent);
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--accent) 16%, var(--surface)),
+    color-mix(in srgb, var(--accent) 7%, var(--surface))
+  );
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5), 0 12px 32px rgba(0, 0, 0, 0.35);
+  text-align: center;
+}
+.crown__label {
+  font-size: var(--step--1);
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: calc(0.12em + var(--dsp-letter-spacing, 0em));
+  color: var(--accent);
+}
+.crown__name {
+  font-size: var(--step-2);
+  font-weight: 800;
+  letter-spacing: calc(-0.01em + var(--dsp-letter-spacing, 0em));
+  line-height: 1.15;
+  color: var(--text);
+  overflow-wrap: anywhere;
+  max-height: 2.4em;
+  overflow: hidden;
+}

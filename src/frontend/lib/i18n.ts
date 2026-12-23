@@ -1269,6 +1269,9 @@ const en = {
   'settings.displayLetterSpacing': 'Letter spacing on displays',
   'settings.displayLetterSpacingHint':
     'Changes the space between letters on every hall display. Normal keeps the spacing the layout was designed with.',
+  'settings.displayLineSpacing': 'Line spacing on displays',
+  'settings.displayLineSpacingHint':
+    'Changes the space between lines of text on every hall display. Normal keeps the line height the layout was designed with.',
   'settings.spacingTight': 'Tight',
   'settings.spacingNormal': 'Normal',
   'settings.spacingWide': 'Wide',
@@ -3020,6 +3023,9 @@ const de: Record<MessageKey, string> = {
   'settings.displayLetterSpacing': 'Buchstabenabstand auf Anzeigen',
   'settings.displayLetterSpacingHint':
     'Ändert den Abstand zwischen den Buchstaben auf allen Hallenanzeigen. Normal behält den Abstand, für den das Layout entworfen wurde.',
+  'settings.displayLineSpacing': 'Zeilenabstand auf Anzeigen',
+  'settings.displayLineSpacingHint':
+    'Ändert den Abstand zwischen den Zeilen auf allen Hallenanzeigen. Normal behält die Zeilenhöhe, für die das Layout entworfen wurde.',
   'settings.spacingTight': 'Eng',
   'settings.spacingNormal': 'Normal',
   'settings.spacingWide': 'Weit',

@@ -333,7 +333,7 @@ function HallClock({ state, now }: { state: TournamentState; now: number }) {
   }).format(now);
 
   return (
-    <div className="dsp dsp--clock">
+    <div className="dsp dsp--clock dsp--time">
       <time className="dsp__clock tnum" dateTime={new Date(now).toISOString()}>
         {formatTime(now, locale)}
       </time>
@@ -363,7 +363,7 @@ function DigitalClock({ state, now }: { state: TournamentState; now: number }) {
   const value = `${pad(time.getHours())}:${pad(time.getMinutes())}:${pad(time.getSeconds())}`;
 
   return (
-    <div className="dsp dsp--digital">
+    <div className="dsp dsp--digital dsp--time">
       <DigitalReadout
         className="dsp__digital-readout"
         value={value}
@@ -421,7 +421,7 @@ function AnalogClock({ state, now }: { state: TournamentState; now: number }) {
   const flanked = running.length >= 2;
 
   return (
-    <div className="dsp dsp--analog">
+    <div className="dsp dsp--analog dsp--time">
       <div className={`dsp__analog-row${flanked ? '' : ' dsp__analog-row--stacked'}`}>
         {flanked ? <AnalogSideMatch state={state} match={running[0]} side="left" /> : null}
         <div className="dsp__analog-face-col">
@@ -836,14 +836,17 @@ export function InfosScoresScreen({ state }: { state: TournamentState }) {
                 {fieldDisplayName(field?.name, fieldId, asTranslate(t))}
               </span>
               <span className="disp-board__meta">
-                {match ? null : <span className="disp-state disp-state--WAITING">{t('disp.noMatch')}</span>}
+                {match ? (
+                  <ClockPhaseLabel match={match} />
+                ) : (
+                  <span className="disp-state disp-state--WAITING">{t('disp.noMatch')}</span>
+                )}
               </span>
             </header>
             {match ? (
               <>
                 <DisplayRows state={boardState} match={match} />
                 <div className="disp-clock">
-                  <ClockPhaseLabel match={match} />
                   <MatchClock match={match} className="disp-clock__value" />
                   {match.state === 'FINISHED' ? (
                     <span className="disp-clock__label">

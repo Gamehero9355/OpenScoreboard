@@ -94,11 +94,19 @@ export function PublicScoreboards({
         const label = fieldDisplayName(field?.name, fieldId, asTranslate(t));
 
         return (
-          <section className="disp-board" key={fieldId} aria-label={label}>
+          <section
+            className={cx('disp-board', single && 'disp-board--single')}
+            key={fieldId}
+            aria-label={label}
+          >
             <header className="disp-board__head">
               <span className="disp-board__field">{label}</span>
               <span className="disp-board__meta">
-                {match ? null : <span className="disp-state disp-state--WAITING">{t('disp.noMatch')}</span>}
+                {match ? (
+                  <ClockPhaseLabel match={match} />
+                ) : (
+                  <span className="disp-state disp-state--WAITING">{t('disp.noMatch')}</span>
+                )}
               </span>
             </header>
 
@@ -109,7 +117,6 @@ export function PublicScoreboards({
                 <>
                   <DisplayRows state={state} match={match} />
                   <div className="disp-clock">
-                    <ClockPhaseLabel match={match} />
                     <MatchClock match={match} className="disp-clock__value" />
                     {match.state === 'FINISHED' ? (
                       <span className="disp-clock__label">

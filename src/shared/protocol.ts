@@ -8,6 +8,7 @@ import {
   CLOCK_STYLES,
   DISPLAY_FONTS,
   DISPLAY_LETTER_SPACINGS,
+  DISPLAY_LINE_SPACINGS,
   DISPLAY_SCREENS,
   INFO_SCREENS,
   INFOS_TARGET,
@@ -23,6 +24,7 @@ import {
   isClockStyle,
   isDisplayFont,
   isDisplayLetterSpacing,
+  isDisplayLineSpacing,
   isDisplayScreen,
   isFieldId,
   isInfoScreen,
@@ -457,6 +459,15 @@ export function validateSettingsPatch(
         }
 
         out.displayLetterSpacing = raw;
+        break;
+      }
+
+      case 'displayLineSpacing': {
+        if (!isDisplayLineSpacing(raw)) {
+          return invalid(`displayLineSpacing must be one of ${DISPLAY_LINE_SPACINGS.join(', ')}`);
+        }
+
+        out.displayLineSpacing = raw;
         break;
       }
 

@@ -1377,6 +1377,30 @@ export const DISPLAY_LETTER_SPACING_VALUES: Record<DisplayLetterSpacing, string>
   'extra-wide': '0.08em',
 };
 
+/** How much extra space sits between lines of text on the hall displays. */
+export type DisplayLineSpacing = 'tight' | 'normal' | 'wide' | 'extra-wide';
+
+/** The line spacing choices a switcher offers, in display order. */
+export const DISPLAY_LINE_SPACINGS: DisplayLineSpacing[] = ['tight', 'normal', 'wide', 'extra-wide'];
+
+export const DEFAULT_DISPLAY_LINE_SPACING: DisplayLineSpacing = 'normal';
+
+/** True for a well-formed display line spacing. */
+export function isDisplayLineSpacing(value: unknown): value is DisplayLineSpacing {
+  return isString(value) && isOneOf(DISPLAY_LINE_SPACINGS, value);
+}
+
+/**
+ * The amount added to every line height in the display stylesheet, as a
+ * unitless offset. Normal is zero so the design's own spacing is kept.
+ */
+export const DISPLAY_LINE_SPACING_VALUES: Record<DisplayLineSpacing, number> = {
+  tight: -0.2,
+  normal: 0,
+  wide: 0.2,
+  'extra-wide': 0.4,
+};
+
 /**
  * Which screen a display shows: its own per-field value when set, otherwise
  * the hall-wide fallback. `target` is a field id ('1', '2', ...) or 'both' for
@@ -1556,6 +1580,12 @@ export interface Settings {
    * value drives every display screen and `normal` keeps the designed spacing.
    */
   displayLetterSpacing: DisplayLetterSpacing;
+  /**
+   * Extra space between lines of text on the hall displays. Like the letter
+   * spacing, one value drives every display screen and `normal` keeps the
+   * designed line height.
+   */
+  displayLineSpacing: DisplayLineSpacing;
   /* Scoring */
   defaultMatchDurationSec: number;
   /**

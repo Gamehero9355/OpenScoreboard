@@ -489,13 +489,10 @@ export function DisplayArena({ state, match }: { state: TournamentState; match: 
 
   return (
     <div className="arena">
-      {/* Clock centred across the top, with the half or break in the top-right corner. */}
+      {/* Clock centred across the top; the half or break sits in the field line above. */}
       <div className="arena__top">
         <div className="arena__clock-slot">
           <DisplayClock match={match} />
-        </div>
-        <div className="arena__phase-slot">
-          <ClockPhaseLabel match={match} />
         </div>
       </div>
       <div className="arena__body">

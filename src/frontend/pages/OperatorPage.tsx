@@ -28,7 +28,14 @@ import { FieldCard } from '../components/FieldCard';
 import { FieldGroupTable } from '../components/FieldGroupTable';
 import { IconLock } from '../components/icons';
 import { QueuePanel } from './HostPage';
-import { halfEndDueInMs, halfEndSoundKey, playHalfEndSound, primeHalfEndSound } from '../lib/halfEndSound';
+import {
+  createHalfEndDedupe,
+  halfEndDueInMs,
+  halfEndRunKey,
+  halfEndSoundKey,
+  playHalfEndSound,
+  primeHalfEndSound,
+} from '../lib/halfEndSound';
 import { serverNow } from '../lib/serverClock';
 
 type Overlay = { matchId: string; winner: 'A' | 'B' | null } | null;
@@ -92,7 +99,18 @@ export function OperatorPage({ fieldId }: { fieldId: FieldId }) {
 
   const seenStateRef = useRef(false);
 
-  const playedHalvesRef = useRef<Set<string>>(new Set());
+  const playedHalvesRef = useRef(createHalfEndDedupe());
+  const seenTimerRef = useRef<{ matchId: string | null; period: number; anchorAt: number | null; running: boolean } | null>(null);
+
+  const timerRunning = match?.timer.running ?? false;
+  const timerAnchorAt = match?.timer.anchorAt ?? null;
+  const timerElapsedMs = match?.timer.elapsedMs ?? 0;
+  const timerPeriodStart = match?.timer.periodStartElapsedMs ?? 0;
+  const timerPeriodDuration = match?.timer.periodDurationSec ?? 0;
+  const timerPeriod = match?.timer.period ?? 1;
+  const timerMode = match?.timer.mode ?? 'down';
+  const timerExpired = match?.timer.expired ?? false;
+  const matchId = match?.id ?? null;
 
   useEffect(() => {
     // The first snapshot is the baseline: halves that ended before this page
@@ -123,30 +141,44 @@ export function OperatorPage({ fieldId }: { fieldId: FieldId }) {
 
       // The first half's clock can run out before the host calls halftime;
       // both events describe the same whistle, so sound it only once.
-      if (playedHalvesRef.current.has(key)) continue;
-      playedHalvesRef.current.add(key);
+      if (!playedHalvesRef.current.claim(key)) continue;
       playHalfEndSound(key);
     }
   }, [fieldId, halfEndEvents, snapshot.state]);
+
+  // Clear the remembered half when the clock is reset, when a new time is set
+  // (the clock run changes), or when the match goes back to the start. Then the
+  // next 00:00 rings again.
+  useEffect(() => {
+    const prev = seenTimerRef.current;
+
+    seenTimerRef.current = matchId
+      ? { matchId, period: timerPeriod, anchorAt: timerAnchorAt, running: timerRunning }
+      : null;
+
+    if (!matchId || !prev) return;
+
+    const restarted =
+      !prev.running && timerRunning && timerPeriod === 1 && timerElapsedMs === 0 && timerPeriodStart === 0;
+
+    const newRun =
+      prev.matchId === matchId &&
+      timerRunning &&
+      (prev.anchorAt !== timerAnchorAt || prev.period !== timerPeriod);
+
+    if (!restarted && !newRun) return;
+
+    playedHalvesRef.current.clear(matchId, restarted ? 1 : timerPeriod);
+  }, [matchId, timerPeriod, timerAnchorAt, timerRunning, timerElapsedMs, timerPeriodStart]);
 
   // Ring the horn from the local clock anchor when the half runs out, so it
   // sounds at 00:00 instead of waiting for the server's half-second sweep and
   // the WebSocket message. The server event still arrives afterwards and is
   // skipped because the key is already in `playedHalvesRef`.
-  const timerRunning = match?.timer.running ?? false;
-  const timerAnchorAt = match?.timer.anchorAt ?? null;
-  const timerElapsedMs = match?.timer.elapsedMs ?? 0;
-  const timerPeriodStart = match?.timer.periodStartElapsedMs ?? 0;
-  const timerPeriodDuration = match?.timer.periodDurationSec ?? 0;
-  const timerPeriod = match?.timer.period ?? 1;
-  const timerMode = match?.timer.mode ?? 'down';
-  const timerExpired = match?.timer.expired ?? false;
-  const matchId = match?.id ?? null;
-
   useEffect(() => {
     if (!matchId || !timerRunning || timerMode !== 'down' || timerExpired) return;
 
-    const key = `${matchId}:half${timerPeriod}`;
+    const key = halfEndRunKey(matchId, timerPeriod, timerAnchorAt);
 
     if (playedHalvesRef.current.has(key)) return;
 
@@ -155,8 +187,7 @@ export function OperatorPage({ fieldId }: { fieldId: FieldId }) {
     if (due === null) return;
 
     const id = window.setTimeout(() => {
-      if (playedHalvesRef.current.has(key)) return;
-      playedHalvesRef.current.add(key);
+      if (!playedHalvesRef.current.claim(key)) return;
       playHalfEndSound(key);
     }, due);
 
