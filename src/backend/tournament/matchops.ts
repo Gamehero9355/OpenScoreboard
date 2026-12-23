@@ -731,6 +731,9 @@ export function enterHalftime(
   mut: Mutation,
   now: number,
 ): void {
+  // Keep the run anchor on the event so the operator page can tell that this
+  // halftime belongs to the clock run whose horn already rang at 00:00.
+  const runAnchorAt = match.timer.anchorAt;
   stopTimer(match.timer, now);
   match.timer.elapsedMs = match.timer.periodStartElapsedMs + match.timer.periodDurationSec * 1000;
   // The break gets a countdown of its own, so the hall can see how long the
@@ -745,6 +748,7 @@ export function enterHalftime(
   pushEvent(mut, 'MATCH_HALFTIME', { key: 'event.matchHalftime', params: { round: match.roundName } }, {
     matchId: match.id,
     fieldId: match.fieldId,
+    data: { anchorAt: runAnchorAt },
   });
 }
 

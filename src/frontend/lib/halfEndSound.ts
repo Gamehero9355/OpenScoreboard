@@ -32,8 +32,12 @@ export function halfEndSoundKey(
 
   if (!matchId) return null;
 
+  // The event carries the run anchor because the engine stops the timer before
+  // it logs the event, so the live timer no longer has one.
+  const recordedAnchor = event.data?.anchorAt;
+
   if (event.type === 'MATCH_HALFTIME') {
-    const anchor = timer?.anchorAt;
+    const anchor = isNumber(recordedAnchor) ? recordedAnchor : timer?.anchorAt;
 
     return anchor === undefined || anchor === null ? `${matchId}:half1` : `${matchId}:half1:run${anchor}`;
   }
@@ -43,8 +47,9 @@ export function halfEndSoundKey(
   const recorded = event.data?.period;
   const live = timer ?? stateForField(state, fieldId).matches[matchId]?.timer;
   const period = isNumber(recorded) ? recorded : (live?.period ?? 1);
+  const anchor = isNumber(recordedAnchor) ? recordedAnchor : live?.anchorAt;
 
-  return `${matchId}:half${period}:run${live?.anchorAt ?? 'none'}`;
+  return `${matchId}:half${period}:run${anchor ?? 'none'}`;
 }
 
 /** The local horn key: one per half and clock run, so a retyped time rings again. */
@@ -79,7 +84,48 @@ export function createHalfEndDedupe() {
     has(key: string): boolean {
       return played.has(key);
     },
+    /** True when any clock run of this half has already rung. */
+    hasHalf(matchId: string, period: number): boolean {
+      const prefix = `${matchId}:half${period}`;
+
+      for (const key of played) {
+        if (key === prefix || key.startsWith(`${prefix}:`)) return true;
+      }
+
+      return false;
+    },
   };
+}
+
+/**
+ * Claim one half-end event and return the key to play, or null when this
+ * whistle already sounded.
+ *
+ * An event with no run anchor (an older record, or a halftime after the clock
+ * already stopped) describes the half whose horn already rang at 00:00. The
+ * same half is not sounded a second time.
+ */
+export function claimHalfEndSound(
+  event: Pick<AppEvent, 'type' | 'matchId' | 'text' | 'data'>,
+  state: TournamentState,
+  fieldId: FieldId,
+  played: ReturnType<typeof createHalfEndDedupe>,
+  timer?: Pick<Match['timer'], 'period' | 'anchorAt'>,
+): string | null {
+  const key = halfEndSoundKey(event, state, fieldId, timer);
+
+  if (!key || !event.matchId) return null;
+
+  const anchorless = key === `${event.matchId}:half1` || key.endsWith(':runnone');
+
+  if (anchorless) {
+    const periodMatch = /:half(\d+)/.exec(key);
+    const period = periodMatch ? Number(periodMatch[1]) : 1;
+
+    if (played.hasHalf(event.matchId, period)) return null;
+  }
+
+  return played.claim(key) ? key : null;
 }
 
 /**

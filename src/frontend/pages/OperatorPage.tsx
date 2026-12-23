@@ -29,10 +29,10 @@ import { FieldGroupTable } from '../components/FieldGroupTable';
 import { IconLock } from '../components/icons';
 import { QueuePanel } from './HostPage';
 import {
+  claimHalfEndSound,
   createHalfEndDedupe,
   halfEndDueInMs,
   halfEndRunKey,
-  halfEndSoundKey,
   playHalfEndSound,
   primeHalfEndSound,
 } from '../lib/halfEndSound';
@@ -135,13 +135,12 @@ export function OperatorPage({ fieldId }: { fieldId: FieldId }) {
     if (latest <= previous) return;
 
     for (const event of halfEndEvents.filter((row) => row.seq > previous)) {
-      const key = halfEndSoundKey(event, currentState, fieldId);
+      // The first half's clock can run out before the host calls halftime;
+      // both events describe the same whistle, so sound it only once.
+      const key = claimHalfEndSound(event, currentState, fieldId, playedHalvesRef.current);
 
       if (!key) continue;
 
-      // The first half's clock can run out before the host calls halftime;
-      // both events describe the same whistle, so sound it only once.
-      if (!playedHalvesRef.current.claim(key)) continue;
       playHalfEndSound(key);
     }
   }, [fieldId, halfEndEvents, snapshot.state]);

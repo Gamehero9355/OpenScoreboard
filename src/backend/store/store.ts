@@ -362,6 +362,10 @@ export class TournamentStore {
 
           if (timerPeriodElapsed(match.timer, transitionAt) < match.timer.periodDurationSec * 1000) continue;
           const boundary = match.timer.periodStartElapsedMs + match.timer.periodDurationSec * 1000;
+          // Keep the run anchor on the event: stopTimer clears it, and the
+          // operator page matches this event to the horn it rang locally at
+          // 00:00 by that anchor.
+          const runAnchorAt = match.timer.anchorAt;
           // stopTimer folds the elapsed time and clears the anchor; only the
           // exact boundary is new information on top of it.
           stopTimer(match.timer, transitionAt);
@@ -376,7 +380,7 @@ export class TournamentStore {
           pushEvent(mut, 'TIMER_UPDATED', { key: 'event.matchTimeUp', params: { round: match.roundName } }, {
             matchId: match.id,
             fieldId: match.fieldId,
-            data: { period: match.timer.period },
+            data: { period: match.timer.period, anchorAt: runAnchorAt },
           });
 
         touchMatch(mut, match.id);

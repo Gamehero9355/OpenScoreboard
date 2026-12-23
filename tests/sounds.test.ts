@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { readSound } from '../src/backend/net/sounds';
 import { createEmptyState } from '../src/backend/tournament/defaults';
 import {
+  claimHalfEndSound,
   createHalfEndDedupe,
   halfEndDueInMs,
   halfEndRunKey,
@@ -175,6 +176,41 @@ describe('half-end horn dedupe', () => {
     expect(halftimeKey).toBe('m1:half1:run1000');
     expect(dedupe.claim(timeUpKey!)).toBe(true);
     expect(dedupe.claim(halftimeKey!)).toBe(false);
+  });
+});
+
+describe('a half-end event after the clock stops', () => {
+  it('takes the run anchor from the event when the timer has none', () => {
+    const { state, fieldId } = hornState(1, false);
+
+    state.matches.m1!.timer.anchorAt = null;
+
+    expect(halfEndSoundKey(timeUp({ period: 1, anchorAt: 1000 }), state, fieldId)).toBe(
+      halfEndRunKey('m1', 1, 1000),
+    );
+  });
+
+  it('does not sound again when the local horn already rang for that run', () => {
+    const { state, fieldId } = hornState(1, false);
+    const played = createHalfEndDedupe();
+
+    expect(claimHalfEndSound(timeUp({ period: 1, anchorAt: 1000 }), state, fieldId, played)).toBe(
+      'm1:half1:run1000',
+    );
+
+    state.matches.m1!.timer.anchorAt = null;
+    expect(claimHalfEndSound(timeUp({ period: 1, anchorAt: 1000 }), state, fieldId, played)).toBeNull();
+    expect(claimHalfEndSound(timeUp({ period: 1 }), state, fieldId, played)).toBeNull();
+  });
+
+  it('skips a halftime event with no anchor when that half already rang', () => {
+    const { state, fieldId } = hornState(1, false);
+    const played = createHalfEndDedupe();
+
+    played.claim(halfEndRunKey('m1', 1, 1000));
+
+    expect(claimHalfEndSound(halftime, state, fieldId, played)).toBeNull();
+    expect(claimHalfEndSound(halftime, state, fieldId, createHalfEndDedupe())).toBe('m1:half1');
   });
 });
 
