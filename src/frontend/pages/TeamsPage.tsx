@@ -11,6 +11,7 @@ import {
   ageGroupCounts,
   ageGroupLabel,
   libraryCsv,
+  libraryCsvFileName,
   libraryTeamIssues,
   libraryTeams,
   parseLibraryTeams,
@@ -293,8 +294,15 @@ export function TeamsPage() {
    * until the files arrive.
    */
   const exportAll = () => {
-    downloadBlob(libraryCsv(allTeams), 'team-library.csv', 'text/csv;charset=utf-8');
+    downloadBlob(libraryCsv(allTeams), libraryCsvFileName(), 'text/csv;charset=utf-8');
     live.pushToast('success', t('teams.exported', { n: allTeams.length }));
+  };
+
+  /** Only the teams on the current age-group tab, with their crest file names. */
+  const exportGroup = () => {
+    if (tab === 'all') return;
+    downloadBlob(libraryCsv(teams), libraryCsvFileName(tab), 'text/csv;charset=utf-8');
+    live.pushToast('success', t('teams.exported', { n: teams.length }));
   };
 
   if (!snapshot.state) return <p className="empty">{t('conn.connecting')}…</p>;
@@ -371,6 +379,12 @@ export function TeamsPage() {
                 <IconDownload size={14} />
                 {t('teams.exportAll')}
               </Button>
+              {tab !== 'all' ? (
+                <Button size="sm" tone="ghost" disabled={teams.length === 0} onClick={exportGroup}>
+                  <IconDownload size={14} />
+                  {t('teams.exportGroup', { age: tab })}
+                </Button>
+              ) : null}
               <Button size="sm" tone="primary" onClick={() => navigate('/setup')}>
                 {t('nav.setup')}
               </Button>

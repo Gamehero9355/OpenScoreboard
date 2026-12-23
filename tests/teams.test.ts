@@ -20,6 +20,7 @@ import {
   ageGroupLabel,
   appendLibraryTeamsToGroupCsv,
   libraryCsv,
+  libraryCsvFileName,
   libraryIssueSummary,
   libraryParticipantLines,
   libraryRosterLines,
@@ -558,6 +559,24 @@ describe('team library bulk parsing', () => {
     const csv = libraryCsv([]);
     expect(csv).toBe('team,club,player 1,player 2,age group,logo');
     expect(parseLibraryTeams(csv)).toEqual([]);
+  });
+
+  it('exports one age group on its own, named after the group', () => {
+    const library = sanitiseTeamLibrary({
+      teams: {
+        u15: { id: 'u15', name: 'RV Nord I', club: 'RV Nord', players: ['Anna', 'Ben'], ageCategory: 'U15', logo: 'rv-nord.png' },
+        elite: { id: 'elite', name: 'RV Sued I', players: ['Cal', ''], ageCategory: 'ELITE' },
+      },
+      order: ['u15', 'elite'],
+    });
+
+    const csv = libraryCsv(teamsInAgeGroup(library, 'U15'));
+    const parsed = parseLibraryTeams(csv);
+
+    expect(parsed).toHaveLength(1);
+    expect(parsed[0]).toMatchObject({ name: 'RV Nord I', ageCategory: 'U15', logo: 'rv-nord.png' });
+    expect(libraryCsvFileName()).toBe('team-library.csv');
+    expect(libraryCsvFileName('U15')).toBe('team-library-u15.csv');
   });
 });
 

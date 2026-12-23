@@ -398,6 +398,11 @@ export function libraryCsv(entries: TeamLibraryEntry[]): string {
   return [LIBRARY_CSV_HEADER, ...lines].join('\n');
 }
 
+/** File name for a library export: all teams, or one age group. */
+export function libraryCsvFileName(age?: RadballAgeCategory): string {
+  return age ? `team-library-${age.toLowerCase()}.csv` : 'team-library.csv';
+}
+
 /* ------------------------------------------------------------------ */
 /* Library -> tournament roster lines                                  */
 /* ------------------------------------------------------------------ */

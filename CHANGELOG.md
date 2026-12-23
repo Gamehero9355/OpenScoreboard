@@ -14,6 +14,11 @@ claimed to do, not as a list of regressions that were shipped and later patched.
 
 ### Added
 
+- **Export one age group from the Teams tab.** Beside "Export all teams", a tab for a
+  single age group (U11 to ELITE) now has its own export button. It downloads only that
+  group's teams as `team-library-<age>.csv`, with the same columns and crest file names as
+  the full export, so the file imports back the same way.
+
 - **The field operator page shows the table of the group playing on its field.** Under the
   queue, the operator phone now shows the live standings of that field's group (Radball or
   custom tournament), read-only. When two groups share one field, both tables are shown.

@@ -774,8 +774,9 @@ const en = {
   'teams.err.differentPlayers': 'Player 1 and player 2 must be different people.',
   'teams.err.logoLong': 'The logo file name must be 120 characters or fewer.',
   'teams.exportAll': 'Export all teams',
+  'teams.exportGroup': 'Export {age} teams',
   'teams.exportHint':
-    'Downloads every team, with its crest file name. Copy the crest files from the logos folder too, then import this file on the new device.',
+    'Downloads every team, or only the age group on the current tab, with its crest file name. Copy the crest files from the logos folder too, then import this file on the new device.',
   'teams.exported': 'Exported {n} teams.',
   'teams.err.playerNamesLong': 'Player names must be 60 characters or fewer.',
   'teams.err.duplicateName':
@@ -2520,8 +2521,9 @@ const de: Record<MessageKey, string> = {
     'Spieler 1 und Spieler 2 müssen verschiedene Personen sein.',
   'teams.err.logoLong': 'Der Logo-Dateiname darf höchstens 120 Zeichen lang sein.',
   'teams.exportAll': 'Alle Mannschaften exportieren',
+  'teams.exportGroup': '{age} Mannschaften exportieren',
   'teams.exportHint':
-    'Lädt alle Mannschaften mit ihren Logo-Dateinamen herunter. Die Logo-Dateien aus dem Logo-Ordner mitkopieren und diese Datei auf dem neuen Gerät importieren.',
+    'Lädt alle Mannschaften oder nur die Altersgruppe im aktuellen Reiter mit ihren Logo-Dateinamen herunter. Die Logo-Dateien aus dem Logo-Ordner mitkopieren und diese Datei auf dem neuen Gerät importieren.',
   'teams.exported': '{n} Mannschaften exportiert.',
   'teams.err.playerNamesLong': 'Spielernamen dürfen höchstens 60 Zeichen lang sein.',
   'teams.err.duplicateName':
