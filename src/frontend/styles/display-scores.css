@@ -252,40 +252,39 @@
   overflow: hidden;
 }
 
-/* Each crest sits on the same vertical axis as its team name below: one
-   quarter across the board and three quarters across. The score keeps the
-   centre line. The spans overlap in the grid, so the score's width cap
-   (--arena-score-fit) and the crest size leave a gap between the two at every
-   screen size. */
+/* The score takes a middle column of its own width; the two crests and the
+   two team names live in the equal free columns beside it. Each crest is
+   centred in the empty space between the board wall and the score, and each
+   name shares its crest's column so it stays centred under the crest. */
 .arena__play {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  grid-template-rows: auto auto;
   align-items: center;
+  row-gap: clamp(var(--space-2), 0.8vw, var(--space-4));
   min-width: 0;
   min-height: 0;
   overflow: hidden;
 }
 
-/* All three share row 1 on purpose: their column spans overlap, and without a
-   pinned row the grid would push the score and the second crest onto rows of
-   their own. Their contents stay apart because each is capped in width. */
-.arena__play > * {
+.arena__crest--a {
+  grid-column: 1;
   grid-row: 1;
 }
 
-/* Each crest rides a little outward from its quarter line, away from the
-   score, so the points keep clear air on both sides. The shift is a share of
-   the board width. It is small because each name's box reaches from the outer
-   edge of the board to a line the same distance inside the centre, and the
-   crest has to stay on that box's centre line. */
-.arena__crest--a {
-  grid-column: 1 / span 2;
-  transform: translateX(-0.7cqw);
+.arena__crest--b {
+  grid-column: 3;
+  grid-row: 1;
 }
 
-.arena__crest--b {
-  grid-column: 3 / span 2;
-  transform: translateX(0.7cqw);
+.arena__identity--a {
+  grid-column: 1;
+  grid-row: 2;
+}
+
+.arena__identity--b {
+  grid-column: 3;
+  grid-row: 2;
 }
 
 /* The crest gets a fixed square of its own even when a team has no logo, so
@@ -308,18 +307,6 @@
   padding: 0;
   border-radius: 0;
   background: transparent;
-}
-
-/* Both halves of the names row are equal, so each name can run across half
-   the board and stays centred on its crest's axis: padding instead of a
-   column gap keeps each half exactly half the row. */
-.arena__names {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  /* A small extra drop below the score row, so the names do not hug the
-     score. */
-  margin-top: clamp(var(--space-2), 0.8vw, var(--space-4));
-  min-width: 0;
 }
 
 .arena__identity {
@@ -366,19 +353,6 @@
   }
 }
 
-/* The nail under the shifted crest: extra padding on the inner side moves
-   each name's centre the same 0.7cqw outward, so it stays centred under its
-   crest and the name box ends at the outer edge of the colon between the two
-   scores. There is no outer padding: a wide name reaches the board's inner
-   border. */
-.arena__identity--a {
-  padding-right: 1.4cqw;
-}
-
-.arena__identity--b {
-  padding-left: 1.4cqw;
-}
-
 .arena__team-name {
   display: -webkit-box;
   max-width: 100%;
@@ -398,7 +372,8 @@
 
 .arena__center {
   display: flex;
-  grid-column: 2 / span 2;
+  grid-column: 2;
+  grid-row: 1;
   min-width: 0;
   min-height: 0;
   flex-direction: column;
@@ -498,14 +473,6 @@
 
   .arena__identity {
     padding-inline: var(--space-1);
-  }
-
-  .arena__identity--a {
-    padding-right: 1.4cqw;
-  }
-
-  .arena__identity--b {
-    padding-left: 1.4cqw;
   }
 
   /* A phone board is tall and narrow, so a name may take a fifth line here

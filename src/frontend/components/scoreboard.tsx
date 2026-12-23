@@ -524,10 +524,8 @@ export function DisplayArena({ state, match }: { state: TournamentState; match: 
             </div>
           </div>
           <DisplayCrest side="B" logo={b.logo} />
-        </div>
-        {/* Both names sit below the score, one per half of the board, so each
-            name gets far more width than the strip under its own crest. */}
-        <div className="arena__names">
+          {/* Both names sit in the same columns as their crests, so each name
+              stays centred under its crest. */}
           <DisplayTeamName side="A" data={a} />
           <DisplayTeamName side="B" data={b} />
         </div>
