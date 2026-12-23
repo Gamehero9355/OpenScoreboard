@@ -505,7 +505,7 @@ export function BracketView({
 
   // SAFETY: the poster's CSS custom properties (--card-w, --card-h, --lane-head)
   // are not part of React's CSSProperties; the stylesheet reads exactly these
-  // names (see the .bracket__poster rules in display.css).
+  // names (see the .bracket__poster rules in bracket.css).
   const posterStyle: React.CSSProperties = {
     width: poster.width,
     height: poster.height,

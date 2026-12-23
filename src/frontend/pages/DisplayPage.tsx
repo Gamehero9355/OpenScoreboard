@@ -166,7 +166,7 @@ export function DisplayPage({ view }: { view: string }) {
 
           return (
             <section
-              className="disp-board"
+              className={cx('disp-board', view !== 'both' && 'disp-board--single')}
               key={fieldId}
               style={fieldScaleStyle(fieldId)}
               aria-label={fieldDisplayName(field?.name, fieldId, asTranslate(t))}
@@ -174,7 +174,11 @@ export function DisplayPage({ view }: { view: string }) {
               <header className="disp-board__head">
                 <span className="disp-board__field">{fieldDisplayName(field?.name, fieldId, asTranslate(t))}</span>
                 <span className="disp-board__meta">
-                  {match ? null : <span className="disp-state disp-state--WAITING">{t('disp.noMatch')}</span>}
+                  {match ? (
+                    <ClockPhaseLabel match={match} />
+                  ) : (
+                    <span className="disp-state disp-state--WAITING">{t('disp.noMatch')}</span>
+                  )}
                 </span>
               </header>
 
@@ -183,7 +187,6 @@ export function DisplayPage({ view }: { view: string }) {
                   <>
                     <DisplayRows state={boardState} match={match} />
                     <div className="disp-clock">
-                      <ClockPhaseLabel match={match} />
                       <MatchClock match={match} className="disp-clock__value" />
                       {match.state === 'FINISHED' ? (
                         <span className="disp-clock__label">

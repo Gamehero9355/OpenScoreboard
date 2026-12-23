@@ -1,0 +1,6 @@
+/* ==========================================================================
+   Display — Standings & Schedule screen
+   The rotation screen has no styles of its own: it shows the Standings screen
+   and the Schedule screen in turn, so it uses display-standings.css and
+   display-results.css.
+   ========================================================================== */

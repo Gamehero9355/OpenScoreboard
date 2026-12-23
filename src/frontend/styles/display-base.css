@@ -1,0 +1,491 @@
+/* ==========================================================================
+   Display — shared base
+   Page shell, shared screen parts, the seven-segment readout, the state pill,
+   the idle view and the footer. Every rule a single screen owns lives in that
+   screen's own file (display-scores.css, display-pause.css, display-clock.css,
+   ...).
+   ========================================================================== */
+
+.disp {
+  min-height: 100%;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  background-image: radial-gradient(1000px 420px at 50% -8%, color-mix(in srgb, var(--brand) 8%, transparent), transparent 70%);
+  background-attachment: fixed;
+  overflow: hidden;
+  font-family: var(--dsp-font-family, var(--font-ui));
+  letter-spacing: var(--dsp-letter-spacing, 0em);
+}
+
+/* The host's display typeface replaces the numeral stack too, so a serif or
+   monospace choice reaches the scores and the clock, not only the team names. */
+.disp .disp-row__points,
+.disp .disp-clock__value,
+.disp .bm__score {
+  font-family: var(--dsp-font-family, var(--font-num));
+}
+
+.disp--invert {
+  background: #f7f8fa;
+  background-image: radial-gradient(1000px 420px at 50% -8%, rgba(11, 99, 206, 0.08), transparent 70%);
+  color: #08090b;
+  --bg: #f7f8fa;
+  --bg-elevated: #ffffff;
+  --text: #08090b;
+  --text-dim: #3d4653;
+  --text-faint: #5d6878;
+  --surface: #ffffff;
+  --surface-2: #eef1f5;
+  --surface-3: #dde3ea;
+  --line: #c8cfd8;
+  --line-strong: #9fabbe;
+  --score-ink: #08090b;
+  --live: #0b7a48;
+  --warn: #8a5600;
+  --danger: #b91c1c;
+}
+
+.disp__top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3) var(--space-4);
+  padding: var(--space-3) clamp(var(--space-4), 3vw, var(--space-6));
+  border-bottom: 2px solid var(--line-strong);
+  background: color-mix(in srgb, var(--bg-elevated) 82%, transparent);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+.disp__top .label {
+  white-space: nowrap;
+}
+
+.disp__fieldhint {
+  margin: 0;
+  padding: var(--space-2) clamp(var(--space-4), 3vw, var(--space-6));
+  color: var(--text-faint);
+  font-size: calc(clamp(0.75rem, 1.2vw, 1rem) * var(--dsp-font-scale));
+}
+
+.disp__title {
+  font-size: calc(clamp(1rem, 2.2vw, 1.6rem) * var(--dsp-font-scale));
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: calc(0.1em + var(--dsp-letter-spacing, 0em));
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+.disp__title::before {
+  content: '';
+  width: 12px;
+  height: 12px;
+  border-radius: 4px;
+  background: var(--live);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--live) 20%, transparent);
+  flex: none;
+}
+
+.disp__hint {
+  font-size: calc(clamp(0.75rem, 1.2vw, 1rem) * var(--dsp-font-scale));
+  color: var(--text-faint);
+  text-transform: uppercase;
+  letter-spacing: calc(0.08em + var(--dsp-letter-spacing, 0em));
+  font-weight: 700;
+}
+
+.disp--single {
+  width: 100%;
+  max-width: 100vw;
+}
+
+.digital {
+  --segment-thickness: 0.1em;
+  /* How far each bar retracts at each end, along its own axis, to open a hairline
+     at every mitre. Two bars give up one gap each and meet the seam at 45
+     degrees, so the band of background you see measures gap * sqrt(2) -- about
+     0.014em here. Two segments fused into one unbroken run of bars read as a
+     single stroke; the hairline is what keeps each bar a bar. */
+  --segment-gap: calc(var(--segment-thickness) / 10);
+  display: inline-flex;
+  min-width: 0;
+}
+
+/* The gap is the whole clearance between two numbers: a closed mitre puts ink
+   on the digit box's own edges, so the outer strokes of neighbouring digits sit
+   exactly this far apart. At 0.08em that was less than one stroke width and two
+   digits read as one lump of bars; half a stroke more separates them without
+   opening the readout back up into loose beads. `.arena__clock` is the bound on
+   this value -- its column is a fixed clamp, so a wider gap eats the clock's
+   margin before it touches the grid. */
+.digital__glyphs {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.12em;
+  min-width: 0;
+}
+
+.digital__digit {
+  position: relative;
+  display: inline-block;
+  flex: none;
+  width: 0.58em;
+  height: 1.06em;
+}
+
+/*
+ * Only the lit segments are drawn. The unlit ones used to sit at 7% opacity so
+ * the readout kept the ghosted skeleton of a real seven-segment panel -- but at
+ * projector scale that skeleton reads as part of the number: the dark middle bar
+ * of an 8 looked like a stroke, and a 1 next to a 0 looked like it had an extra
+ * leg. A digit is now exactly the segments that are on.
+ */
+.digital__segment {
+  position: absolute;
+  display: block;
+  background: currentColor;
+  opacity: 0;
+}
+
+.digital__segment--on {
+  opacity: 1;
+}
+
+/*
+ * The segments interlock on a mitre, so every bar end has to be placed from the
+ * stroke width rather than from round percentages. A bar's pointed end must
+ * reach the *centre line* of the bar it meets, and each taper has to be half a
+ * stroke long, because then the two 45-degree edges fall on one straight line
+ * and the corner closes.
+ *
+ * These numbers used to be 16%/68% and 8%/42%: values that mitre exactly for a
+ * 0.5em-wide digit with a 0.16em stroke. The digit has since grown to 0.58em
+ * with a 0.1em stroke, which left the horizontal bars stopping ~0.07em -- two
+ * thirds of a stroke -- short of the verticals, so the outer strokes of a 0 or
+ * 8 floated free of its top and bottom bars and the number read as broken.
+ * Deriving every edge from --segment-thickness keeps the joint closed whatever
+ * the digit box and stroke weight are.
+ *
+ * With T = --segment-thickness, the digit box 0.58em x 1.06em gives bars of
+ * 0.58em - T horizontally and (1.06em - 2T) / 2 vertically: both 0.48em at the
+ * current thickness, which is why one taper value serves both orientations.
+ * Half the digit height is the middle bar's centre line, so b/e and c/f meet on
+ * that line and g is centred on it.
+ *
+ * Each bar's ends then pull back by --segment-gap along the bar's own axis, which
+ * splits that shared line into two parallel ones with background between them.
+ * Retracting the ends is what keeps the seam a clean 45 degrees: moving the taper
+ * tips alone would leave the bars full length and bend the outline into a notch,
+ * and it would leave the digit's chamfered corners wrong. The bars only get
+ * shorter there, so the digit box, the stroke weight and the outer silhouette are
+ * exactly where they were.
+ */
+.digital__segment--a,
+.digital__segment--d,
+.digital__segment--g {
+  left: calc(var(--segment-thickness) / 2 + var(--segment-gap));
+  width: calc(100% - var(--segment-thickness) - 2 * var(--segment-gap));
+  height: var(--segment-thickness);
+  clip-path: polygon(
+    calc(var(--segment-thickness) / 2) 0,
+    calc(100% - var(--segment-thickness) / 2) 0,
+    100% 50%,
+    calc(100% - var(--segment-thickness) / 2) 100%,
+    calc(var(--segment-thickness) / 2) 100%,
+    0 50%
+  );
+}
+
+.digital__segment--a {
+  top: 0;
+}
+
+.digital__segment--g {
+  top: calc(50% - var(--segment-thickness) / 2);
+}
+
+.digital__segment--d {
+  bottom: 0;
+}
+
+.digital__segment--b,
+.digital__segment--c,
+.digital__segment--e,
+.digital__segment--f {
+  top: calc(var(--segment-thickness) / 2 + var(--segment-gap));
+  width: var(--segment-thickness);
+  height: calc(50% - var(--segment-thickness) / 2 - 2 * var(--segment-gap));
+  clip-path: polygon(
+    50% 0,
+    100% calc(var(--segment-thickness) / 2),
+    100% calc(100% - var(--segment-thickness) / 2),
+    50% 100%,
+    0 calc(100% - var(--segment-thickness) / 2),
+    0 calc(var(--segment-thickness) / 2)
+  );
+}
+
+.digital__segment--b,
+.digital__segment--c {
+  right: 0;
+}
+
+.digital__segment--c,
+.digital__segment--e {
+  top: calc(50% + var(--segment-gap));
+  bottom: auto;
+}
+
+.digital__segment--e,
+.digital__segment--f {
+  left: 0;
+}
+
+.digital__digit--one .digital__segment {
+  transform: translateX(-0.24em);
+}
+
+.digital__colon {
+  display: inline-flex;
+  width: 0.28em;
+  height: 1.06em;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.19em;
+  margin-inline: 0.025em;
+  color: currentColor;
+}
+
+.digital__colon span {
+  width: 0.18em;
+  height: 0.18em;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.digital__glyphs--changed {
+  animation: digital-change 220ms var(--ease-snap);
+}
+
+@keyframes digital-change {
+  0% {
+    opacity: 0.55;
+    transform: translateY(0.08em);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (max-width: 760px) {
+  .disp--single .disp__hint,
+  .disp--single .disp__foot > span:first-child,
+  .disp--single .disp__foot > span:nth-child(2) {
+    display: none;
+  }
+
+  .disp--single .disp__top,
+  .disp--single .disp__foot {
+    padding-block: var(--space-2);
+  }
+}
+
+@media (max-height: 620px) and (min-width: 761px) {
+  .disp--single .disp__top,
+  .disp--single .disp__foot {
+    padding-block: var(--space-2);
+  }
+}
+
+.disp-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  white-space: nowrap;
+  font-size: calc(clamp(0.75rem, 1.5vw, 1.15rem) * var(--dsp-font-scale));
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: calc(0.12em + var(--dsp-letter-spacing, 0em));
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  padding: 2px 12px;
+  background: var(--surface-2);
+}
+.disp-state::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: currentColor;
+  flex: none;
+}
+.disp-state--RUNNING {
+  color: var(--live);
+  border-color: color-mix(in srgb, var(--live) 55%, var(--line));
+  background: color-mix(in srgb, var(--live) 12%, transparent);
+}
+.disp-state--PAUSED {
+  color: var(--warn);
+  border-color: color-mix(in srgb, var(--warn) 55%, var(--line));
+}
+.disp-state--HALFTIME {
+  color: var(--warn);
+  border-color: color-mix(in srgb, var(--warn) 55%, var(--line));
+  background: color-mix(in srgb, var(--warn) 12%, transparent);
+}
+.disp-state--FINISHED {
+  color: var(--text-dim);
+}
+.disp-state--ASSIGNED,
+.disp-state--READY {
+  color: var(--info);
+  border-color: color-mix(in srgb, var(--info) 50%, var(--line));
+}
+.disp-state--WAITING,
+.disp-state--CANCELLED {
+  color: var(--text-faint);
+}
+
+/* --- the hall-wide screens -------------------------------------------------
+   Pause, crest, clock, tables and running order. These replace the flip-score
+   boards rather than sitting beside them, because the projector showing the
+   tables is the same projector that was showing the scores. They are read, not
+   watched: no per-field split, no ticking numbers, and the only motion is the
+   clock screen's own seconds. */
+
+.disp__stage {
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  overflow: auto;
+  padding: clamp(var(--space-4), 2.6vw, var(--space-7));
+}
+
+.dsp {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+/* --- shared screen base ---------------------------------------------------
+   Only the parts that more than one display screen uses stay here. Every
+   screen-specific rule lives under that screen's own root class. */
+
+.dsp__title {
+  margin: 0;
+  font-size: calc(clamp(1.05rem, 2.2vw, 2rem) * var(--dsp-font-scale));
+  font-weight: 800;
+  letter-spacing: calc(0.1em + var(--dsp-letter-spacing, 0em));
+  text-transform: uppercase;
+}
+
+.dsp__message {
+  max-width: 26ch;
+  margin: 0;
+  font-size: calc(clamp(1.3rem, 3.6vw, 3.2rem) * var(--dsp-font-scale));
+  font-weight: 700;
+  line-height: calc(1.15 + var(--dsp-line-spacing, 0));
+}
+
+/* The projector table is the same object as the page table, set for ten metres:
+   rows taller and figures heavier, but no second table built for the screen.
+   Shared by the Standings and Schedule screens. */
+.dsp-table {
+  width: 100%;
+  font-size: calc(clamp(0.95rem, 1.5vw, 1.4rem) * var(--dsp-font-scale));
+}
+
+.dsp-table th,
+.dsp-table td {
+  padding: clamp(var(--space-2), 0.7vw, var(--space-3)) clamp(var(--space-3), 1vw, var(--space-4));
+}
+
+.dsp-table .crest,
+.dsp-table .crest img {
+  width: 28px;
+  height: 28px;
+}
+
+.disp-idle {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: calc(clamp(1.2rem, 3vw, 2.4rem) * var(--dsp-font-scale));
+  color: var(--text-faint);
+  text-transform: uppercase;
+  letter-spacing: calc(0.12em + var(--dsp-letter-spacing, 0em));
+  font-weight: 700;
+  border: 1px dashed var(--line-strong);
+  border-radius: 14px;
+  padding: var(--space-6);
+  background: color-mix(in srgb, var(--surface-2) 45%, transparent);
+}
+
+.disp__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+  padding: var(--space-2) clamp(var(--space-3), 3vw, var(--space-6));
+  border-top: 1px solid var(--line-strong);
+  background: color-mix(in srgb, var(--bg-elevated) 85%, transparent);
+  font-size: calc(clamp(0.7rem, 1.1vw, 1rem) * var(--dsp-font-scale));
+  color: var(--text-faint);
+  text-transform: uppercase;
+  letter-spacing: calc(0.08em + var(--dsp-letter-spacing, 0em));
+  font-weight: 650;
+}
+
+/*
+ * The footer is a status bar first: the link state and the clock stay on one
+ * line because they are the two things a volunteer reads to know the board is
+ * trustworthy. Only the controls wrap, and they wrap onto their own rows rather
+ * than letting the last badge run off the edge of a phone screen.
+ */
+.disp__foot > span {
+  flex: none;
+}
+
+.disp__foot-controls {
+  display: flex;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.disp__foot-controls > .row {
+  flex-wrap: wrap;
+  row-gap: var(--space-2);
+}
+
+@media (max-width: 760px) {
+  /* Below tablet width the footer stops being a status bar and becomes a stack:
+     the controls need two rows, and the read-only badge is the one thing that
+     must stay legible, so it takes its own line at full strength. */
+  .disp__foot {
+    justify-content: flex-start;
+  }
+
+  .disp__foot-controls {
+    justify-content: flex-start;
+    width: 100%;
+  }
+}
+
