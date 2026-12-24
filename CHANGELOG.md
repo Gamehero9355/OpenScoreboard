@@ -85,6 +85,13 @@ claimed to do, not as a list of regressions that were shipped and later patched.
 
 ### Fixed
 
+- **The Pause screen stays on the wall at large text sizes.** Text size settings up to
+  150% pushed the lower lines of the Pause screen (the break clock, the notice, the next
+  fixture) past the bottom edge on a short projector. Every line on that screen now has a
+  height bound as well as a text size, the crest and gaps give way on short screens, team
+  names wrap between words instead of splitting mid-word, and an overlong notice starts at
+  the top instead of losing its first lines.
+
 - **The place numbers in the saved statistics no longer touch the panel edge.** The
   final places list inside the saved statistics dialog now has the same inner inset and
   roomy place badge as the public list, so 1st, 2nd and 3rd sit clear of the border.

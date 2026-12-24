@@ -8,12 +8,16 @@
 .dsp--pause {
   align-items: center;
   justify-content: center;
+  /* `safe` keeps the top of the screen readable when the content is still
+     taller than the wall (a very long notice on a short projector): plain
+     centring puts the overflow above the viewport where nobody can see it. */
+  justify-content: safe center;
   text-align: center;
-  gap: var(--space-5);
+  gap: min(var(--space-5), 3vh);
 }
 
 .dsp--pause .dsp__headline {
-  font-size: calc(clamp(3rem, 15vw, 12rem) * var(--dsp-font-scale));
+  font-size: min(calc(clamp(3rem, 15vw, 12rem) * var(--dsp-font-scale)), 24vh);
   font-weight: 800;
   line-height: 0.95;
   letter-spacing: calc(-0.03em + var(--dsp-letter-spacing, 0em));
@@ -29,11 +33,18 @@
    running, which is the one number the waiting teams and the audience read
    while they wait. Amber like the headline, because it says the same thing. */
 .dsp--pause .dsp__break {
-  font-size: calc(clamp(2.4rem, 8vw, 7rem) * var(--dsp-font-scale));
+  font-size: min(calc(clamp(2.4rem, 8vw, 7rem) * var(--dsp-font-scale)), 14vh);
   font-weight: 800;
   line-height: 1;
   letter-spacing: calc(-0.02em + var(--dsp-letter-spacing, 0em));
   color: var(--warn);
+}
+
+/* Every size on this screen is bounded by the height of the wall as well as the
+   text size setting: 150% text on a short projector must stay on the screen,
+   not push the notice out through the bottom edge. */
+.dsp--pause .dsp__message {
+  font-size: min(calc(clamp(1.3rem, 3.6vw, 3.2rem) * var(--dsp-font-scale)), 7vh);
 }
 
 /* The pause notice with the game that is stopping under it.
@@ -47,13 +58,14 @@
 .dsp--pause.dsp--pause--game {
   align-items: stretch;
   justify-content: center;
+  justify-content: safe center;
   text-align: left;
-  gap: var(--space-5);
+  gap: min(var(--space-5), 2.2vh);
 }
 .dsp--pause--game .dsp__headline {
   width: 100%;
   text-align: center;
-  font-size: calc(clamp(2.6rem, 9vw, 7rem) * var(--dsp-font-scale));
+  font-size: min(calc(clamp(2.6rem, 9vw, 7rem) * var(--dsp-font-scale)), 17vh);
 }
 .dsp--pause--game .dsp__subject {
   width: 100%;
@@ -66,16 +78,17 @@
 .dsp--pause--game .dsp__break {
   width: 100%;
   text-align: center;
-  font-size: calc(clamp(2rem, 6vw, 5rem) * var(--dsp-font-scale));
+  font-size: min(calc(clamp(2rem, 6vw, 5rem) * var(--dsp-font-scale)), 9vh);
 }
 .dsp--pause--game .dsp__message {
   margin-inline: auto;
   text-align: center;
+  font-size: min(calc(clamp(1.3rem, 3.6vw, 3.2rem) * var(--dsp-font-scale)), 5vh);
 }
 /* The notice and the game are two statements, not one list of five lines:
    the interval between them is wider than the ones inside either group. */
 .dsp--pause--game .dsp__game {
-  margin-top: var(--space-3);
+  margin-top: min(var(--space-3), 1.3vh);
 }
 
 /* The game: the two teams with the live score between them, nothing else.
@@ -93,7 +106,7 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: var(--space-4);
+  gap: min(var(--space-4), 1.8vh);
 }
 .dsp--pause .dsp__game-duel {
   display: grid;
@@ -108,23 +121,36 @@
   gap: var(--space-5) clamp(var(--space-6), 3vw, var(--space-7));
   width: 100%;
 }
+/* Each side is its own inline-size container, so the name can shrink to the
+   column it sits in (cqi below) instead of breaking in the middle of a word. */
 .dsp--pause .dsp__game-side {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: var(--space-3);
+  gap: min(var(--space-3), 1.1vh);
   min-width: 0;
+  width: 100%;
+  container-type: inline-size;
   text-align: center;
 }
+/* Names wrap between words first; a single long word breaks only as a last
+   resort, so "Oberesslingen/" stays on one line. The 11.5cqi bound fits about
+   fourteen monospaced letters into the column, and still lets the height caps
+   keep the whole screen inside the wall. */
 .dsp--pause .dsp__game-name {
   max-width: 100%;
-  font-size: calc(clamp(1.8rem, min(5vw, 11vh), 5rem) * var(--dsp-font-scale));
+  font-size: min(
+    calc(clamp(1.8rem, min(5vw, 11vh), 5rem) * var(--dsp-font-scale)),
+    7.5vh,
+    11.5cqi
+  );
   font-weight: 800;
   line-height: calc(1.2 + var(--dsp-line-spacing, 0));
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
+  text-wrap: balance;
 }
 .dsp--pause .dsp__game-score {
-  font-size: calc(clamp(3.5rem, min(11vw, 24vh), 13rem) * var(--dsp-font-scale));
+  font-size: min(calc(clamp(3.5rem, min(11vw, 24vh), 13rem) * var(--dsp-font-scale)), 19.5vh);
   font-weight: 800;
   line-height: 1;
   letter-spacing: calc(-0.03em + var(--dsp-letter-spacing, 0em));
@@ -134,8 +160,8 @@
    names are the thing that has to stay readable. No pale frame behind it, the
    same as on the score board: the logo stands alone on the wall. */
 .dsp--pause .dsp__game .crest {
-  width: clamp(56px, min(10vw, 20vh), 160px);
-  height: clamp(56px, min(10vw, 20vh), 160px);
+  width: clamp(56px, min(10vw, 13vh), 160px);
+  height: clamp(56px, min(10vw, 13vh), 160px);
   padding: 0;
   border-radius: 0;
   background: transparent;
@@ -147,12 +173,12 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: var(--space-2);
-  margin-top: var(--space-5);
+  gap: min(var(--space-2), 0.9vh);
+  margin-top: min(var(--space-5), 2.2vh);
   text-align: center;
 }
 .dsp--pause .dsp__next-label {
-  font-size: calc(clamp(0.8rem, 1.6vw, 1.6rem) * var(--dsp-font-scale));
+  font-size: min(calc(clamp(0.8rem, 1.6vw, 1.6rem) * var(--dsp-font-scale)), 2.6vh);
   font-weight: 750;
   letter-spacing: calc(0.1em + var(--dsp-letter-spacing, 0em));
   text-transform: uppercase;
@@ -168,12 +194,13 @@
   gap: clamp(var(--space-2), 1vw, var(--space-4));
   width: 100%;
   max-width: min(90vw, 70rem);
-  font-size: calc(clamp(1.1rem, 2.6vw, 2.6rem) * var(--dsp-font-scale));
+  font-size: min(calc(clamp(1.1rem, 2.6vw, 2.6rem) * var(--dsp-font-scale)), 5vh);
   font-weight: 750;
 }
 .dsp--pause .dsp__next-side {
   min-width: 0;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
+  text-wrap: balance;
 }
 .dsp--pause .dsp__next-side--a {
   text-align: right;
@@ -192,7 +219,7 @@
    variant keeps its own smaller headline. */
 @media (max-width: 760px) {
   .dsp--pause:not(.dsp--pause--game) .dsp__headline {
-    font-size: calc(clamp(2.4rem, 18vw, 5rem) * var(--dsp-font-scale));
+    font-size: min(calc(clamp(2.4rem, 18vw, 5rem) * var(--dsp-font-scale)), 20vh);
   }
 }
 
